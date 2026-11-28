@@ -5,8 +5,8 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { KeyHasher } from "../../common/computerControl/target";
-import { UsageModel, type UsageModelOptions } from "../../common/computerControl/usageModel";
+import type { KeyHasher } from "./target";
+import { UsageModel, type UsageModelOptions } from "./usageModel";
 
 const FILE_SCHEMA = 1;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;

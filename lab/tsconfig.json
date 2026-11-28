@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "..",
+    "types": ["vite/client", "vitest/globals", "node"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "overrides/**/*.ts",
+    "../src/**/*.ts",
+    "../src/**/*.vue"
+  ],
+  "exclude": ["dist", "dist-electron", "../src/frontend/tests/**"]
+}

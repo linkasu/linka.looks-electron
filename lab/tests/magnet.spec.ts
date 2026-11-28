@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { adaptiveDwellMs } from "@/common/computerControl/dwell";
-import { measureStream } from "@/common/computerControl/gazeSource";
-import { rankTargets, type MagnetCandidate } from "@/common/computerControl/magnet";
-import { appKey, dangerOf, distanceToRect, targetKey } from "@/common/computerControl/target";
+import { adaptiveDwellMs } from "../src/computerControl/dwell";
+import { measureStream } from "../src/computerControl/gazeSource";
+import { rankTargets, type MagnetCandidate } from "../src/computerControl/magnet";
+import { appKey, dangerOf, distanceToRect, targetKey } from "../src/computerControl/target";
 
 const box = (left: number, top: number, width = 80, height = 40) => ({ left, top, width, height });
 

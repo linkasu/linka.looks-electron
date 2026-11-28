@@ -3,7 +3,7 @@ import {
   evaluateUsage,
   UsageModel,
   USAGE_SNAPSHOT_SCHEMA
-} from "@/common/computerControl/usageModel";
+} from "../src/computerControl/usageModel";
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
