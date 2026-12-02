@@ -44,12 +44,9 @@
       :config="config"
       :file="filename"
       :page="page"
-      :show-exit-button="showGridExitButton"
       :matched-card-ids="matchedCardIds"
       :selected-card-id="selectedCardId"
-      :interaction-blocked="
-        interactionBusy || (isQuiz && (quizDialogOpen || waitingForNext || quizFinished))
-      "
+      :interaction-blocked="interactionBlocked"
       :answer-card-id="answerCardId"
       :answer-correct="answerCorrect"
       @update:page="page = $event"
@@ -59,9 +56,6 @@
       <v-icon size="48" color="warning">mdi-link-off</v-icon>
       <h2>В этом задании пока нет доступных пар</h2>
       <p>Помощник может проверить связи между карточками в редакторе.</p>
-      <eye-button color="accent" class="state-action" @click="$router.back()">
-        К наборам
-      </eye-button>
     </div>
   </v-layout>
   <div v-else class="set-state" :role="loadError ? 'alert' : 'status'">
@@ -184,8 +178,14 @@ const showStandardOutput = computed(() => {
   return interfaceOutputLine.value && !isQuiz.value && !isMatch.value && !isSettingsOpened.value;
 });
 
-const showGridExitButton = computed(() => {
-  return store.state.ui.exitButton && !showStandardOutput.value;
+const interactionBlocked = computed(
+  () =>
+    interactionBusy.value ||
+    (isQuiz.value && (quizDialogOpen.value || waitingForNext.value || quizFinished.value))
+);
+watch(interactionBlocked, (blocked) => store.commit("explorer_interactionBlocked", blocked), {
+  immediate: true,
+  flush: "sync"
 });
 
 const totalPairs = computed(() => {
@@ -230,6 +230,7 @@ function resetInteractivePageState() {
 }
 
 onUnmounted(() => {
+  store.commit("explorer_interactionBlocked", false);
   if (loadOwner !== undefined) store.commit("set_load_invalidate", loadOwner);
   loadOwner = undefined;
   interactionRevision++;

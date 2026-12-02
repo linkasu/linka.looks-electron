@@ -1,15 +1,6 @@
 <template>
-  <v-layout full-height class="output-line" :class="{ 'output-line-back': isExitButton }">
+  <v-layout full-height class="output-line">
     <gaze-pause-button />
-    <eye-button
-      v-if="isExitButton"
-      color="accent"
-      aria-label="Вернуться к наборам"
-      @click="$router.back()"
-    >
-      <v-icon>mdi-folder-outline</v-icon>
-      <span class="control-label">К наборам</span>
-    </eye-button>
     <eye-button
       class="output-block"
       :aria-label="isPlaying ? 'Сообщение звучит' : 'Произнести сообщение'"
@@ -56,7 +47,6 @@
 <script lang="ts" setup>
 import type { Ref } from "vue";
 import { nextTick, ref, computed, watch } from "vue";
-import { useStore } from "vuex";
 
 import EyeButton from "@/frontend/components/EyeButton.vue";
 import GazePauseButton from "./GazePauseButton.vue";
@@ -71,7 +61,6 @@ interface IOutputLineProps {
 }
 
 const props = defineProps<IOutputLineProps>();
-const store = useStore();
 const emit = defineEmits<{
   (e: "value", payload: Card[]): void;
 }>();
@@ -81,10 +70,6 @@ const speechError = ref(false);
 const clearedCards = ref<Card[]>([]);
 const canRestore = computed(() => props.cards.length === 0 && clearedCards.value.length > 0);
 const outputTextRef: Ref<Element | null> = ref(null);
-
-const isExitButton = computed(() => {
-  return store.state.ui.exitButton;
-});
 
 const withoutSpace = computed(() => {
   return props.config?.withoutSpace;
@@ -166,9 +151,6 @@ async function say() {
   display: grid;
   grid-template-columns: 1fr minmax(0, 7fr) 1fr 1fr;
   min-width: 0;
-}
-.output-line-back {
-  grid-template-columns: 1fr 1fr minmax(0, 6fr) 1fr 1fr;
 }
 
 .text {

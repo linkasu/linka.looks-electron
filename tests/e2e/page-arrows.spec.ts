@@ -78,7 +78,7 @@ for (const viewport of [
           for (const [index, output] of [false, true, false].entries()) {
             const name = `${index}-${output ? "output-visible" : "output-hidden"}`;
             await expect(window.locator(".output-text")).toHaveCount(output ? 1 : 0);
-            await checkGridGeometry(app, window, pagination, exitEnabled && !output, name);
+            await checkGridGeometry(app, window, pagination, exitEnabled, name);
             if (index < 2) {
               await window
                 .getByRole("button", {
@@ -88,10 +88,8 @@ for (const viewport of [
                 .click();
             }
           }
-          if (exitEnabled) {
-            await window.getByRole("button", { name: "Вернуться к наборам", exact: true }).click();
-            await expect(window.locator(".folder-grid")).toBeVisible();
-          }
+          await window.getByRole("button", { name: /к наборам/i }).click();
+          await expect(window.locator(".folder-grid")).toBeVisible();
         } finally {
           await app.close();
           cleanupE2EContext(context);
@@ -108,24 +106,39 @@ async function checkGridGeometry(
   app: ElectronApplication,
   page: Page,
   pagination: boolean,
-  exit: boolean,
+  exitEnabled: boolean,
   name: string
 ) {
   const arrows = page.locator(".grid button.lock");
-  const exitButton = page.locator('.grid [aria-label="Вернуться к наборам"]');
+  const exitButton = page
+    .locator(".set-explorer-appbar")
+    .getByRole("button", { name: /к наборам/i });
   await expect(arrows).toHaveCount(pagination ? 2 : 0);
-  await expect(exitButton).toHaveCount(exit ? 1 : 0);
+  await expect(page.getByRole("button", { name: /к наборам/i })).toHaveCount(1);
+  await expect(exitButton).toBeVisible();
+  await expect(exitButton).toHaveText(/К наборам/);
+  expect(await exitButton.evaluate((element) => element.classList.contains("eye"))).toBe(
+    exitEnabled
+  );
   await expect(page.locator(".right-grid")).toHaveCount(pagination ? 1 : 0);
   try {
     await expect
       .poll(async () => {
         const grid = await page.locator(".grid").boundingBox();
         const cards = await page.locator(".grid > .cards").boundingBox();
-        if (!grid || !cards) return Infinity;
-        const sideWidth = pagination || exit ? grid.width / 10 : 0;
+        const exit = await exitButton.boundingBox();
+        const indicator = await page.locator(".page-indicator").boundingBox();
+        if (!grid || !cards || !exit || !indicator) return Infinity;
+        const sideWidth = pagination ? grid.width / 10 : 0;
         const errors = [
+          Math.max(0, indicator.x + indicator.width + 4 - exit.x),
+          Math.abs(exit.y + exit.height / 2 - indicator.y - indicator.height / 2),
+          Math.max(0, 44 - exit.height, exit.y + exit.height - 64),
+          Math.max(0, grid.x + grid.width / 10 - exit.x),
+          Math.max(0, exit.x + exit.width - (grid.x + grid.width * 0.9)),
+          Math.max(0, exit.y + exit.height - grid.y),
           Math.abs(cards.x - grid.x - sideWidth),
-          Math.abs(cards.width - (grid.width - sideWidth * (pagination ? 2 : 1))),
+          Math.abs(cards.width - (grid.width - 2 * sideWidth)),
           Math.abs(cards.y - grid.y - 1),
           Math.abs(cards.height - grid.height + 1),
           Math.max(
@@ -145,16 +158,8 @@ async function checkGridGeometry(
             Math.abs(left.height - right.height),
             Math.abs(left.y - right.y),
             Math.abs(left.y + left.height - right.y - right.height),
-            Math.abs(left.y - cards.y - (exit ? cards.height / 6 : 0)),
-            Math.abs(left.height - cards.height * (exit ? 5 / 6 : 1))
-          );
-        }
-        if (exit) {
-          const bounds = await exitButton.boundingBox();
-          if (!bounds) return Infinity;
-          errors.push(
-            Math.abs(bounds.y - cards.y),
-            Math.abs(bounds.height - cards.height / (pagination ? 6 : 1))
+            Math.abs(left.y - cards.y),
+            Math.abs(left.height - cards.height)
           );
         }
         return Math.max(...errors);
@@ -180,15 +185,11 @@ async function checkGridGeometry(
         );
       })
       .toBe(true);
-    if (pagination && exit) {
-      expect(
-        await page.locator(".right-grid").evaluate((element) => {
-          const rect = element.getBoundingClientRect();
-          return !!document
-            .elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 12)
-            ?.closest("button, .eye, [tabindex]");
-        })
-      ).toBe(false);
+    if (pagination) {
+      await arrows.nth(1).click();
+      await expect(page.getByText("Страница 2 из 2")).toBeVisible();
+      await arrows.first().click({ position: { x: 10, y: 3 } });
+      await expect(page.getByText("Страница 1 из 2")).toBeVisible();
     }
   } finally {
     writeFileSync(

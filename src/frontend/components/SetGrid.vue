@@ -2,22 +2,10 @@
   <div
     class="grid"
     :class="{
-      'grid--no-pagination': !showPagination,
-      'grid--no-controls': !showPagination && !showExitButton,
-      'grid--split-controls': showPagination && showExitButton
+      'grid--no-controls': !showPagination
     }"
   >
     <div class="left-grid">
-      <eye-button
-        v-if="showExitButton"
-        color="accent"
-        :disabled="interactionBlocked"
-        aria-label="Вернуться к наборам"
-        @click="$router.back()"
-      >
-        <v-icon>mdi-folder-outline</v-icon>
-        <span class="control-label">К наборам</span>
-      </eye-button>
       <eye-button
         v-if="showPagination"
         color="accent"
@@ -95,7 +83,6 @@ interface ISetGridProps {
   config: ConfigFile;
   file: string;
   page: number;
-  showExitButton?: boolean;
   matchedCardIds?: string[];
   selectedCardId?: string | null;
   interactionBlocked?: boolean;
@@ -106,7 +93,6 @@ interface ISetGridProps {
 const store = useStore();
 
 const props = withDefaults(defineProps<ISetGridProps>(), {
-  showExitButton: false,
   matchedCardIds: () => [],
   selectedCardId: null
 });
@@ -221,19 +207,11 @@ function isCardDisabled(card: Card): boolean {
   height: 100%;
   min-height: 0;
 }
-.grid--no-pagination {
-  grid-template-columns: 1fr 9fr;
-}
 .grid--no-controls {
   grid-template-columns: minmax(0, 1fr);
 }
 .grid--no-controls .left-grid {
   display: none;
-}
-.control-label {
-  display: block;
-  margin-top: 8px;
-  font-size: clamp(12px, 1.2vw, 18px);
 }
 .cards {
   display: grid;
@@ -247,13 +225,6 @@ function isCardDisabled(card: Card): boolean {
   display: grid;
   grid-template-columns: 1fr;
   min-height: 0;
-}
-.grid--split-controls .left-grid,
-.grid--split-controls .right-grid {
-  grid-template-rows: minmax(0, 2fr) minmax(0, 10fr);
-}
-.grid--split-controls .right-grid > button {
-  grid-row: 2;
 }
 .left-grid > button,
 .right-grid > button {

@@ -33,12 +33,19 @@ async function mountSet(config: ConfigFile) {
   const store = createStore({
     state: {
       setLoadRevision: 0,
-      explorer: { config: undefined as typeof config | undefined, page: 0 },
+      explorer: {
+        config: undefined as typeof config | undefined,
+        page: 0,
+        interactionBlocked: false
+      },
       layoutSettings: { isOpened: false },
       ui: { outputLine: true, exitButton: true },
       editor: { pages: [] }
     },
     mutations: {
+      explorer_interactionBlocked(state, blocked: boolean) {
+        state.explorer.interactionBlocked = blocked;
+      },
       set_load_invalidate(state, owner?: number) {
         if (owner === undefined || owner === state.setLoadRevision) state.setLoadRevision++;
       },
@@ -125,14 +132,16 @@ it("retains first match selection, counts one error and recovers when card speec
     { id: "bottom-a", cardType: CardType.AudioCard, matchId: "a" },
     { id: "bottom-b", cardType: CardType.AudioCard, matchId: "b" }
   ];
-  const { wrapper } = await mountSet({
+  const { wrapper, store } = await mountSet({
     version: "3.0",
     withoutSpace: false,
     pages: [{ id: "match", mode: "match", rows: 2, columns: 2, cards }]
   });
   const grid = wrapper.getComponent(SetGrid);
   grid.vm.$emit("card", cards[0], 0);
+  expect(store.state.explorer.interactionBlocked).toBe(true);
   await flushPromises();
+  expect(store.state.explorer.interactionBlocked).toBe(false);
   audio.playCards.mockRejectedValueOnce(new Error("unavailable"));
   grid.vm.$emit("card", cards[3], 3);
   grid.vm.$emit("card", cards[3], 3);
@@ -163,10 +172,12 @@ it("serializes answer feedback and preserves configured auto-next for a wrong an
   await flushPromises();
   expect(audio.forcePlayText).toHaveBeenCalledOnce();
   expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(true);
+  expect(store.state.explorer.interactionBlocked).toBe(true);
   expect(store.state.explorer.page).toBe(0);
   complete();
   await flushPromises();
   expect(store.state.explorer.page).toBe(1);
+  expect(store.state.explorer.interactionBlocked).toBe(false);
   expect(wrapper.getComponent(QuizOutputLine).props("errors")).toBe(1);
   wrapper.unmount();
 });
@@ -181,15 +192,21 @@ it("does not allow manual next before feedback or repeated next to skip an unans
       })
   );
   wrapper.getComponent(SetGrid).vm.$emit("card", right, 1);
+  expect(store.state.explorer.interactionBlocked).toBe(true);
   wrapper.getComponent(QuizOutputLine).vm.$emit("next");
   await flushPromises();
   expect(store.state.explorer.page).toBe(0);
   complete();
   await flushPromises();
+  expect(store.state.explorer.interactionBlocked).toBe(true);
   wrapper.getComponent(QuizOutputLine).vm.$emit("next");
   wrapper.getComponent(QuizOutputLine).vm.$emit("next");
   await flushPromises();
   expect(store.state.explorer.page).toBe(1);
   expect(wrapper.getComponent(QuizOutputLine).props("page")).toBe(1);
+  expect(store.state.explorer.interactionBlocked).toBe(false);
+  wrapper.getComponent(QuizOutputLine).vm.$emit("dialog", true);
+  expect(store.state.explorer.interactionBlocked).toBe(true);
   wrapper.unmount();
+  expect(store.state.explorer.interactionBlocked).toBe(false);
 });
