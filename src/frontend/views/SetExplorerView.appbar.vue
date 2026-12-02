@@ -1,145 +1,159 @@
 <template>
-  <v-app-bar class="set-explorer-appbar">
-    <v-btn flat icon title="Назад к наборам" aria-label="Назад к наборам" @click="back">
-      <v-icon>mdi-arrow-left</v-icon>
-    </v-btn>
-    <v-app-bar-title>
-      {{ title }}
-    </v-app-bar-title>
-    <v-spacer />
-    <div v-if="config" class="page-indicator">
-      {{ pageMode === "quiz" ? "Вопрос" : "Страница" }} {{ page + 1 }} из {{ totalPages }}
-    </div>
-    <v-spacer />
-    <notes-button v-if="config?.description" :config="config" />
-    <gaze-pause-button
-      v-if="pageMode === 'standard' && !interfaceOutputLine && !isSettingsOpened"
-      class="output-hidden-pause"
-    />
-    <v-btn
-      v-if="pageMode === 'standard'"
-      flat
-      icon
-      :color="interfaceOutputLine ? 'primary' : ''"
-      :title="(interfaceOutputLine ? 'Скрыть' : 'Показать') + ' строку вывода'"
-      :aria-label="(interfaceOutputLine ? 'Скрыть' : 'Показать') + ' строку вывода'"
-      @click="switchInterfaceOutputLine"
-    >
-      <v-icon>mdi-form-textbox</v-icon>
-    </v-btn>
-    <v-btn
-      v-if="pageMode === 'standard'"
-      flat
-      icon
-      :title="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}. Переместить ${outputAtBottom ? 'вверх' : 'вниз'}`"
-      :aria-label="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}`"
-      @click="store.commit('ui_outputPosition', outputAtBottom ? 'top' : 'bottom')"
-    >
-      <v-icon>{{ outputAtBottom ? "mdi-dock-bottom" : "mdi-dock-top" }}</v-icon>
-    </v-btn>
-    <v-btn
-      flat
-      icon
-      :color="buttonEnabled ? 'primary' : ''"
-      :title="(buttonEnabled ? 'Выключить' : 'Включить') + ' управление глазами'"
-      :aria-label="(buttonEnabled ? 'Выключить' : 'Включить') + ' управление глазами'"
-      :aria-pressed="buttonEnabled"
-      @click="switchButtonEnabled"
-    >
-      <v-icon>{{ buttonEnabled ? "mdi-eye" : "mdi-eye-off" }}</v-icon>
-    </v-btn>
-    <span v-if="!buttonEnabled" class="gaze-status" role="status">На паузе</span>
-    <v-spacer />
-    <v-btn
-      flat
-      icon
-      title="Настройки отображения"
-      aria-label="Настройки отображения"
-      :disabled="operationBusy || !config"
-      @click="toggleSettingsOpen"
-    >
-      <v-icon> mdi-view-dashboard-edit-outline </v-icon>
-    </v-btn>
-    <v-btn
-      variant="text"
-      prepend-icon="mdi-pencil"
-      :to="editLink"
-      :disabled="!config || isSettingsOpened || operationBusy"
-      aria-label="Редактировать набор"
-      title="Редактировать набор"
-    >
-      <span class="assistant-label">Редактировать</span>
-    </v-btn>
-    <v-dialog v-model="toolsDialog" max-width="520">
-      <template #activator="{ props }">
-        <v-btn
-          v-bind="props"
-          class="assistant-tools"
-          prepend-icon="mdi-tools"
-          title="Инструменты помощника"
-          aria-label="Инструменты помощника"
+  <v-app-bar class="set-explorer-appbar" height="64">
+    <div class="assistant-toolbar">
+      <v-app-bar-title>
+        {{ title }}
+      </v-app-bar-title>
+      <div v-if="config" class="page-indicator">
+        {{ pageMode === "quiz" ? "Вопрос" : "Страница" }} {{ page + 1 }} из {{ totalPages }}
+      </div>
+      <div class="exit-zone">
+        <eye-button
+          v-if="exitGazeEnabled"
+          color="accent"
+          aria-label="Вернуться к наборам"
+          @click="back"
         >
-          <span class="assistant-label">Помощнику</span>
+          <v-icon>mdi-folder-outline</v-icon>
+          <span>К наборам</span>
+        </eye-button>
+        <v-btn v-else variant="tonal" aria-label="Вернуться к наборам" @click="back">
+          <v-icon>mdi-folder-outline</v-icon>
+          <span>К наборам</span>
         </v-btn>
-      </template>
-      <template #default="{ isActive }">
-        <v-card title="Инструменты помощника">
-          <p v-if="operationError && !mergeDialog" role="alert">{{ operationError }}</p>
-          <v-card-text
-            class="assistant-actions"
-            :inert="operationBusy || undefined"
-            :aria-busy="operationBusy"
-          >
-            <share-button text="Показать файл для отправки" />
-            <v-btn :disabled="operationBusy" prepend-icon="mdi-content-copy" @click="duplicateSet"
-              >Копировать набор</v-btn
-            >
-            <v-btn :disabled="operationBusy" prepend-icon="mdi-merge" @click="startMerge"
-              >Объединить наборы</v-btn
-            >
-            <folder-button :file="file" text="Переместить набор" @move="move" />
-            <delete-button :file="title" text="Удалить набор" @delete="del" />
-          </v-card-text>
-          <v-card-actions
-            ><v-btn @click="isActive.value = false">Закрыть инструменты</v-btn></v-card-actions
-          >
-        </v-card>
-      </template>
-    </v-dialog>
-    <v-dialog v-model="mergeDialog" max-width="560">
-      <v-card>
-        <v-card-title primary-title> Объединить наборы </v-card-title>
-        <v-card-text>
-          <p v-if="operationError" role="alert">{{ operationError }}</p>
-          <div class="merge-subtitle">Основной: {{ title }}</div>
-          <v-text-field
-            v-model="mergeName"
-            label="Имя нового набора"
-            :placeholder="mergeDefaultName"
-          />
-          <v-select
-            v-model="mergeTarget"
-            :items="mergeOptions"
-            label="Второй набор"
-            item-title="title"
-            item-value="value"
-          />
-          <p v-if="!mergeOptions.length">В этой папке нет других наборов для объединения.</p>
-        </v-card-text>
-        <v-card-actions>
+      </div>
+      <v-spacer />
+      <notes-button v-if="config?.description" :config="config" />
+      <gaze-pause-button
+        v-if="pageMode === 'standard' && !interfaceOutputLine && !isSettingsOpened"
+        class="output-hidden-pause"
+      />
+      <v-btn
+        v-if="pageMode === 'standard'"
+        flat
+        icon
+        :color="interfaceOutputLine ? 'primary' : ''"
+        :title="(interfaceOutputLine ? 'Скрыть' : 'Показать') + ' строку вывода'"
+        :aria-label="(interfaceOutputLine ? 'Скрыть' : 'Показать') + ' строку вывода'"
+        @click="switchInterfaceOutputLine"
+      >
+        <v-icon>mdi-form-textbox</v-icon>
+      </v-btn>
+      <v-btn
+        v-if="pageMode === 'standard'"
+        flat
+        icon
+        :title="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}. Переместить ${outputAtBottom ? 'вверх' : 'вниз'}`"
+        :aria-label="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}`"
+        @click="store.commit('ui_outputPosition', outputAtBottom ? 'top' : 'bottom')"
+      >
+        <v-icon>{{ outputAtBottom ? "mdi-dock-bottom" : "mdi-dock-top" }}</v-icon>
+      </v-btn>
+      <v-btn
+        flat
+        icon
+        :color="buttonEnabled ? 'primary' : ''"
+        :title="(buttonEnabled ? 'Выключить' : 'Включить') + ' управление глазами'"
+        :aria-label="(buttonEnabled ? 'Выключить' : 'Включить') + ' управление глазами'"
+        :aria-pressed="buttonEnabled"
+        @click="switchButtonEnabled"
+      >
+        <v-icon>{{ buttonEnabled ? "mdi-eye" : "mdi-eye-off" }}</v-icon>
+      </v-btn>
+      <span v-if="!buttonEnabled" class="gaze-status" role="status">На паузе</span>
+      <v-spacer />
+      <v-btn
+        flat
+        icon
+        title="Настройки отображения"
+        aria-label="Настройки отображения"
+        :disabled="operationBusy || !config"
+        @click="toggleSettingsOpen"
+      >
+        <v-icon> mdi-view-dashboard-edit-outline </v-icon>
+      </v-btn>
+      <v-btn
+        class="assistant-edit"
+        variant="text"
+        prepend-icon="mdi-pencil"
+        :to="editLink"
+        :disabled="!config || isSettingsOpened || operationBusy"
+        aria-label="Редактировать набор"
+        title="Редактировать набор"
+      >
+        <span class="assistant-label">Редактировать</span>
+      </v-btn>
+      <v-dialog v-model="toolsDialog" max-width="520">
+        <template #activator="{ props }">
           <v-btn
-            color="primary"
-            variant="flat"
-            :disabled="!mergeTarget || operationBusy"
-            @click="applyMerge"
+            v-bind="props"
+            class="assistant-tools"
+            prepend-icon="mdi-tools"
+            title="Инструменты помощника"
+            aria-label="Инструменты помощника"
           >
-            Создать объединённый набор
+            <span class="assistant-label">Помощнику</span>
           </v-btn>
-          <v-btn @click="mergeDialog = false"> Отмена </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-    <p v-if="operationError && !toolsDialog && !mergeDialog" role="alert">{{ operationError }}</p>
+        </template>
+        <template #default="{ isActive }">
+          <v-card title="Инструменты помощника">
+            <p v-if="operationError && !mergeDialog" role="alert">{{ operationError }}</p>
+            <v-card-text
+              class="assistant-actions"
+              :inert="operationBusy || undefined"
+              :aria-busy="operationBusy"
+            >
+              <share-button text="Показать файл для отправки" />
+              <v-btn :disabled="operationBusy" prepend-icon="mdi-content-copy" @click="duplicateSet"
+                >Копировать набор</v-btn
+              >
+              <v-btn :disabled="operationBusy" prepend-icon="mdi-merge" @click="startMerge"
+                >Объединить наборы</v-btn
+              >
+              <folder-button :file="file" text="Переместить набор" @move="move" />
+              <delete-button :file="title" text="Удалить набор" @delete="del" />
+            </v-card-text>
+            <v-card-actions
+              ><v-btn @click="isActive.value = false">Закрыть инструменты</v-btn></v-card-actions
+            >
+          </v-card>
+        </template>
+      </v-dialog>
+      <v-dialog v-model="mergeDialog" max-width="560">
+        <v-card>
+          <v-card-title primary-title> Объединить наборы </v-card-title>
+          <v-card-text>
+            <p v-if="operationError" role="alert">{{ operationError }}</p>
+            <div class="merge-subtitle">Основной: {{ title }}</div>
+            <v-text-field
+              v-model="mergeName"
+              label="Имя нового набора"
+              :placeholder="mergeDefaultName"
+            />
+            <v-select
+              v-model="mergeTarget"
+              :items="mergeOptions"
+              label="Второй набор"
+              item-title="title"
+              item-value="value"
+            />
+            <p v-if="!mergeOptions.length">В этой папке нет других наборов для объединения.</p>
+          </v-card-text>
+          <v-card-actions>
+            <v-btn
+              color="primary"
+              variant="flat"
+              :disabled="!mergeTarget || operationBusy"
+              @click="applyMerge"
+            >
+              Создать объединённый набор
+            </v-btn>
+            <v-btn @click="mergeDialog = false"> Отмена </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+      <p v-if="operationError && !toolsDialog && !mergeDialog" role="alert">{{ operationError }}</p>
+    </div>
   </v-app-bar>
 </template>
 
@@ -149,6 +163,7 @@ import DeleteButton from "@/frontend/components/SetExplorer/DeleteButton.vue";
 import FolderButton from "@/frontend/components/SetExplorer/FolderButton.vue";
 import NotesButton from "@/frontend/components/SetExplorer/NotesButton.vue";
 import GazePauseButton from "@/frontend/components/GazePauseButton.vue";
+import EyeButton from "@/frontend/components/EyeButton.vue";
 
 import { useStore } from "vuex";
 import { useRoute, useRouter } from "vue-router";
@@ -159,6 +174,7 @@ import { Telemetry } from "@/frontend/utils/Telemetry";
 import pathModule from "path";
 import { Directory } from "@/common/interfaces/Directory";
 import { HOME_DIR } from "@/common/constants";
+import { isPlayableMatchPage } from "@/frontend/utils/setGameLogic";
 
 const route = useRoute();
 const router = useRouter();
@@ -193,6 +209,30 @@ watch(
 
 const file = computed(() => route.params.path.toString());
 const config = computed(() => store.state.explorer.config);
+const exitBlocked = computed(
+  () =>
+    store.state.explorer.interactionBlocked ||
+    store.state.ui.disabled ||
+    store.state.ui.gazeSuspended ||
+    isSettingsOpened.value
+);
+const emergencyMatchExit = computed(() => {
+  const currentPage = config.value?.pages?.[page.value];
+  return (
+    currentPage?.mode === "match" &&
+    !isPlayableMatchPage(
+      currentPage.cards,
+      currentPage.topColumns ?? currentPage.columns,
+      currentPage.bottomColumns ?? currentPage.columns
+    )
+  );
+});
+const exitGazeEnabled = computed(
+  () =>
+    (store.state.ui.exitButton || emergencyMatchExit.value) &&
+    store.state.button.enabled &&
+    !exitBlocked.value
+);
 const page = computed(() => store.state.explorer.page ?? 0);
 const pageMode = computed(() => config.value?.pages?.[page.value]?.mode ?? "standard");
 
@@ -335,6 +375,34 @@ onUnmounted(async () => {
 </script>
 
 <style scoped>
+.assistant-toolbar {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 64px;
+}
+.assistant-toolbar > * {
+  flex-shrink: 0;
+}
+.assistant-toolbar :deep(.v-toolbar-title) {
+  flex: 1 1 160px;
+  min-width: 100px;
+  max-width: 240px;
+  margin-inline: 12px;
+}
+.exit-zone {
+  flex: 0 0 140px;
+  height: 44px;
+  margin-inline: 16px;
+}
+.exit-zone > button {
+  width: 100%;
+  height: 100%;
+  font-size: 14px;
+}
+.exit-zone span {
+  margin-left: 8px;
+}
 .page-indicator {
   padding: 2px 10px;
   border: 1px solid var(--linka-border);
@@ -356,9 +424,13 @@ onUnmounted(async () => {
   font-size: 13px;
   white-space: nowrap;
 }
-@media (max-width: 900px) {
+@media (max-width: 1280px) {
+  .assistant-toolbar > .v-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
   .set-explorer-appbar :deep(.v-toolbar-title) {
-    min-width: 0;
     margin-inline-start: 4px;
     font-size: 1rem;
   }
@@ -366,12 +438,22 @@ onUnmounted(async () => {
     padding-inline: 4px;
     font-size: 0.8rem;
   }
-  .assistant-tools {
+  .assistant-tools,
+  .assistant-edit {
     min-width: 44px;
-    padding-inline: 8px;
+    width: 44px;
+    padding-inline: 0;
+  }
+  .assistant-tools :deep(.v-btn__prepend),
+  .assistant-edit :deep(.v-btn__prepend) {
+    margin-inline: 0;
   }
   .assistant-label {
     display: none;
+  }
+  .assistant-toolbar > .output-hidden-pause {
+    flex-basis: 100px;
+    width: 100px;
   }
 }
 .output-hidden-pause {

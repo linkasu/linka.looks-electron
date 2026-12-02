@@ -225,39 +225,24 @@ describe("SetGrid", () => {
   }
 
   for (const pagination of [true, false]) {
-    for (const showExitButton of [true, false]) {
-      it(`keeps only real controls for pagination=${pagination}, exit=${showExitButton}`, async () => {
-        const wrapper = mountSetGrid({
-          config: createConfig([createConfig().pages[0], createConfig().pages[0]]),
-          store: createVuexStore(pagination ? "mouseAndEyes" : "hidden"),
-          showExitButton
-        });
-        try {
-          expect(wrapper.classes().includes("grid--split-controls")).to.equal(
-            pagination && showExitButton
-          );
-          expect(wrapper.classes().includes("grid--no-controls")).to.equal(
-            !pagination && !showExitButton
-          );
-          expect(wrapper.find(".right-grid").exists()).to.equal(pagination);
-          expect(wrapper.findAll(".right-grid > button")).to.have.length(pagination ? 1 : 0);
-          expect(
-            wrapper.findAll(".eye-button-stub").map((button) => button.attributes("aria-label"))
-          ).to.deep.equal([
-            ...(showExitButton ? ["Вернуться к наборам"] : []),
-            ...(pagination ? ["Предыдущая страница", "Следующая страница"] : [])
-          ]);
-          await wrapper.setProps({ showExitButton: !showExitButton });
-          expect(wrapper.classes().includes("grid--split-controls")).to.equal(
-            pagination && !showExitButton
-          );
-          expect(wrapper.emitted("update:page")).to.equal(undefined);
-          expect(cardButtons(wrapper)).to.have.length(1);
-        } finally {
-          wrapper.unmount();
-        }
+    it(`keeps only page controls for pagination=${pagination}`, () => {
+      const wrapper = mountSetGrid({
+        config: createConfig([createConfig().pages[0], createConfig().pages[0]]),
+        store: createVuexStore(pagination ? "mouseAndEyes" : "hidden")
       });
-    }
+      try {
+        expect(wrapper.classes().includes("grid--no-controls")).to.equal(!pagination);
+        expect(wrapper.find(".right-grid").exists()).to.equal(pagination);
+        expect(wrapper.findAll(".right-grid > button")).to.have.length(pagination ? 1 : 0);
+        expect(
+          wrapper.findAll(".eye-button-stub").map((button) => button.attributes("aria-label"))
+        ).to.deep.equal([...(pagination ? ["Предыдущая страница", "Следующая страница"] : [])]);
+        expect(wrapper.emitted("update:page")).to.equal(undefined);
+        expect(cardButtons(wrapper)).to.have.length(1);
+      } finally {
+        wrapper.unmount();
+      }
+    });
   }
 
   it("removes arrows when hidden and restores the selected input mode without changing page", async () => {
@@ -408,14 +393,12 @@ function mountSetGrid({
   matchedCardIds = [],
   page = 0,
   selectedCardId = null,
-  showExitButton = false,
   store = createVuexStore()
 }: {
   config?: ConfigFile;
   matchedCardIds?: string[];
   page?: number;
   selectedCardId?: string | null;
-  showExitButton?: boolean;
   store?: ReturnType<typeof createVuexStore>;
 } = {}) {
   return mount(SetGrid, {
@@ -424,8 +407,7 @@ function mountSetGrid({
       file: "set.linka",
       matchedCardIds,
       page,
-      selectedCardId,
-      showExitButton
+      selectedCardId
     },
     global: {
       plugins: [store],
