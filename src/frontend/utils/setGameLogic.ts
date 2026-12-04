@@ -1,4 +1,4 @@
-import { Card, CardType } from "@/common/interfaces/ConfigFile";
+import { Card, CardType, type SetPage } from "@/common/interfaces/ConfigFile";
 
 export interface QuizState {
   errors: number;
@@ -6,6 +6,8 @@ export interface QuizState {
   quizFinished: boolean;
   totalPages: number;
   waitingForNext: boolean;
+  foundAnswerIds?: string[];
+  requiredAnswerIds?: string[];
 }
 
 export interface QuizResult extends QuizState {
@@ -72,8 +74,28 @@ export function handleQuizCard(card: Card, state: QuizState, quizAutoNext?: bool
     };
   }
 
+  let answered = state;
+  if (card.answer && state.requiredAnswerIds) {
+    const found = state.foundAnswerIds ?? [];
+    if (found.includes(card.id)) {
+      return {
+        ...state,
+        ignored: true
+      };
+    }
+    const foundAnswerIds = [...found, card.id];
+    answered = { ...state, foundAnswerIds };
+    if (state.requiredAnswerIds.some((id) => !foundAnswerIds.includes(id))) {
+      return {
+        ...answered,
+        feedbackText: "Правильный ответ",
+        ignored: false
+      };
+    }
+  }
+
   if (card.answer) {
-    const next = quizAutoNext ? advanceQuizPage(state) : { ...state, waitingForNext: true };
+    const next = quizAutoNext ? advanceQuizPage(answered) : { ...answered, waitingForNext: true };
     return {
       ...next,
       feedbackText: "Правильный ответ",
@@ -90,6 +112,13 @@ export function handleQuizCard(card: Card, state: QuizState, quizAutoNext?: bool
     feedbackText: "Неправильный ответ",
     ignored: false
   };
+}
+
+export function getRequiredQuizAnswerIds(page: SetPage): string[] | undefined {
+  if (page.mode !== "quiz" || !page.requireAllAnswers) return undefined;
+  return page.cards
+    .filter((card) => card.answer && card.cardType === CardType.AudioCard)
+    .map((card) => card.id);
 }
 
 export function getTotalMatchPairs(

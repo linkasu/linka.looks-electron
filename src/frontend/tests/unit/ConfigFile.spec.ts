@@ -258,6 +258,21 @@ describe("config file normalization", () => {
     expect(quiz.cards[0].matchLane).to.equal(undefined);
   });
 
+  it("keeps the all-answers flag only on quiz pages", () => {
+    const quiz = normalizePage({ mode: "quiz", columns: 1, rows: 1, requireAllAnswers: true });
+    const standard = normalizePage({
+      mode: "standard",
+      columns: 1,
+      rows: 1,
+      requireAllAnswers: true
+    });
+    const off = normalizePage({ mode: "quiz", columns: 1, rows: 1, requireAllAnswers: false });
+
+    expect(quiz.requireAllAnswers).to.equal(true);
+    expect(standard).not.to.have.property("requireAllAnswers");
+    expect(off).not.to.have.property("requireAllAnswers");
+  });
+
   it("splits legacy standard cards into normalized pages", () => {
     const config = normalizeConfigFile({
       version: "2.0",

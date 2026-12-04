@@ -33,6 +33,7 @@ export interface SetPage {
   topColumns?: number;
   bottomColumns?: number;
   question?: string;
+  requireAllAnswers?: boolean;
 }
 
 export interface ConfigFile {
@@ -270,7 +271,10 @@ export function normalizePage(page: Partial<SetPage>, fallback?: Partial<SetPage
     cards,
     topColumns,
     bottomColumns,
-    question: mode === "quiz" ? (page.question ?? fallback?.question ?? "") : undefined
+    question: mode === "quiz" ? (page.question ?? fallback?.question ?? "") : undefined,
+    ...(mode === "quiz" && (page.requireAllAnswers ?? fallback?.requireAllAnswers)
+      ? { requireAllAnswers: true }
+      : {})
   };
 }
 
