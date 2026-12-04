@@ -14,6 +14,7 @@ import { app } from "electron";
 import { copyFileSync, cpSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { registerComputerControlLauncher } from "./control/launcher";
 import {
   LAB_APP_NAME,
   LAB_CARDS_FOLDER,
@@ -61,5 +62,8 @@ if (!process.env.LINKA_HOME_DIR) {
 // Port 9 (discard) on loopback: requests fail at once and nothing leaves the computer.
 process.env.LINKA_METRICS_URL = "http://127.0.0.1:9";
 process.env.LINKA_IDENTITY_URL = "http://127.0.0.1:9";
+
+// Computer control (lab only): a launcher button in «Смотри» and the control session behind it.
+registerComputerControlLauncher();
 
 void import("../../src/electron/main");

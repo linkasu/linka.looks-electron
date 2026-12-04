@@ -37,7 +37,12 @@ function labHooks(): Plugin {
       const replacement = resolve(overrides, relative(productSrc, resolved.id));
       return existsSync(replacement) ? replacement : null;
     },
-    transformIndexHtml(html) {
+    transformIndexHtml(html, context) {
+      if (
+        !context.filename.endsWith(`${sep}index.html`) &&
+        !context.filename.endsWith("/index.html")
+      )
+        return html;
       // The window and taskbar show which «Смотри» is open.
       if (!/<title>[^<]*<\/title>/.test(html)) throw new Error("lab patch: <title> not found");
       return html.replace(/<title>[^<]*<\/title>/, "<title>LINKa Лаборатория</title>");
@@ -117,7 +122,13 @@ export default defineConfig(({ command }) => ({
     outDir: resolve(__dirname, "dist"),
     emptyOutDir: true,
     rollupOptions: {
-      input: { main: resolve(repo, "index.html"), bubble: resolve(repo, "bubble.html") }
+      input: {
+        main: resolve(repo, "index.html"),
+        bubble: resolve(repo, "bubble.html"),
+        // Lab windows of computer control → lab/dist/lab/control/*.html
+        labOverlay: resolve(__dirname, "control/overlay.html"),
+        labPanel: resolve(__dirname, "control/panel.html")
+      }
     }
   }
 }));

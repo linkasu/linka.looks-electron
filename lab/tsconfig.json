@@ -6,6 +6,7 @@
   },
   "include": [
     "src/**/*.ts",
+    "control/**/*.ts",
     "tests/**/*.ts",
     "overrides/**/*.ts",
     "../src/**/*.ts",

@@ -37,7 +37,24 @@ module.exports = {
   fileAssociations: [],
   publish: null,
   artifactName: "linka-lab-${version}-${os}-${arch}.${ext}",
-  win: { ...product.win },
+  win: {
+    ...product.win,
+    extraResources: [
+      ...product.win.extraResources,
+      {
+        // Native helper of computer control: gaze, UI Automation, input (lab/native/LabControl).
+        from: "./lab/native/LabControl/dist/bin/Release/",
+        to: "extraResources/lab-control",
+        filter: [
+          "LabControl.exe",
+          "LabControl.exe.config",
+          "Tobii.EyeX.Client.dll",
+          "Tobii.Interaction.Model.dll",
+          "Tobii.Interaction.Net.dll"
+        ]
+      }
+    ]
+  },
   nsis: {
     ...product.nsis,
     perMachine: false,

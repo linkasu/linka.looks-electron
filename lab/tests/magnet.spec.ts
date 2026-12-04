@@ -47,6 +47,27 @@ describe("Computer control magnet", () => {
   });
 });
 
+describe("Magnet background hypothesis", () => {
+  // The taskbar case: the clock is not clickable for UI Automation, a tray icon is 50 px away.
+  const icon: MagnetCandidate = { rect: box(1741, 1040, 24, 40), kind: "button" };
+  const clock = { x: 1812, y: 1060 };
+
+  it("does not give a lone distant button full confidence", () => {
+    expect(rankTargets(clock, [icon], { sigmaPx: 32 }).best).toBe(0);
+    expect(rankTargets(clock, [icon], { sigmaPx: 32, background: 0.2 }).best).toBeNull();
+    expect(
+      rankTargets(clock, [{ ...icon, usage: 1 }], { sigmaPx: 32, background: 0.2 }).best
+    ).toBeNull();
+  });
+
+  it("still selects the button under the gaze and lowers confidence near its edge", () => {
+    const under = rankTargets({ x: 1753, y: 1060 }, [icon], { sigmaPx: 32, background: 0.2 });
+    expect(under.best).toBe(0);
+    const near = rankTargets({ x: 1790, y: 1060 }, [icon], { sigmaPx: 32, background: 0.2 });
+    expect(near.confidence).toBeLessThan(under.confidence);
+  });
+});
+
 describe("Computer control dwell and targets", () => {
   it("shortens dwell for confident safe targets and never for dangerous ones", () => {
     expect(adaptiveDwellMs(0.95, "safe")).toBeLessThan(1000);

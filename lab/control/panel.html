@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>LINKa Лаборатория — панель</title>
+    <style>
+      :root {
+        --bg: #1f2933;
+        --button: #323f4b;
+        --active: #2f6f9f;
+        --text: #f5f7fa;
+        --muted: #9aa5b1;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          600 15px/1.2 system-ui,
+          sans-serif;
+        user-select: none;
+        overflow: hidden;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 6px;
+        box-sizing: border-box;
+      }
+      #status {
+        flex: 0 0 auto;
+        padding: 6px 4px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        text-align: center;
+      }
+      #buttons {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      button {
+        position: relative;
+        flex: 1 1 0;
+        min-height: 48px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--button);
+        color: var(--text);
+        font: inherit;
+        overflow: hidden;
+        cursor: pointer;
+      }
+      button.on {
+        background: var(--active);
+      }
+      button .progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 6px;
+        width: 0;
+        background: #7cc4fa;
+      }
+      button span {
+        position: relative;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">Управление компьютером</div>
+    <div id="buttons"></div>
+    <script type="module" src="./panel.ts"></script>
+  </body>
+</html>

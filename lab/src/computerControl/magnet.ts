@@ -5,7 +5,8 @@
 // P(gaze | target) is a Gaussian around the element with the person's own tracker error σ.
 // P(target) is a prior by element kind, boosted by habits from the usage model. The boost is
 // clamped and candidates far from the gaze are excluded, so habits can break a near tie but
-// can never pull the selection to a button the person is not looking at.
+// can never pull the selection to a button the person is not looking at. An optional
+// "background" hypothesis (looking at nothing clickable) competes with every candidate.
 
 import { distanceToRect, rectCenter, type Point, type Rect, type TargetKind } from "./target";
 
@@ -25,13 +26,20 @@ export type MagnetOptions = {
   usageWeight: number;
   /** Upper bound for how many times a habit may raise or lower a prior. */
   maxUsageBoost: number;
+  /**
+   * Score of "the person looks at nothing clickable". A candidate must beat it on gaze and kind
+   * alone (habits cannot lift it over), otherwise a lone button 50 px away would get 100 %
+   * confidence just because nothing else was found. 0 turns the hypothesis off.
+   */
+  background: number;
 };
 
 export const DEFAULT_MAGNET_OPTIONS: MagnetOptions = {
   sigmaPx: 40,
   cutoffSigma: 3,
   usageWeight: 0.5,
-  maxUsageBoost: 3
+  maxUsageBoost: 3,
+  background: 0
 };
 
 export const KIND_PRIOR: Record<TargetKind, number> = {
@@ -62,7 +70,7 @@ export function rankTargets(
   candidates: readonly MagnetCandidate[],
   options: Partial<MagnetOptions> = {}
 ): MagnetRanking {
-  const { sigmaPx, cutoffSigma, usageWeight, maxUsageBoost } = {
+  const { sigmaPx, cutoffSigma, usageWeight, maxUsageBoost, background } = {
     ...DEFAULT_MAGNET_OPTIONS,
     ...options
   };
@@ -79,8 +87,9 @@ export function rankTargets(
     const likelihood =
       Math.exp(-(edge * edge) / (2 * sigma2)) *
       Math.exp(-(centerDistance * centerDistance) / (2 * (sigma2 + halfDiagonal2)));
-    const score = likelihood * KIND_PRIOR[candidate.kind] * usageBoost(candidate, candidates);
-    if (score > 0) scored.push({ index, score });
+    const evidence = likelihood * KIND_PRIOR[candidate.kind];
+    if (evidence <= 0 || evidence < background) return;
+    scored.push({ index, score: evidence * usageBoost(candidate, candidates) });
   });
 
   function usageBoost(candidate: MagnetCandidate, all: readonly MagnetCandidate[]): number {
@@ -91,7 +100,7 @@ export function rankTargets(
     return Math.min(maxUsageBoost, Math.max(1 / maxUsageBoost, boost));
   }
 
-  const total = scored.reduce((sum, item) => sum + item.score, 0);
+  const total = scored.reduce((sum, item) => sum + item.score, background);
   const ranked = scored
     .map((item) => ({ index: item.index, posterior: total > 0 ? item.score / total : 0 }))
     .sort((a, b) => b.posterior - a.posterior);

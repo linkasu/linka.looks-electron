@@ -27,6 +27,12 @@ assert(bundle.includes("su.linka.looks.lab.tobiifree"), "lab tobii pipe patch wa
 assert(!bundle.includes('"su.linka.looks.tobiifree"'), "product tobii pipe leaked into the lab");
 assert(!/require\(["']electron-updater["']\)/.test(bundle), "real electron-updater is loaded");
 assert(bundle.includes("127.0.0.1:9"), "telemetry is not redirected");
+assert(
+  existsSync(join(resources, "extraResources", "lab-control", "LabControl.exe")),
+  "computer control helper is missing"
+);
+for (const page of ["overlay", "panel"])
+  asar.extractFile(archive, join("lab", "dist", "lab", "control", `${page}.html`));
 const html = asar.extractFile(archive, join("lab", "dist", "index.html")).toString("utf8");
 assert(html.includes("<title>LINKa Лаборатория</title>"), "lab window title is missing");
 
