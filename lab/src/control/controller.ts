@@ -22,12 +22,14 @@ import type { UsageModel } from "../computerControl/usageModel";
 import { UsageStore } from "../computerControl/usageStore";
 import { ControlEngine, rectCenterOf, type ControlTarget, type PanelAction } from "./engine";
 import { GazeFilter } from "./filter";
-import { LabControlHelper, type HelperElement } from "./helper";
+import { LabControlHelper, type HelperElement, type HelperFocus } from "./helper";
 import {
   CHANNELS,
   PANEL_BUTTONS,
   type ClickMode,
   type GazeInput,
+  type KeyboardKeyLayout,
+  type KeyboardOutput,
   type OverlayFrame,
   type PanelButtonLayout,
   type PanelState
@@ -63,7 +65,7 @@ function helperPath(): string {
       );
 }
 
-function pageUrl(name: "overlay" | "panel"): string {
+function pageUrl(name: "overlay" | "panel" | "keyboard"): string {
   return pathToFileURL(join(__dirname, "..", "dist", "lab", "control", `${name}.html`)).href;
 }
 
@@ -71,6 +73,18 @@ export class ComputerControlSession {
   private helper: LabControlHelper | null = null;
   private overlay: BrowserWindow | null = null;
   private panel: BrowserWindow | null = null;
+  private keyboard: BrowserWindow | null = null;
+  private keyboardTargets: ControlTarget[] = [];
+  private keyboardRect: Rect | null = null;
+  private keyboardVisible = false;
+  private keyboardAtTop: boolean | null = null;
+  /** Panel button decides until the focus moves to another field. */
+  private keyboardManual: boolean | null = null;
+  /** The field the person collapsed the keyboard in; it stays closed there. */
+  private collapsedFor: string | null = null;
+  private focus: HelperFocus | null = null;
+  private focusInFlight = false;
+  private focusAt = 0;
   private timer: NodeJS.Timeout | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly engine: ControlEngine;
@@ -126,6 +140,8 @@ export class ComputerControlSession {
     await this.helper.hello().catch(() => undefined);
     ipcMain.on(CHANNELS.panelLayout, this.onPanelLayout);
     ipcMain.on(CHANNELS.panelAction, this.onPanelAction);
+    ipcMain.on(CHANNELS.keyboardLayout, this.onKeyboardLayout);
+    ipcMain.on(CHANNELS.keyboardOutput, this.onKeyboardOutput);
     await this.createWindows();
     globalShortcut.register("Control+Alt+P", () => this.toggle("pause"));
     globalShortcut.register("Control+Alt+Q", () => void this.stop());
@@ -143,11 +159,13 @@ export class ComputerControlSession {
     globalShortcut.unregister("Control+Alt+Q");
     ipcMain.removeListener(CHANNELS.panelLayout, this.onPanelLayout);
     ipcMain.removeListener(CHANNELS.panelAction, this.onPanelAction);
+    ipcMain.removeListener(CHANNELS.keyboardLayout, this.onKeyboardLayout);
+    ipcMain.removeListener(CHANNELS.keyboardOutput, this.onKeyboardOutput);
     // Never leave a mouse button pressed behind us.
     if (this.held) await this.helper?.up(this.held.x, this.held.y).catch(() => undefined);
     this.held = null;
     this.helper?.stop();
-    for (const window of [this.overlay, this.panel])
+    for (const window of [this.overlay, this.panel, this.keyboard])
       if (window && !window.isDestroyed()) window.destroy();
     await this.saveUsage();
     if (!this.looks.isDestroyed()) {
@@ -184,8 +202,16 @@ export class ComputerControlSession {
       height: work.height,
       backgroundColor: "#1f2933"
     });
+    this.keyboard = new BrowserWindow({
+      ...common,
+      x: work.x,
+      y: work.y + work.height - Math.round(work.height * 0.4),
+      width: work.width - PANEL_WIDTH,
+      height: Math.round(work.height * 0.4),
+      backgroundColor: "#1f2933"
+    });
     this.overlay = new BrowserWindow({ ...common, ...display.bounds, transparent: true });
-    for (const window of [this.panel, this.overlay]) {
+    for (const window of [this.panel, this.keyboard, this.overlay]) {
       window.setMenu(null);
       window.setAlwaysOnTop(true, "screen-saver");
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -194,6 +220,7 @@ export class ComputerControlSession {
     this.overlay.setIgnoreMouseEvents(true);
     await Promise.all([
       this.panel.loadURL(pageUrl("panel")),
+      this.keyboard.loadURL(pageUrl("keyboard")),
       this.overlay.loadURL(pageUrl("overlay"))
     ]);
     this.panel.showInactive();
@@ -234,6 +261,129 @@ export class ComputerControlSession {
       }));
   };
 
+  private readonly onKeyboardLayout = (event: Electron.IpcMainEvent, keys: KeyboardKeyLayout[]) => {
+    const keyboard = this.keyboard;
+    if (!keyboard || keyboard.isDestroyed() || event.sender !== keyboard.webContents) return;
+    if (!Array.isArray(keys)) return;
+    this.keyboardRect = this.windowRect(keyboard);
+    this.keyboardTargets = keys
+      .filter((item) => typeof item.key === "string" && item.key.length > 0)
+      .map((item) => ({
+        key: `key:${item.key}`,
+        rect: this.toPhysical(keyboard, item),
+        kind: "button" as const,
+        danger: "safe" as const,
+        source: "panel" as const,
+        panelAction: "key" as const,
+        // Backspace may be held by looking at it, like a held key.
+        repeat: item.key === "backspace",
+        meta: { key: item.key }
+      }));
+  };
+
+  private readonly onKeyboardOutput = (event: Electron.IpcMainEvent, value: KeyboardOutput) => {
+    const keyboard = this.keyboard;
+    if (!keyboard || event.sender !== keyboard.webContents || !this.helper) return;
+    if (value?.kind === "text" && typeof value.text === "string" && value.text.length <= 8)
+      void this.helper.type(value.text).catch(() => undefined);
+    else if (
+      value?.kind === "key" &&
+      ["backspace", "enter", "tab", "left", "right"].includes(value.name)
+    )
+      void this.helper.key(value.name).catch(() => undefined);
+    else if (value?.kind === "collapse") {
+      this.collapsedFor = this.focus?.id ?? null;
+      this.keyboardManual = null;
+      this.updateKeyboard();
+    }
+  };
+
+  private windowRect(window: BrowserWindow): Rect {
+    const content = window.getContentBounds();
+    return this.toPhysical(window, {
+      left: 0,
+      top: 0,
+      width: content.width,
+      height: content.height
+    });
+  }
+
+  /** CSS pixels inside a window → physical screen pixels. */
+  private toPhysical(
+    window: BrowserWindow,
+    r: { left: number; top: number; width: number; height: number }
+  ): Rect {
+    const content = window.getContentBounds();
+    const rect = screen.dipToScreenRect(window, {
+      x: content.x + r.left,
+      y: content.y + r.top,
+      width: r.width,
+      height: r.height
+    });
+    return { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
+  }
+
+  private watchFocus(now: number): void {
+    if (this.focusInFlight || !this.helper || now - this.focusAt < 300) return;
+    this.focusInFlight = true;
+    this.focusAt = now;
+    this.helper
+      .focus(process.pid)
+      .then((focus) => {
+        if (focus?.id !== this.focus?.id) {
+          // Another field: automatic behaviour again; a collapse stays with its own field.
+          this.keyboardManual = null;
+          if (focus?.id !== this.collapsedFor) this.collapsedFor = null;
+        }
+        this.focus = focus;
+        this.updateKeyboard();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.focusInFlight = false;
+      });
+  }
+
+  private updateKeyboard(): void {
+    const keyboard = this.keyboard;
+    if (!keyboard || keyboard.isDestroyed()) return;
+    const focus = this.focus;
+    let want = !!focus?.editable && focus.id !== this.collapsedFor;
+    if (this.keyboardManual !== null) want = this.keyboardManual;
+    if (this.held || this.dragFrom) want = false;
+    if (want) {
+      // Messengers keep the input at the bottom: then the keyboard goes to the top, and back.
+      const work = screen.getPrimaryDisplay().workArea;
+      let top = false;
+      if (focus && focus.height > 0) {
+        const field = screen.screenToDipRect(null, {
+          x: focus.left,
+          y: focus.top,
+          width: focus.width,
+          height: focus.height
+        });
+        top = field.y + field.height / 2 > work.y + work.height / 2;
+      }
+      if (top !== this.keyboardAtTop || !this.keyboardVisible) {
+        const height = Math.round(work.height * 0.4);
+        keyboard.setBounds({
+          x: work.x,
+          y: top ? work.y : work.y + work.height - height,
+          width: work.width - PANEL_WIDTH,
+          height
+        });
+        this.keyboardAtTop = top;
+        this.keyboardRect = this.windowRect(keyboard);
+        keyboard.webContents.send(CHANNELS.keyboardHighlight, { key: null, progress: 0 });
+      }
+      if (!this.keyboardVisible) {
+        keyboard.showInactive();
+        this.overlay?.moveTop();
+      }
+    } else if (this.keyboardVisible) keyboard.hide();
+    this.keyboardVisible = want;
+  }
+
   private readonly onPanelAction = (event: Electron.IpcMainEvent, action: PanelAction) => {
     if (this.panel && event.sender === this.panel.webContents) void this.panelAction(action);
   };
@@ -244,13 +394,20 @@ export class ComputerControlSession {
     const raw = this.readGaze();
     const gaze = raw ? this.filter.filter(raw, now) : null;
     if (!raw) this.filter.reset();
-    if (gaze && !this.inPanel(gaze)) {
+    const onPanel = !!gaze && inside(this.panelRect, gaze);
+    const onKeyboard = !!gaze && this.keyboardVisible && inside(this.keyboardRect, gaze);
+    if (gaze && !onPanel && !onKeyboard) {
       this.workPoint = gaze;
       this.queryElements(gaze, now);
     }
-    // The panel and the rest of the screen never compete: otherwise the magnet pulls a look at the
-    // taskbar under the panel onto "В «Смотри»" while UI Automation is still answering.
-    const candidates = gaze && this.inPanel(gaze) ? this.panelTargets : this.elements;
+    this.watchFocus(now);
+    // The panel, the keyboard and the rest of the screen never compete: otherwise the magnet pulls
+    // a look at the taskbar under the panel onto "В «Смотри»" while UI Automation is answering.
+    const candidates = onPanel
+      ? this.panelTargets
+      : onKeyboard
+        ? this.keyboardTargets
+        : this.elements;
     const frame = this.engine.update(now, gaze, candidates);
     if (frame.fired && !this.acting) void this.act(frame.fired);
     this.render(frame.gaze, frame.target?.rect ?? null, frame.progress, frame.target);
@@ -343,6 +500,11 @@ export class ComputerControlSession {
   }
 
   private async act(target: ControlTarget): Promise<void> {
+    if (target.panelAction === "key") {
+      if (target.meta?.key && this.keyboard && !this.keyboard.isDestroyed())
+        this.keyboard.webContents.send(CHANNELS.keyboardPress, target.meta.key);
+      return;
+    }
     if (target.source === "panel" && target.panelAction) {
       await this.panelAction(target.panelAction);
       return;
@@ -450,6 +612,11 @@ export class ComputerControlSession {
         this.filter.reset();
         this.engine.reset();
         break;
+      case "keyboard":
+        this.keyboardManual = !this.keyboardVisible;
+        if (this.keyboardManual) this.collapsedFor = null;
+        this.updateKeyboard();
+        break;
       case "home":
         await this.stop();
         break;
@@ -461,17 +628,6 @@ export class ComputerControlSession {
       this.engine.paused = !this.engine.paused;
       this.engine.reset();
     }
-  }
-
-  private inPanel(point: { x: number; y: number }): boolean {
-    const r = this.panelRect;
-    return (
-      !!r &&
-      point.x >= r.left &&
-      point.x < r.left + r.width &&
-      point.y >= r.top &&
-      point.y < r.top + r.height
-    );
   }
 
   private screenCenter(): { x: number; y: number } {
@@ -548,14 +704,26 @@ export class ComputerControlSession {
         input: this.input,
         status: this.statusText(),
         holding: !!this.held,
+        keyboard: this.keyboardVisible,
         active: current?.source === "panel" ? (current.panelAction ?? null) : null,
         progress
       };
       panel.webContents.send(CHANNELS.panelState, state);
+    }
+    const keyboard = this.keyboard;
+    if (keyboard && !keyboard.isDestroyed() && this.keyboardVisible) {
+      keyboard.webContents.send(CHANNELS.keyboardHighlight, {
+        key: current?.panelAction === "key" ? (current.meta?.key ?? null) : null,
+        progress
+      });
     }
   }
 
   private async saveUsage(): Promise<void> {
     if (this.usage) await this.store.save(this.usage).catch(() => undefined);
   }
+}
+
+function inside(r: Rect | null, p: { x: number; y: number }): boolean {
+  return !!r && p.x >= r.left && p.x < r.left + r.width && p.y >= r.top && p.y < r.top + r.height;
 }

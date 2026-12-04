@@ -19,6 +19,18 @@ export type HelperElement = {
   processName: string;
 };
 
+export type HelperFocus = {
+  id: string;
+  processId: number;
+  editable: boolean;
+  password: boolean;
+  controlType: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
 type Pending = {
   resolve: (value: Record<string, unknown>) => void;
   reject: (error: Error) => void;
@@ -88,6 +100,19 @@ export class LabControlHelper {
 
   async click(x: number, y: number, button: "left" | "right", count: 1 | 2): Promise<void> {
     await this.request({ type: "click", x: Math.round(x), y: Math.round(y), button, count }, 2000);
+  }
+
+  async focus(excludePid: number): Promise<HelperFocus | null> {
+    const reply = await this.request({ type: "focus", excludePid }, 1500);
+    return (reply.focus as HelperFocus) ?? null;
+  }
+
+  async type(text: string): Promise<void> {
+    await this.request({ type: "type", text }, 2000);
+  }
+
+  async key(name: string): Promise<void> {
+    await this.request({ type: "key", name }, 2000);
   }
 
   async down(x: number, y: number): Promise<void> {

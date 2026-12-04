@@ -75,7 +75,8 @@ ipcRenderer.on(CHANNELS.panelState, (_event, state: PanelState) => {
     const on =
       MODE_OF[action] === state.mode ||
       (action === "pause" && state.paused) ||
-      (action === "source" && state.input === "mouse");
+      (action === "source" && state.input === "mouse") ||
+      (action === "keyboard" && state.keyboard);
     button.classList.toggle("on", on);
     if (action === "pause")
       setIcon(button, state.paused ? "play" : "pause", state.paused ? "Продолжить" : "Пауза");

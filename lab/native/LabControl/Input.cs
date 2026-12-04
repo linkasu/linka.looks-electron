@@ -84,6 +84,54 @@ namespace Linka.Lab
             }
         }
 
+        private const uint KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct KeybdInput { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+
+        // INPUT with KEYBDINPUT; the union is padded to MOUSEINPUT's 32 bytes.
+        [StructLayout(LayoutKind.Explicit, Size = 40)]
+        private struct KeyInput { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KeybdInput ki; }
+
+        [DllImport("user32.dll", SetLastError = true, EntryPoint = "SendInput")]
+        private static extern uint SendKeys(uint count, KeyInput[] inputs, int size);
+
+        private static readonly Dictionary<string, ushort> Keys = new Dictionary<string, ushort>
+        {
+            { "backspace", 0x08 }, { "tab", 0x09 }, { "enter", 0x0D }, { "escape", 0x1B },
+            { "left", 0x25 }, { "up", 0x26 }, { "right", 0x27 }, { "down", 0x28 }, { "delete", 0x2E }
+        };
+
+        // Text goes as Unicode characters into whatever has the focus: no layout switching needed.
+        public static void Type(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length > 200) throw new ArgumentException("text");
+            var inputs = new List<KeyInput>();
+            foreach (var ch in text)
+            {
+                inputs.Add(new KeyInput { type = 1, ki = new KeybdInput { wScan = ch, dwFlags = KEYEVENTF_UNICODE } });
+                inputs.Add(new KeyInput { type = 1, ki = new KeybdInput { wScan = ch, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } });
+            }
+            lock (Sync) SendAll(inputs.ToArray());
+        }
+
+        public static void Key(string name)
+        {
+            if (name == null || !Keys.TryGetValue(name, out var vk)) throw new ArgumentException("key");
+            lock (Sync)
+                SendAll(new[]
+                {
+                    new KeyInput { type = 1, ki = new KeybdInput { wVk = vk } },
+                    new KeyInput { type = 1, ki = new KeybdInput { wVk = vk, dwFlags = KEYEVENTF_KEYUP } }
+                });
+        }
+
+        private static void SendAll(KeyInput[] inputs)
+        {
+            if (SendKeys((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(KeyInput))) != inputs.Length)
+                throw new InvalidOperationException("SendInput");
+        }
+
         public static void Scroll(int x, int y, int notches)
         {
             if (notches == 0 || Math.Abs(notches) > 20) throw new ArgumentOutOfRangeException(nameof(notches));

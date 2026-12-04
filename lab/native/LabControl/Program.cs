@@ -75,6 +75,17 @@ namespace Linka.Lab
                             Str(request, "button") ?? "left", (int)Num(request, "count", 1));
                         reply["ok"] = true;
                         break;
+                    case "focus":
+                        reply["focus"] = Focus.Current((int)Num(request, "excludePid"));
+                        break;
+                    case "type":
+                        Input.Type(Str(request, "text"));
+                        reply["ok"] = true;
+                        break;
+                    case "key":
+                        Input.Key(Str(request, "name"));
+                        reply["ok"] = true;
+                        break;
                     case "down":
                         Input.Down((int)Num(request, "x"), (int)Num(request, "y"));
                         reply["ok"] = true;

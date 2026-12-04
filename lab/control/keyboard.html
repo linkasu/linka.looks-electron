@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>LINKa Лаборатория — клавиатура</title>
+    <style>
+      :root {
+        --bg: #1f2933;
+        --key: #3e4c59;
+        --special: #323f4b;
+        --on: #2f6f9f;
+        --text: #f5f7fa;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          600 26px/1 system-ui,
+          sans-serif;
+        user-select: none;
+        overflow: hidden;
+      }
+      #keys {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        height: 100%;
+        padding: 6px;
+        box-sizing: border-box;
+      }
+      .row {
+        flex: 1 1 0;
+        display: flex;
+        gap: 6px;
+      }
+      button {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        border: 0;
+        border-radius: 10px;
+        background: var(--key);
+        color: var(--text);
+        font: inherit;
+        overflow: hidden;
+        cursor: pointer;
+      }
+      button.special {
+        background: var(--special);
+        font-size: 30px;
+      }
+      button.on {
+        background: var(--on);
+      }
+      button.wide {
+        flex-grow: 5;
+      }
+      button .progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 6px;
+        width: 0;
+        background: #7cc4fa;
+      }
+      button span {
+        position: relative;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="keys"></div>
+    <script type="module" src="./keyboard.ts"></script>
+  </body>
+</html>

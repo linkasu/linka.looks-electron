@@ -24,6 +24,7 @@ export type PanelState = {
   input: GazeInput;
   status: string;
   holding: boolean;
+  keyboard: boolean;
   active: PanelAction | null;
   progress: number;
 };
@@ -66,6 +67,7 @@ export const PANEL_BUTTONS: PanelButton[] = [
     repeat: true,
     group: "normal"
   },
+  { action: "keyboard", icon: "keyboard", title: "Клавиатура", group: "normal" },
   { action: "pause", icon: "pause", title: "Пауза", group: "normal" },
   { action: "source", icon: "eye", title: "Взгляд или мышь", group: "normal" },
   { action: "home", icon: "exit-to-app", title: "Вернуться в «Смотри»", group: "normal" },
@@ -73,8 +75,21 @@ export const PANEL_BUTTONS: PanelButton[] = [
   { action: "cancel-hold", icon: "close-thick", title: "Отменить", group: "holding" }
 ];
 
+/** A key of the on-screen keyboard, in CSS pixels of the keyboard window. */
+export type KeyboardKeyLayout = { key: string } & ViewRect;
+
+/** What a key press produces, decided by the keyboard window (it knows layout and shift). */
+export type KeyboardOutput =
+  | { kind: "text"; text: string }
+  | { kind: "key"; name: "backspace" | "enter" | "tab" | "left" | "right" }
+  | { kind: "collapse" };
+
 export const CHANNELS = {
   start: "lab:control:start",
+  keyboardLayout: "lab:control:keyboard-layout",
+  keyboardPress: "lab:control:keyboard-press",
+  keyboardOutput: "lab:control:keyboard-output",
+  keyboardHighlight: "lab:control:keyboard-highlight",
   overlayFrame: "lab:control:overlay-frame",
   panelState: "lab:control:panel-state",
   panelLayout: "lab:control:panel-layout",

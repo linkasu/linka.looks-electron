@@ -22,6 +22,8 @@ export type PanelAction =
   | "mode-hold"
   | "release"
   | "cancel-hold"
+  | "keyboard"
+  | "key"
   | "scroll-up"
   | "scroll-down"
   | "pause"
