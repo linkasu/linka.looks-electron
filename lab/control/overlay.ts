@@ -5,6 +5,15 @@ const target = document.getElementById("target") as HTMLDivElement;
 const fill = target.querySelector(".fill") as HTMLDivElement;
 const gaze = document.getElementById("gaze") as HTMLDivElement;
 const paused = document.getElementById("paused") as HTMLDivElement;
+const dragFrom = document.getElementById("drag-from") as HTMLDivElement;
+const held = document.getElementById("held") as HTMLDivElement;
+
+function place(marker: HTMLDivElement, point: { x: number; y: number } | null): void {
+  marker.style.display = point ? "block" : "none";
+  if (!point) return;
+  marker.style.left = `${point.x}px`;
+  marker.style.top = `${point.y}px`;
+}
 
 ipcRenderer.on(CHANNELS.overlayFrame, (_event, frame: OverlayFrame) => {
   if (frame.target) {
@@ -22,4 +31,6 @@ ipcRenderer.on(CHANNELS.overlayFrame, (_event, frame: OverlayFrame) => {
     gaze.style.top = `${frame.gaze.y}px`;
   } else gaze.style.display = "none";
   paused.style.display = frame.paused ? "block" : "none";
+  place(dragFrom, frame.dragFrom);
+  place(held, frame.held);
 });

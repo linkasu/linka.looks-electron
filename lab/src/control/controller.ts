@@ -93,6 +93,10 @@ export class ComputerControlSession {
   private workPoint: { x: number; y: number } | null = null;
   private acting = false;
   private stopped = false;
+  /** Drag in progress: where the object was picked up, until the drop place is chosen. */
+  private dragFrom: { x: number; y: number } | null = null;
+  /** A button held down (voice message), released only from the panel or on stop. */
+  private held: { x: number; y: number } | null = null;
   private readonly sigmaPx: number;
 
   constructor(
@@ -139,6 +143,9 @@ export class ComputerControlSession {
     globalShortcut.unregister("Control+Alt+Q");
     ipcMain.removeListener(CHANNELS.panelLayout, this.onPanelLayout);
     ipcMain.removeListener(CHANNELS.panelAction, this.onPanelAction);
+    // Never leave a mouse button pressed behind us.
+    if (this.held) await this.helper?.up(this.held.x, this.held.y).catch(() => undefined);
+    this.held = null;
     this.helper?.stop();
     for (const window of [this.overlay, this.panel])
       if (window && !window.isDestroyed()) window.destroy();
@@ -345,11 +352,26 @@ export class ComputerControlSession {
     this.acting = true;
     try {
       const point = rectCenterOf(target.rect);
-      if (this.mode === "right") await helper.click(point.x, point.y, "right", 1);
+      if (this.mode === "drag") {
+        if (!this.dragFrom) {
+          // Step 1: what to drag. Step 2 (next selection): where to drop — any place counts.
+          this.dragFrom = point;
+          this.engine.setPointTargets(true);
+          this.observe(target);
+          return;
+        }
+        await helper.drag(this.dragFrom, point);
+        this.endDrag();
+      } else if (this.mode === "hold") {
+        await helper.down(point.x, point.y);
+        this.held = point;
+        this.engine.panelOnly = true;
+        this.observe(target);
+        return;
+      } else if (this.mode === "right") await helper.click(point.x, point.y, "right", 1);
       else await helper.click(point.x, point.y, "left", this.mode === "double" ? 2 : 1);
-      if (target.source === "uia" && target.meta?.app)
-        this.usage?.observe(target.key, target.meta.app, Date.now());
-      this.mode = "left"; // right and double clicks are one-shot, like OptiKey's modes
+      this.observe(target);
+      this.mode = "left"; // right/double/drag are one-shot, like OptiKey's modes
       this.lastNear = null; // the screen probably changed
     } catch {
       /* a failed click is visible to the person; nothing else to undo */
@@ -358,16 +380,58 @@ export class ComputerControlSession {
     }
   }
 
+  private observe(target: ControlTarget): void {
+    if (target.source === "uia" && target.meta?.app)
+      this.usage?.observe(target.key, target.meta.app, Date.now());
+  }
+
+  private endDrag(): void {
+    this.dragFrom = null;
+    this.engine.setPointTargets(false);
+    this.mode = "left";
+  }
+
+  private setMode(mode: ClickMode): void {
+    if (this.dragFrom) this.endDrag();
+    // Choosing the active mode again switches back to a plain click.
+    this.mode = this.mode === mode && mode !== "left" ? "left" : mode;
+  }
+
+  private async release(cancel: boolean): Promise<void> {
+    const held = this.held;
+    if (!held) return;
+    // Messengers send a voice message when the button is released over it and cancel when the
+    // pointer leaves first (experimental: check per messenger, plan step 7).
+    const at = cancel ? { x: held.x - 300, y: held.y } : held;
+    await this.helper?.up(at.x, at.y).catch(() => undefined);
+    this.held = null;
+    this.engine.panelOnly = false;
+    this.mode = "left";
+    this.lastNear = null;
+  }
+
   private async panelAction(action: PanelAction): Promise<void> {
     switch (action) {
       case "mode-left":
-        this.mode = "left";
+        this.setMode("left");
         break;
       case "mode-right":
-        this.mode = this.mode === "right" ? "left" : "right";
+        this.setMode("right");
         break;
       case "mode-double":
-        this.mode = this.mode === "double" ? "left" : "double";
+        this.setMode("double");
+        break;
+      case "mode-drag":
+        this.setMode("drag");
+        break;
+      case "mode-hold":
+        this.setMode("hold");
+        break;
+      case "release":
+        await this.release(false);
+        break;
+      case "cancel-hold":
+        await this.release(true);
         break;
       case "scroll-up":
       case "scroll-down": {
@@ -419,7 +483,11 @@ export class ComputerControlSession {
   }
 
   private statusText(): string {
+    if (this.held) return "Кнопка зажата";
     if (this.engine.paused) return "Пауза";
+    if (this.dragFrom) return "Куда отпустить?";
+    if (this.mode === "drag") return "Что перетащить?";
+    if (this.mode === "hold") return "Что удерживать?";
     if (this.input === "mouse") return "Мышь вместо взгляда";
     switch (this.trackerStatus) {
       case "tracking":
@@ -458,15 +526,17 @@ export class ComputerControlSession {
           height: dip.height
         };
       };
+      const toPoint = (p: { x: number; y: number }) => {
+        const r = toView({ left: p.x, top: p.y, width: 0, height: 0 });
+        return { x: r.left, y: r.top };
+      };
       const frame: OverlayFrame = {
-        gaze: gaze
-          ? (({ left, top }) => ({ x: left, y: top }))(
-              toView({ left: gaze.x, top: gaze.y, width: 0, height: 0 })
-            )
-          : null,
+        gaze: gaze ? toPoint(gaze) : null,
         target: target && current?.source !== "panel" ? toView(target) : null,
         progress,
-        paused: this.engine.paused
+        paused: this.engine.paused,
+        dragFrom: this.dragFrom ? toPoint(this.dragFrom) : null,
+        held: this.held ? toPoint(this.held) : null
       };
       overlay.webContents.send(CHANNELS.overlayFrame, frame);
     }
@@ -477,6 +547,7 @@ export class ComputerControlSession {
         paused: this.engine.paused,
         input: this.input,
         status: this.statusText(),
+        holding: !!this.held,
         active: current?.source === "panel" ? (current.panelAction ?? null) : null,
         progress
       };

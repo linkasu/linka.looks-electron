@@ -46,6 +46,44 @@ namespace Linka.Lab
             }
         }
 
+        // Press without releasing (hold a record button), and release later at the same place.
+        public static void Down(int x, int y)
+        {
+            lock (Sync)
+            {
+                Move(x, y);
+                Send(new List<uint> { MOUSEEVENTF_LEFTDOWN });
+            }
+        }
+
+        public static void Up(int x, int y)
+        {
+            lock (Sync)
+            {
+                Move(x, y);
+                Send(new List<uint> { MOUSEEVENTF_LEFTUP });
+            }
+        }
+
+        // Press at one point, travel in small steps (apps start a drag only after movement), release.
+        public static void Drag(int fromX, int fromY, int toX, int toY)
+        {
+            lock (Sync)
+            {
+                Move(fromX, fromY);
+                Send(new List<uint> { MOUSEEVENTF_LEFTDOWN });
+                Thread.Sleep(120);
+                const int steps = 16;
+                for (int i = 1; i <= steps; i++)
+                {
+                    SetCursorPos(fromX + (toX - fromX) * i / steps, fromY + (toY - fromY) * i / steps);
+                    Thread.Sleep(20);
+                }
+                Thread.Sleep(120);
+                Send(new List<uint> { MOUSEEVENTF_LEFTUP });
+            }
+        }
+
         public static void Scroll(int x, int y, int notches)
         {
             if (notches == 0 || Math.Abs(notches) > 20) throw new ArgumentOutOfRangeException(nameof(notches));

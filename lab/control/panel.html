@@ -67,8 +67,19 @@
         width: 0;
         background: #7cc4fa;
       }
-      button span {
+      button i {
         position: relative;
+        font-size: 40px;
+        line-height: 1;
+      }
+      button[hidden] {
+        display: none;
+      }
+      button[data-action="release"] {
+        background: #2e7d4f;
+      }
+      button[data-action="cancel-hold"] {
+        background: #9b2c2c;
       }
     </style>
   </head>

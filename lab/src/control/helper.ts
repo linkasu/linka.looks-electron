@@ -90,6 +90,27 @@ export class LabControlHelper {
     await this.request({ type: "click", x: Math.round(x), y: Math.round(y), button, count }, 2000);
   }
 
+  async down(x: number, y: number): Promise<void> {
+    await this.request({ type: "down", x: Math.round(x), y: Math.round(y) }, 2000);
+  }
+
+  async up(x: number, y: number): Promise<void> {
+    await this.request({ type: "up", x: Math.round(x), y: Math.round(y) }, 2000);
+  }
+
+  async drag(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+    await this.request(
+      {
+        type: "drag",
+        x: Math.round(from.x),
+        y: Math.round(from.y),
+        toX: Math.round(to.x),
+        toY: Math.round(to.y)
+      },
+      5000
+    );
+  }
+
   async scroll(x: number, y: number, notches: number): Promise<void> {
     await this.request({ type: "scroll", x: Math.round(x), y: Math.round(y), notches }, 2000);
   }

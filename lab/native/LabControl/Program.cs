@@ -75,6 +75,19 @@ namespace Linka.Lab
                             Str(request, "button") ?? "left", (int)Num(request, "count", 1));
                         reply["ok"] = true;
                         break;
+                    case "down":
+                        Input.Down((int)Num(request, "x"), (int)Num(request, "y"));
+                        reply["ok"] = true;
+                        break;
+                    case "up":
+                        Input.Up((int)Num(request, "x"), (int)Num(request, "y"));
+                        reply["ok"] = true;
+                        break;
+                    case "drag":
+                        Input.Drag((int)Num(request, "x"), (int)Num(request, "y"),
+                            (int)Num(request, "toX"), (int)Num(request, "toY"));
+                        reply["ok"] = true;
+                        break;
                     case "scroll":
                         Input.Scroll((int)Num(request, "x"), (int)Num(request, "y"), (int)Num(request, "notches"));
                         reply["ok"] = true;

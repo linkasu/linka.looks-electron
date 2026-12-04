@@ -18,6 +18,10 @@ export type PanelAction =
   | "mode-left"
   | "mode-right"
   | "mode-double"
+  | "mode-drag"
+  | "mode-hold"
+  | "release"
+  | "cancel-hold"
   | "scroll-up"
   | "scroll-down"
   | "pause"
@@ -84,6 +88,8 @@ export type EngineFrame = {
 
 export class ControlEngine {
   paused = false;
+  /** Only our panel answers (while a button is held down, nothing else may be clicked). */
+  panelOnly = false;
   private readonly options: EngineOptions;
   private current: ControlTarget | null = null;
   private elapsed = 0;
@@ -98,6 +104,12 @@ export class ControlEngine {
 
   constructor(options: Partial<EngineOptions> = {}) {
     this.options = { ...DEFAULT_ENGINE_OPTIONS, ...options };
+  }
+
+  /** Any place on the screen may be chosen, e.g. where to drop a dragged object. */
+  setPointTargets(on: boolean): void {
+    this.options.pointTargets = on;
+    this.anchor = null;
   }
 
   reset(): void {
@@ -118,7 +130,8 @@ export class ControlEngine {
     }
     this.lastGazeAt = now;
 
-    const allowed = this.paused ? candidates.filter((c) => c.source === "panel") : candidates;
+    const allowed =
+      this.paused || this.panelOnly ? candidates.filter((c) => c.source === "panel") : candidates;
     const ranking = rankTargets(
       gaze,
       allowed.map((c) => ({ rect: c.rect, kind: c.kind, usage: c.usage })),
@@ -127,7 +140,7 @@ export class ControlEngine {
     let best: ControlTarget | null = ranking.best === null ? null : allowed[ranking.best];
     let confidence = ranking.confidence;
     if (best) this.anchor = null;
-    else if (!this.paused && this.options.pointTargets) {
+    else if (!this.paused && !this.panelOnly && this.options.pointTargets) {
       best = this.pointTarget(gaze);
       confidence = 0.5;
     } else this.anchor = null;

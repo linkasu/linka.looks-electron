@@ -112,6 +112,27 @@ describe("Computer control engine", () => {
     expect(look(engine, 900, 500, gaze, [home]).fired.map((t) => t.panelAction)).toEqual(["home"]);
   });
 
+  it("while a button is held, only the panel answers", () => {
+    const engine = new ControlEngine();
+    engine.panelOnly = true;
+    const mic = button("mic", 100, 100);
+    const release = button("panel:release", 1800, 100, { source: "panel", panelAction: "release" });
+    expect(look(engine, 0, 3000, { x: 140, y: 120 }, [mic, release]).fired).toHaveLength(0);
+    expect(
+      look(engine, 3000, 1500, { x: 1840, y: 120 }, [mic, release]).fired.map((t) => t.panelAction)
+    ).toEqual(["release"]);
+  });
+
+  it("lets any place be chosen as a drop point during a drag", () => {
+    const engine = new ControlEngine();
+    expect(look(engine, 0, 3000, { x: 900, y: 500 }, []).fired).toHaveLength(0);
+    engine.setPointTargets(true);
+    const drop = look(engine, 3000, 2000, { x: 900, y: 500 }, []);
+    expect(drop.fired.map((t) => t.source)).toEqual(["point"]);
+    engine.setPointTargets(false);
+    expect(look(engine, 5000, 3000, { x: 400, y: 300 }, []).fired).toHaveLength(0);
+  });
+
   it("ignores empty places unless point clicks are switched on", () => {
     const off = new ControlEngine();
     expect(look(off, 0, 3000, { x: 900, y: 500 }, []).fired).toHaveLength(0);

@@ -60,12 +60,36 @@
           600 16px system-ui,
           sans-serif;
       }
+      .marker {
+        position: fixed;
+        display: none;
+        width: 44px;
+        height: 44px;
+        margin: -22px 0 0 -22px;
+        border-radius: 50%;
+      }
+      #drag-from {
+        border: 3px dashed #2f9fdf;
+        background: rgba(47, 159, 223, 0.15);
+      }
+      #held {
+        border: 3px solid #fff;
+        background: rgba(214, 48, 49, 0.8);
+        animation: pulse 1s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          transform: scale(1.25);
+        }
+      }
     </style>
   </head>
   <body>
     <div id="target"><div class="fill"></div></div>
     <div id="gaze"></div>
     <div id="paused">Управление на паузе</div>
+    <div id="drag-from" class="marker"></div>
+    <div id="held" class="marker"></div>
     <script type="module" src="./overlay.ts"></script>
   </body>
 </html>
