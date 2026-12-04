@@ -44,7 +44,7 @@
       :config="config"
       :file="filename"
       :page="page"
-      :matched-card-ids="matchedCardIds"
+      :matched-card-ids="isQuiz ? foundAnswerIds : matchedCardIds"
       :selected-card-id="selectedCardId"
       :interaction-blocked="interactionBlocked"
       :answer-card-id="answerCardId"
@@ -94,6 +94,7 @@ import { Telemetry } from "@/frontend/utils/Telemetry";
 import LayoutSettingsPanel from "../components/LayoutSettingsPanel.vue";
 import {
   advanceQuizPage,
+  getRequiredQuizAnswerIds,
   getSolvedMatchPairCount,
   getTotalMatchPairs,
   isPlayableMatchPage,
@@ -114,6 +115,7 @@ const quizDialogOpen = ref(false);
 const quizFeedback = ref("");
 const answerCardId = ref<string | null>(null);
 const answerCorrect = ref(false);
+const foundAnswerIds = ref<string[]>([]);
 const interactionBusy = ref(false);
 let interactionRevision = 0;
 let advanceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -220,6 +222,7 @@ function resetInteractivePageState() {
   interactionBusy.value = false;
   quizFeedback.value = "";
   answerCardId.value = null;
+  foundAnswerIds.value = [];
   waitingForNext.value = false;
   quizFinished.value = false;
   selectedCardId.value = null;
@@ -321,7 +324,9 @@ async function onQuizCard(card: Card) {
       page: page.value,
       quizFinished: quizFinished.value,
       totalPages: totalPages.value,
-      waitingForNext: waitingForNext.value
+      waitingForNext: waitingForNext.value,
+      foundAnswerIds: foundAnswerIds.value,
+      requiredAnswerIds: getRequiredQuizAnswerIds(currentPage.value)
     },
     quizAutoNext.value
   );
@@ -330,8 +335,12 @@ async function onQuizCard(card: Card) {
   interactionBusy.value = true;
   answerCardId.value = card.id;
   answerCorrect.value = !!card.answer;
+  const answerPending = !!card.answer && !result.waitingForNext && result.page === page.value;
+  foundAnswerIds.value = result.foundAnswerIds ?? [];
   quizFeedback.value = card.answer
-    ? "Верно. Можно продолжить"
+    ? answerPending && !result.quizFinished
+      ? "Верно. Найдите остальные правильные ответы"
+      : "Верно. Можно продолжить"
     : quizAutoNext.value
       ? "Неверный ответ. Переходим дальше"
       : "Попробуйте ещё раз";

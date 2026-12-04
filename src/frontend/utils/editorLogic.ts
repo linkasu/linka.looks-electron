@@ -612,6 +612,7 @@ export function serializeEditorConfig(config: ConfigFile): string {
       topColumns: page.topColumns ?? null,
       bottomColumns: page.bottomColumns ?? null,
       question: page.question ?? "",
+      requireAllAnswers: !!page.requireAllAnswers,
       cards: (page.cards ?? []).map((card) => ({
         cardType: card.cardType,
         width: card.width ?? 1,
