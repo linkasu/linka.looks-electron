@@ -24,6 +24,8 @@ export type PanelAction =
   | "cancel-hold"
   | "keyboard"
   | "key"
+  | "ring"
+  | "style"
   | "scroll-up"
   | "scroll-down"
   | "pause"
@@ -43,6 +45,8 @@ export type ControlTarget = {
   repeat?: boolean;
   /** Habit probability among the candidates (UsageModel.predict). */
   usage?: number;
+  /** Own dwell time, e.g. the short glance that picks a sector of the gaze ring. */
+  dwellMs?: number;
   /** Extra data the caller needs back when the target fires. */
   meta?: Record<string, string>;
 };
@@ -106,6 +110,11 @@ export class ControlEngine {
 
   constructor(options: Partial<EngineOptions> = {}) {
     this.options = { ...DEFAULT_ENGINE_OPTIONS, ...options };
+  }
+
+  /** Base dwell for UI targets: shorter when a dwell only locks the target (gaze ring). */
+  setBaseDwell(ms: number): void {
+    this.options.baseDwellMs = ms;
   }
 
   /** Any place on the screen may be chosen, e.g. where to drop a dragged object. */
@@ -196,6 +205,7 @@ export class ControlEngine {
   }
 
   private requiredFor(target: ControlTarget, confidence: number): number {
+    if (target.dwellMs !== undefined) return target.dwellMs;
     if (target.source === "panel")
       return target.danger === "safe" ? this.options.panelDwellMs : this.options.panelDwellMs * 1.5;
     if (target.source === "point") return this.options.pointDwellMs;

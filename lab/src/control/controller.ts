@@ -22,6 +22,7 @@ import type { UsageModel } from "../computerControl/usageModel";
 import { UsageStore } from "../computerControl/usageStore";
 import { ControlEngine, rectCenterOf, type ControlTarget, type PanelAction } from "./engine";
 import { GazeFilter } from "./filter";
+import { ringLayout } from "./ring";
 import { LabControlHelper, type HelperElement, type HelperFocus } from "./helper";
 import {
   CHANNELS,
@@ -32,10 +33,19 @@ import {
   type KeyboardOutput,
   type OverlayFrame,
   type PanelButtonLayout,
+  type RingAction,
+  type SelectionStyle,
   type PanelState
 } from "./view";
 
 const TICK_MS = 16;
+/** Gaze ring: a short dwell only locks the target; a quick glance at a sector acts. */
+const RING_LOCK_BASE_MS = 600;
+const DWELL_BASE_MS = 1000;
+const RING_SECTOR_MS = 350;
+const RING_AWAY_MS = 400;
+const RING_TIMEOUT_MS = 4000;
+const RING_RELOCK_MS = 1500;
 const PANEL_WIDTH = 132;
 const KINDS: TargetKind[] = [
   "button",
@@ -85,6 +95,16 @@ export class ComputerControlSession {
   private focus: HelperFocus | null = null;
   private focusInFlight = false;
   private focusAt = 0;
+  private style: SelectionStyle = "ring";
+  private ring: {
+    target: ControlTarget;
+    center: { x: number; y: number };
+    sectors: ControlTarget[];
+    reach: number;
+    openedAt: number;
+    awaySince: number | null;
+  } | null = null;
+  private lastRing: { key: string; at: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly engine: ControlEngine;
@@ -120,7 +140,7 @@ export class ComputerControlSession {
     const display = screen.getPrimaryDisplay();
     const physicalHeight = display.bounds.height * display.scaleFactor;
     this.sigmaPx = Math.max(28, Math.round(physicalHeight * 0.03));
-    this.engine = new ControlEngine({ sigmaPx: this.sigmaPx });
+    this.engine = new ControlEngine({ sigmaPx: this.sigmaPx, baseDwellMs: RING_LOCK_BASE_MS });
   }
 
   isFor(window: BrowserWindow): boolean {
@@ -403,11 +423,23 @@ export class ComputerControlSession {
     this.watchFocus(now);
     // The panel, the keyboard and the rest of the screen never compete: otherwise the magnet pulls
     // a look at the taskbar under the panel onto "В «Смотри»" while UI Automation is answering.
-    const candidates = onPanel
+    let candidates = onPanel
       ? this.panelTargets
       : onKeyboard
         ? this.keyboardTargets
         : this.elements;
+    const ring = this.ring;
+    if (ring) {
+      candidates = onPanel ? this.panelTargets : ring.sectors;
+      const away = !gaze || Math.hypot(gaze.x - ring.center.x, gaze.y - ring.center.y) > ring.reach;
+      if (away) ring.awaySince ??= now;
+      else ring.awaySince = null;
+      if (
+        (ring.awaySince !== null && now - ring.awaySince > RING_AWAY_MS) ||
+        now - ring.openedAt > RING_TIMEOUT_MS
+      )
+        this.closeRing();
+    }
     const frame = this.engine.update(now, gaze, candidates);
     if (frame.fired && !this.acting) void this.act(frame.fired);
     this.render(frame.gaze, frame.target?.rect ?? null, frame.progress, frame.target);
@@ -505,12 +537,27 @@ export class ComputerControlSession {
         this.keyboard.webContents.send(CHANNELS.keyboardPress, target.meta.key);
       return;
     }
+    if (target.panelAction === "ring") {
+      await this.ringAction(target.meta?.action as RingAction);
+      return;
+    }
     if (target.source === "panel" && target.panelAction) {
       await this.panelAction(target.panelAction);
       return;
     }
     const helper = this.helper;
     if (!helper) return;
+    if (
+      this.style === "ring" &&
+      this.mode === "left" &&
+      !this.dragFrom &&
+      target.source === "uia"
+    ) {
+      const recent = this.lastRing;
+      if (!recent || recent.key !== target.key || performance.now() - recent.at > RING_RELOCK_MS)
+        this.openRing(target);
+      return;
+    }
     this.acting = true;
     try {
       const point = rectCenterOf(target.rect);
@@ -537,6 +584,80 @@ export class ComputerControlSession {
       this.lastNear = null; // the screen probably changed
     } catch {
       /* a failed click is visible to the person; nothing else to undo */
+    } finally {
+      this.acting = false;
+    }
+  }
+
+  private openRing(target: ControlTarget): void {
+    const display = screen.getPrimaryDisplay();
+    const layout = ringLayout(
+      target.rect,
+      Math.round(84 * display.scaleFactor),
+      screen.dipToScreenRect(null, display.bounds)
+    );
+    const sectors: ControlTarget[] = layout.sectors.map((sector) => ({
+      key: `ring:${sector.action}`,
+      rect: sector.rect,
+      kind: "button",
+      danger: "safe",
+      source: "panel",
+      panelAction: "ring",
+      dwellMs: RING_SECTOR_MS,
+      meta: { action: sector.action, icon: sector.icon }
+    }));
+    this.ring = {
+      target,
+      center: layout.center,
+      sectors,
+      reach: layout.reach,
+      openedAt: performance.now(),
+      awaySince: null
+    };
+    this.engine.panelOnly = true;
+  }
+
+  private closeRing(): void {
+    if (!this.ring) return;
+    this.lastRing = { key: this.ring.target.key, at: performance.now() };
+    this.ring = null;
+    this.engine.panelOnly = !!this.held;
+  }
+
+  private async ringAction(action: RingAction): Promise<void> {
+    const ring = this.ring;
+    const helper = this.helper;
+    if (!ring || !helper) return;
+    const target = ring.target;
+    this.closeRing();
+    const point = rectCenterOf(target.rect);
+    this.acting = true;
+    try {
+      switch (action) {
+        case "click":
+          await helper.click(point.x, point.y, "left", 1);
+          break;
+        case "double":
+          await helper.click(point.x, point.y, "left", 2);
+          break;
+        case "menu":
+          await helper.click(point.x, point.y, "right", 1);
+          break;
+        case "drag":
+          this.mode = "drag";
+          this.dragFrom = point;
+          this.engine.setPointTargets(true);
+          break;
+        case "hold":
+          await helper.down(point.x, point.y);
+          this.held = point;
+          this.engine.panelOnly = true;
+          break;
+      }
+      this.observe(target);
+      this.lastNear = null;
+    } catch {
+      /* visible to the person; nothing to undo */
     } finally {
       this.acting = false;
     }
@@ -612,6 +733,12 @@ export class ComputerControlSession {
         this.filter.reset();
         this.engine.reset();
         break;
+      case "style":
+        this.style = this.style === "ring" ? "dwell" : "ring";
+        this.closeRing();
+        this.engine.setBaseDwell(this.style === "ring" ? RING_LOCK_BASE_MS : DWELL_BASE_MS);
+        this.engine.reset();
+        break;
       case "keyboard":
         this.keyboardManual = !this.keyboardVisible;
         if (this.keyboardManual) this.collapsedFor = null;
@@ -641,6 +768,7 @@ export class ComputerControlSession {
   private statusText(): string {
     if (this.held) return "Кнопка зажата";
     if (this.engine.paused) return "Пауза";
+    if (this.ring) return "Выберите действие";
     if (this.dragFrom) return "Куда отпустить?";
     if (this.mode === "drag") return "Что перетащить?";
     if (this.mode === "hold") return "Что удерживать?";
@@ -692,7 +820,23 @@ export class ComputerControlSession {
         progress,
         paused: this.engine.paused,
         dragFrom: this.dragFrom ? toPoint(this.dragFrom) : null,
-        held: this.held ? toPoint(this.held) : null
+        held: this.held ? toPoint(this.held) : null,
+        ring: this.ring
+          ? {
+              target: toView(this.ring.target.rect),
+              sectors: this.ring.sectors.map((sector) => {
+                const view = toView(sector.rect);
+                return {
+                  action: sector.meta?.action as RingAction,
+                  icon: sector.meta?.icon ?? "",
+                  x: view.left + view.width / 2,
+                  y: view.top + view.height / 2,
+                  size: view.width,
+                  progress: current?.key === sector.key ? progress : 0
+                };
+              })
+            }
+          : null
       };
       overlay.webContents.send(CHANNELS.overlayFrame, frame);
     }
@@ -705,6 +849,7 @@ export class ComputerControlSession {
         status: this.statusText(),
         holding: !!this.held,
         keyboard: this.keyboardVisible,
+        style: this.style,
         active: current?.source === "panel" ? (current.panelAction ?? null) : null,
         progress
       };

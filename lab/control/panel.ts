@@ -78,6 +78,14 @@ ipcRenderer.on(CHANNELS.panelState, (_event, state: PanelState) => {
       (action === "source" && state.input === "mouse") ||
       (action === "keyboard" && state.keyboard);
     button.classList.toggle("on", on);
+    if (action === "style")
+      setIcon(
+        button,
+        state.style === "ring" ? "circle-slice-8" : "timer-sand",
+        state.style === "ring"
+          ? "Сейчас: кольцо у взгляда (нажмите для долгого взгляда)"
+          : "Сейчас: долгий взгляд (нажмите для кольца)"
+      );
     if (action === "pause")
       setIcon(button, state.paused ? "play" : "pause", state.paused ? "Продолжить" : "Пауза");
     if (action === "source")

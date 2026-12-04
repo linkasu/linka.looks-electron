@@ -16,7 +16,31 @@ export type OverlayFrame = {
   dragFrom: { x: number; y: number } | null;
   /** The button that is being held down. */
   held: { x: number; y: number } | null;
+  /** Gaze ring around a locked target: sectors to glance at. */
+  ring: {
+    target: ViewRect;
+    sectors: {
+      action: RingAction;
+      icon: string;
+      x: number;
+      y: number;
+      size: number;
+      progress: number;
+    }[];
+  } | null;
 };
+
+export type SelectionStyle = "ring" | "dwell";
+
+/** Actions of the gaze ring, in their fixed places (spatial memory matters more than order). */
+export type RingAction = "click" | "double" | "menu" | "drag" | "hold";
+export const RING_SECTORS: { action: RingAction; icon: string; title: string; angle: number }[] = [
+  { action: "click", icon: "cursor-default-click", title: "Клик", angle: 0 },
+  { action: "double", icon: "gesture-double-tap", title: "Двойной клик", angle: -45 },
+  { action: "menu", icon: "dots-vertical", title: "Правый клик (меню)", angle: -90 },
+  { action: "drag", icon: "cursor-move", title: "Перетащить", angle: -135 },
+  { action: "hold", icon: "gesture-tap-hold", title: "Удерживать", angle: 180 }
+];
 
 export type PanelState = {
   mode: ClickMode;
@@ -25,6 +49,7 @@ export type PanelState = {
   status: string;
   holding: boolean;
   keyboard: boolean;
+  style: SelectionStyle;
   active: PanelAction | null;
   progress: number;
 };
@@ -68,6 +93,12 @@ export const PANEL_BUTTONS: PanelButton[] = [
     group: "normal"
   },
   { action: "keyboard", icon: "keyboard", title: "Клавиатура", group: "normal" },
+  {
+    action: "style",
+    icon: "circle-slice-8",
+    title: "Выбор: кольцо у взгляда или долгий взгляд",
+    group: "normal"
+  },
   { action: "pause", icon: "pause", title: "Пауза", group: "normal" },
   { action: "source", icon: "eye", title: "Взгляд или мышь", group: "normal" },
   { action: "home", icon: "exit-to-app", title: "Вернуться в «Смотри»", group: "normal" },

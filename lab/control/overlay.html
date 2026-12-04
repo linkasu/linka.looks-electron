@@ -77,6 +77,30 @@
         background: rgba(214, 48, 49, 0.8);
         animation: pulse 1s ease-in-out infinite;
       }
+      .sector {
+        position: fixed;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        background: rgba(31, 41, 51, 0.78);
+        border: 3px solid rgba(255, 255, 255, 0.9);
+        color: #fff;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        overflow: hidden;
+      }
+      .sector .mdi {
+        position: relative;
+        font-size: 40px;
+      }
+      .sector .fill {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 100%;
+        height: 0;
+        background: rgba(47, 159, 223, 0.85);
+      }
       @keyframes pulse {
         50% {
           transform: scale(1.25);
@@ -90,6 +114,7 @@
     <div id="paused">Управление на паузе</div>
     <div id="drag-from" class="marker"></div>
     <div id="held" class="marker"></div>
+    <div id="ring"></div>
     <script type="module" src="./overlay.ts"></script>
   </body>
 </html>
