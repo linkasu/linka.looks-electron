@@ -26,6 +26,8 @@ export type PanelAction =
   | "key"
   | "ring"
   | "style"
+  | "favorites"
+  | "fav"
   | "scroll-up"
   | "scroll-down"
   | "pause"

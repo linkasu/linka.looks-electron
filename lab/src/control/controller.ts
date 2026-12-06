@@ -7,7 +7,7 @@
 // Started from «Смотри» with one action; the «Смотри» window is minimised while it runs and comes
 // back with "В «Смотри»". Habits are learned locally (UsageStore, HMAC keys only).
 
-import { app, BrowserWindow, globalShortcut, ipcMain, screen } from "electron";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen } from "electron";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -21,6 +21,7 @@ import {
 import type { UsageModel } from "../computerControl/usageModel";
 import { UsageStore } from "../computerControl/usageStore";
 import { ControlEngine, rectCenterOf, type ControlTarget, type PanelAction } from "./engine";
+import { FavoritesStore, FAVORITE_SECTIONS, type FavoriteItem } from "./favorites";
 import { GazeFilter } from "./filter";
 import { ringLayout } from "./ring";
 import { LabControlHelper, type HelperElement, type HelperFocus } from "./helper";
@@ -76,7 +77,7 @@ function helperPath(): string {
       );
 }
 
-function pageUrl(name: "overlay" | "panel" | "keyboard"): string {
+function pageUrl(name: "overlay" | "panel" | "keyboard" | "favorites"): string {
   return pathToFileURL(join(__dirname, "..", "dist", "lab", "control", `${name}.html`)).href;
 }
 
@@ -85,6 +86,14 @@ export class ComputerControlSession {
   private overlay: BrowserWindow | null = null;
   private panel: BrowserWindow | null = null;
   private keyboard: BrowserWindow | null = null;
+  private favorites: BrowserWindow | null = null;
+  private favoritesVisible = false;
+  private favoriteKeys: KeyboardKeyLayout[] = [];
+  private favoriteTargets: ControlTarget[] = [];
+  private favoritesRect: Rect | null = null;
+  private readonly favoriteStore = new FavoritesStore(
+    join(app.getPath("userData"), "computer-control", "favorites.json")
+  );
   private keyboardTargets: ControlTarget[] = [];
   /** Key layout in CSS pixels of the keyboard window, to rebuild targets when it moves. */
   private keyboardKeys: KeyboardKeyLayout[] = [];
@@ -168,6 +177,8 @@ export class ComputerControlSession {
     ipcMain.on(CHANNELS.panelAction, this.onPanelAction);
     ipcMain.on(CHANNELS.keyboardLayout, this.onKeyboardLayout);
     ipcMain.on(CHANNELS.keyboardOutput, this.onKeyboardOutput);
+    await this.favoriteStore.load();
+    this.registerFavorites();
     await this.createWindows();
     globalShortcut.register("Control+Alt+P", () => this.toggle("pause"));
     globalShortcut.register("Control+Alt+Q", () => void this.stop());
@@ -187,11 +198,12 @@ export class ComputerControlSession {
     ipcMain.removeListener(CHANNELS.panelAction, this.onPanelAction);
     ipcMain.removeListener(CHANNELS.keyboardLayout, this.onKeyboardLayout);
     ipcMain.removeListener(CHANNELS.keyboardOutput, this.onKeyboardOutput);
+    this.unregisterFavorites();
     // Never leave a mouse button pressed behind us.
     if (this.held) await this.helper?.up(this.held.x, this.held.y).catch(() => undefined);
     this.held = null;
     this.helper?.stop();
-    for (const window of [this.overlay, this.panel, this.keyboard])
+    for (const window of [this.overlay, this.panel, this.keyboard, this.favorites])
       if (window && !window.isDestroyed()) window.destroy();
     await this.saveUsage();
     if (!this.looks.isDestroyed()) {
@@ -236,8 +248,17 @@ export class ComputerControlSession {
       height: Math.round(work.height * 0.4),
       backgroundColor: "#1f2933"
     });
+    const inset = Math.round(work.height * 0.04);
+    this.favorites = new BrowserWindow({
+      ...common,
+      x: work.x + inset,
+      y: work.y + inset,
+      width: work.width - PANEL_WIDTH - inset * 2,
+      height: work.height - inset * 2,
+      backgroundColor: "#1f2933"
+    });
     this.overlay = new BrowserWindow({ ...common, ...display.bounds, transparent: true });
-    for (const window of [this.panel, this.keyboard, this.overlay]) {
+    for (const window of [this.panel, this.keyboard, this.favorites, this.overlay]) {
       window.setMenu(null);
       window.setAlwaysOnTop(true, "screen-saver");
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -247,6 +268,7 @@ export class ComputerControlSession {
     await Promise.all([
       this.panel.loadURL(pageUrl("panel")),
       this.keyboard.loadURL(pageUrl("keyboard")),
+      this.favorites.loadURL(pageUrl("favorites")),
       this.overlay.loadURL(pageUrl("overlay"))
     ]);
     this.panel.showInactive();
@@ -294,6 +316,106 @@ export class ComputerControlSession {
     this.keyboardKeys = keys.filter((item) => typeof item.key === "string" && item.key.length > 0);
     this.placeKeyboardTargets();
   };
+
+  private showFavorites(show: boolean): void {
+    const favorites = this.favorites;
+    if (!favorites || favorites.isDestroyed()) return;
+    this.favoritesVisible = show;
+    if (show) {
+      this.closeRing();
+      favorites.webContents.send(CHANNELS.favShown);
+      favorites.showInactive();
+      this.overlay?.moveTop();
+      this.placeFavoriteTargets();
+    } else favorites.hide();
+  }
+
+  private placeFavoriteTargets(): void {
+    const favorites = this.favorites;
+    if (!favorites || favorites.isDestroyed()) return;
+    this.favoritesRect = this.windowRect(favorites);
+    this.favoriteTargets = this.favoriteKeys.map((item) => ({
+      key: `fav:${item.key}`,
+      rect: this.toPhysical(favorites, item),
+      kind: "button" as const,
+      danger: "safe" as const,
+      source: "panel" as const,
+      panelAction: "fav" as const,
+      meta: { key: item.key }
+    }));
+  }
+
+  private readonly onFavoritesLayout = (
+    event: Electron.IpcMainEvent,
+    keys: KeyboardKeyLayout[]
+  ) => {
+    if (!this.favorites || event.sender !== this.favorites.webContents || !Array.isArray(keys))
+      return;
+    this.favoriteKeys = keys.filter((item) => typeof item.key === "string" && item.key.length > 0);
+    this.placeFavoriteTargets();
+  };
+
+  private readonly onFavoritesClose = (event: Electron.IpcMainEvent) => {
+    if (this.favorites && event.sender === this.favorites.webContents) this.showFavorites(false);
+  };
+
+  private registerFavorites(): void {
+    const store = this.favoriteStore;
+    const fromFavorites = (event: Electron.IpcMainInvokeEvent) =>
+      !!this.favorites && event.sender === this.favorites.webContents;
+    const section = (value: unknown): FavoriteItem["section"] =>
+      FAVORITE_SECTIONS.includes(value as FavoriteItem["section"])
+        ? (value as FavoriteItem["section"])
+        : "programs";
+    ipcMain.on(CHANNELS.favLayout, this.onFavoritesLayout);
+    ipcMain.on(CHANNELS.favClose, this.onFavoritesClose);
+    ipcMain.handle(CHANNELS.favData, (event, value) =>
+      fromFavorites(event) ? store.view(section(value)) : { favorites: [], frequent: [] }
+    );
+    ipcMain.handle(CHANNELS.favChoices, (event, value) =>
+      fromFavorites(event) ? store.choices(section(value)) : []
+    );
+    ipcMain.handle(CHANNELS.favAdd, (event, item: FavoriteItem) =>
+      fromFavorites(event) ? store.add(item) : undefined
+    );
+    ipcMain.handle(CHANNELS.favRemove, (event, id: string) =>
+      fromFavorites(event) && typeof id === "string" ? store.remove(id) : undefined
+    );
+    ipcMain.handle(CHANNELS.favOpen, (event, item: FavoriteItem) =>
+      fromFavorites(event) ? store.open(item) : false
+    );
+    ipcMain.handle(CHANNELS.favAddClipboard, async (event) => {
+      if (!fromFavorites(event)) return false;
+      const text = clipboard.readText().trim();
+      let url: URL;
+      try {
+        url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+      } catch {
+        return false;
+      }
+      if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) return false;
+      await store.add({
+        section: "sites",
+        name: url.hostname.replace(/^www\./, ""),
+        target: url.href
+      });
+      return true;
+    });
+  }
+
+  private unregisterFavorites(): void {
+    ipcMain.removeListener(CHANNELS.favLayout, this.onFavoritesLayout);
+    ipcMain.removeListener(CHANNELS.favClose, this.onFavoritesClose);
+    for (const channel of [
+      CHANNELS.favData,
+      CHANNELS.favChoices,
+      CHANNELS.favAdd,
+      CHANNELS.favRemove,
+      CHANNELS.favOpen,
+      CHANNELS.favAddClipboard
+    ])
+      ipcMain.removeHandler(channel);
+  }
 
   /** Screen positions of the keys: after every layout report and every move of the window. */
   private placeKeyboardTargets(): void {
@@ -428,7 +550,8 @@ export class ComputerControlSession {
     if (!raw) this.filter.reset();
     const onPanel = !!gaze && inside(this.panelRect, gaze);
     const onKeyboard = !!gaze && this.keyboardVisible && inside(this.keyboardRect, gaze);
-    if (gaze && !onPanel && !onKeyboard) {
+    const onFavorites = !!gaze && this.favoritesVisible && inside(this.favoritesRect, gaze);
+    if (gaze && !onPanel && !onKeyboard && !onFavorites) {
       this.workPoint = gaze;
       this.queryElements(gaze, now);
     }
@@ -449,9 +572,11 @@ export class ComputerControlSession {
     // a look at the taskbar under the panel onto "В «Смотри»" while UI Automation is answering.
     let candidates = onPanel
       ? this.panelTargets
-      : onKeyboard
-        ? this.keyboardTargets
-        : this.elements;
+      : onFavorites
+        ? this.favoriteTargets
+        : onKeyboard
+          ? this.keyboardTargets
+          : this.elements;
     const ring = this.ring;
     if (ring) {
       candidates = onPanel ? this.panelTargets : ring.sectors;
@@ -563,6 +688,11 @@ export class ComputerControlSession {
   }
 
   private async act(target: ControlTarget): Promise<void> {
+    if (target.panelAction === "fav") {
+      if (target.meta?.key && this.favorites && !this.favorites.isDestroyed())
+        this.favorites.webContents.send(CHANNELS.favPress, target.meta.key);
+      return;
+    }
     if (target.panelAction === "key") {
       if (target.meta?.key && this.keyboard && !this.keyboard.isDestroyed())
         this.keyboard.webContents.send(CHANNELS.keyboardPress, target.meta.key);
@@ -771,6 +901,9 @@ export class ComputerControlSession {
         this.engine.setBaseDwell(this.style === "ring" ? RING_LOCK_BASE_MS : DWELL_BASE_MS);
         this.engine.reset();
         break;
+      case "favorites":
+        this.showFavorites(!this.favoritesVisible);
+        break;
       case "keyboard":
         this.keyboardManual = !this.keyboardVisible;
         if (this.keyboardManual) this.collapsedFor = null;
@@ -881,11 +1014,19 @@ export class ComputerControlSession {
         status: this.statusText(),
         holding: !!this.held,
         keyboard: this.keyboardVisible,
+        favorites: this.favoritesVisible,
         style: this.style,
         active: current?.source === "panel" ? (current.panelAction ?? null) : null,
         progress
       };
       panel.webContents.send(CHANNELS.panelState, state);
+    }
+    const favorites = this.favorites;
+    if (favorites && !favorites.isDestroyed() && this.favoritesVisible) {
+      favorites.webContents.send(CHANNELS.favHighlight, {
+        key: current?.panelAction === "fav" ? (current.meta?.key ?? null) : null,
+        progress
+      });
     }
     const keyboard = this.keyboard;
     if (keyboard && !keyboard.isDestroyed() && this.keyboardVisible) {

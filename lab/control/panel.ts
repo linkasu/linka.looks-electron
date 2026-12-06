@@ -76,7 +76,8 @@ ipcRenderer.on(CHANNELS.panelState, (_event, state: PanelState) => {
       MODE_OF[action] === state.mode ||
       (action === "pause" && state.paused) ||
       (action === "source" && state.input === "mouse") ||
-      (action === "keyboard" && state.keyboard);
+      (action === "keyboard" && state.keyboard) ||
+      (action === "favorites" && state.favorites);
     button.classList.toggle("on", on);
     if (action === "style")
       setIcon(

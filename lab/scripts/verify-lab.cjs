@@ -31,7 +31,7 @@ assert(
   existsSync(join(resources, "extraResources", "lab-control", "LabControl.exe")),
   "computer control helper is missing"
 );
-for (const page of ["overlay", "panel", "keyboard"])
+for (const page of ["overlay", "panel", "keyboard", "favorites"])
   asar.extractFile(archive, join("lab", "dist", "lab", "control", `${page}.html`));
 const html = asar.extractFile(archive, join("lab", "dist", "index.html")).toString("utf8");
 assert(html.includes("<title>LINKa Лаборатория</title>"), "lab window title is missing");

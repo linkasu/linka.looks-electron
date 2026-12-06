@@ -49,6 +49,7 @@ export type PanelState = {
   status: string;
   holding: boolean;
   keyboard: boolean;
+  favorites: boolean;
   style: SelectionStyle;
   active: PanelAction | null;
   progress: number;
@@ -92,6 +93,7 @@ export const PANEL_BUTTONS: PanelButton[] = [
     repeat: true,
     group: "normal"
   },
+  { action: "favorites", icon: "star", title: "Избранное", group: "normal" },
   { action: "keyboard", icon: "keyboard", title: "Клавиатура", group: "normal" },
   {
     action: "style",
@@ -121,6 +123,17 @@ export const CHANNELS = {
   keyboardPress: "lab:control:keyboard-press",
   keyboardOutput: "lab:control:keyboard-output",
   keyboardHighlight: "lab:control:keyboard-highlight",
+  favLayout: "lab:control:fav-layout",
+  favPress: "lab:control:fav-press",
+  favHighlight: "lab:control:fav-highlight",
+  favShown: "lab:control:fav-shown",
+  favClose: "lab:control:fav-close",
+  favData: "lab:control:fav-data",
+  favChoices: "lab:control:fav-choices",
+  favAdd: "lab:control:fav-add",
+  favAddClipboard: "lab:control:fav-add-clipboard",
+  favRemove: "lab:control:fav-remove",
+  favOpen: "lab:control:fav-open",
   overlayFrame: "lab:control:overlay-frame",
   panelState: "lab:control:panel-state",
   panelLayout: "lab:control:panel-layout",

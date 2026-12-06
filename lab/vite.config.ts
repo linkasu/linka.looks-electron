@@ -128,7 +128,8 @@ export default defineConfig(({ command }) => ({
         // Lab windows of computer control → lab/dist/lab/control/*.html
         labOverlay: resolve(__dirname, "control/overlay.html"),
         labPanel: resolve(__dirname, "control/panel.html"),
-        labKeyboard: resolve(__dirname, "control/keyboard.html")
+        labKeyboard: resolve(__dirname, "control/keyboard.html"),
+        labFavorites: resolve(__dirname, "control/favorites.html")
       }
     }
   }
