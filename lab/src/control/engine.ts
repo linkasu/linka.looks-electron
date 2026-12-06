@@ -32,6 +32,7 @@ export type PanelAction =
   | "scroll-down"
   | "pause"
   | "source"
+  | "record"
   | "home";
 
 export type ControlTarget = {

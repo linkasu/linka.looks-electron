@@ -75,6 +75,24 @@
       button[hidden] {
         display: none;
       }
+      #record-status {
+        flex: 0 0 auto;
+        margin-top: -6px;
+        padding: 0 4px 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #f87171;
+        text-align: center;
+      }
+      #record-status[hidden] {
+        display: none;
+      }
+      #record-status.failed {
+        color: #fbbf24;
+      }
+      button.recording {
+        background: #b91c1c;
+      }
       button[data-action="release"] {
         background: #2e7d4f;
       }
@@ -85,6 +103,7 @@
   </head>
   <body>
     <div id="status">Управление компьютером</div>
+    <div id="record-status" role="status" hidden></div>
     <div id="buttons"></div>
     <script type="module" src="./panel.ts"></script>
   </body>

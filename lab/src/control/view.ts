@@ -1,4 +1,5 @@
 // Messages between the lab main process and its two windows (overlay and panel).
+import type { Danger } from "../computerControl/target";
 import type { PanelAction } from "./engine";
 
 export type ClickMode = "left" | "right" | "double" | "drag" | "hold";
@@ -16,6 +17,10 @@ export type OverlayFrame = {
   dragFrom: { x: number; y: number } | null;
   /** The button that is being held down. */
   held: { x: number; y: number } | null;
+  /** Research recording runs: a red dot in the corner (ФТ-12). */
+  recording: boolean;
+  /** The assistant's last mark, shown for a moment next to the dot. */
+  mark: "error" | "ok" | null;
   /** Gaze ring around a locked target: sectors to glance at. */
   ring: {
     target: ViewRect;
@@ -53,6 +58,9 @@ export type PanelState = {
   style: SelectionStyle;
   active: PanelAction | null;
   progress: number;
+  recording: boolean;
+  /** Second status line: "Идёт запись" or why the recording stopped. */
+  recordingStatus: string | null;
 };
 
 export type PanelButtonLayout = { action: PanelAction } & ViewRect;
@@ -103,10 +111,24 @@ export const PANEL_BUTTONS: PanelButton[] = [
   },
   { action: "pause", icon: "pause", title: "Пауза", group: "normal" },
   { action: "source", icon: "eye", title: "Взгляд или мышь", group: "normal" },
+  {
+    action: "record",
+    icon: "record-circle-outline",
+    title: "Запись сессии для исследования (Ctrl+Alt+R)",
+    group: "normal"
+  },
   { action: "home", icon: "exit-to-app", title: "Вернуться в «Смотри»", group: "normal" },
   { action: "release", icon: "send", title: "Отпустить (отправить)", group: "holding" },
   { action: "cancel-hold", icon: "close-thick", title: "Отменить", group: "holding" }
 ];
+
+/**
+ * Leaving control and switching the recording are not harmful, but must not happen by a passing
+ * glance: "caution" makes their dwell 1.5 × 800 = 1200 ms.
+ */
+export function panelDanger(action: PanelAction): Danger {
+  return action === "home" || action === "record" ? "caution" : "safe";
+}
 
 /** A key of the on-screen keyboard, in CSS pixels of the keyboard window. */
 export type KeyboardKeyLayout = { key: string } & ViewRect;

@@ -9,6 +9,7 @@ import {
 
 const container = document.getElementById("buttons") as HTMLDivElement;
 const status = document.getElementById("status") as HTMLDivElement;
+const recordStatus = document.getElementById("record-status") as HTMLDivElement;
 
 const buttons = PANEL_BUTTONS.map(({ action, icon, title, group }) => {
   const button = document.createElement("button");
@@ -69,6 +70,9 @@ const MODE_OF: Record<string, PanelState["mode"]> = {
 
 ipcRenderer.on(CHANNELS.panelState, (_event, state: PanelState) => {
   status.textContent = state.status;
+  recordStatus.textContent = state.recordingStatus ?? "";
+  recordStatus.hidden = !state.recordingStatus;
+  recordStatus.classList.toggle("failed", !state.recording);
   showGroup(state.holding);
   for (const button of buttons) {
     const action = button.dataset.action ?? "";
@@ -79,6 +83,16 @@ ipcRenderer.on(CHANNELS.panelState, (_event, state: PanelState) => {
       (action === "keyboard" && state.keyboard) ||
       (action === "favorites" && state.favorites);
     button.classList.toggle("on", on);
+    if (action === "record") {
+      button.classList.toggle("recording", state.recording);
+      setIcon(
+        button,
+        state.recording ? "record-circle" : "record-circle-outline",
+        state.recording
+          ? "Идёт запись — нажмите, чтобы остановить (Ctrl+Alt+R)"
+          : "Запись сессии для исследования (Ctrl+Alt+R)"
+      );
+    }
     if (action === "style")
       setIcon(
         button,

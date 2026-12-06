@@ -32,6 +32,7 @@ import { RecordingTap, type UiState } from "../research/tap";
 import {
   CHANNELS,
   PANEL_BUTTONS,
+  panelDanger,
   type GazeInput,
   type KeyboardKeyLayout,
   type KeyboardOutput,
@@ -42,6 +43,8 @@ import {
 } from "./view";
 
 const TICK_MS = 16;
+/** How long a mark of the assistant is confirmed in the overlay. */
+const MARK_SHOWN_MS = 1500;
 /** A gaze sample older than this means the tracker lost the eyes. */
 const GAZE_MAX_AGE_MS = 150;
 /** How long an element stays a candidate after UI Automation last reported it. */
@@ -320,8 +323,7 @@ export class ComputerControlSession {
         key: `panel:${item.action}`,
         rect: toPhysical(item),
         kind: "button" as const,
-        // Leaving control is not harmful, but should not happen by a passing glance.
-        danger: item.action === "home" ? ("caution" as const) : ("safe" as const),
+        danger: panelDanger(item.action),
         source: "panel" as const,
         panelAction: item.action,
         repeat: PANEL_BUTTONS.find((button) => button.action === item.action)?.repeat
@@ -821,6 +823,9 @@ export class ComputerControlSession {
         if (this.keyboardManual) this.collapsedFor = null;
         this.updateKeyboard();
         break;
+      case "record":
+        this.toggleRecording();
+        break;
       case "home":
         await this.stop();
         break;
@@ -985,6 +990,11 @@ export class ComputerControlSession {
         paused: selection.paused,
         dragFrom: selection.dragFrom ? toPoint(selection.dragFrom) : null,
         held: selection.held ? toPoint(selection.held) : null,
+        recording: !!this.recorder,
+        mark:
+          this.lastMark && performance.now() - this.lastMark.at < MARK_SHOWN_MS
+            ? this.lastMark.value
+            : null,
         ring: selection.ring
           ? {
               target: toView(selection.ring.target.rect),
@@ -1016,7 +1026,9 @@ export class ComputerControlSession {
         favorites: this.favoritesVisible,
         style: selection.style,
         active: current?.source === "panel" ? (current.panelAction ?? null) : null,
-        progress
+        progress,
+        recording: !!this.recorder,
+        recordingStatus: this.recorder ? "Идёт запись" : this.recordingNote
       };
       panel.webContents.send(CHANNELS.panelState, state);
     }

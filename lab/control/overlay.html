@@ -46,6 +46,34 @@
         background: rgba(255, 140, 0, 0.55);
         border: 2px solid rgba(255, 255, 255, 0.9);
       }
+      #recording {
+        position: fixed;
+        display: none;
+        left: 12px;
+        top: 12px;
+        align-items: center;
+        gap: 8px;
+        color: #fff;
+        font:
+          600 14px system-ui,
+          sans-serif;
+        text-shadow: 0 1px 2px #000;
+      }
+      #recording .dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #ef4444;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+      }
+      #recording .mark {
+        padding: 2px 8px;
+        border-radius: 8px;
+        background: rgba(31, 41, 51, 0.85);
+      }
+      #recording .mark:empty {
+        display: none;
+      }
       #paused {
         position: fixed;
         display: none;
@@ -112,6 +140,10 @@
     <div id="target"><div class="fill"></div></div>
     <div id="gaze"></div>
     <div id="paused">Управление на паузе</div>
+    <div id="recording" title="Идёт запись сессии">
+      <div class="dot"></div>
+      <div class="mark"></div>
+    </div>
     <div id="drag-from" class="marker"></div>
     <div id="held" class="marker"></div>
     <div id="ring"></div>

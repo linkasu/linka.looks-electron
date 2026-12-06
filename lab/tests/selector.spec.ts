@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Point, Rect } from "../src/computerControl/target";
 import type { ControlTarget, PanelAction } from "../src/control/engine";
+import { panelDanger } from "../src/control/view";
 import {
   Selector,
   type CandidateLists,
@@ -288,6 +289,24 @@ describe("Selector: zones, pause and busy", () => {
     run.zones = { panel: PANEL_RECT, keyboard: rect(0, 650, 1788, 430), favorites: null };
     run.lists = { ...LISTS, keyboard: [key] };
     expect(run.until(center(key.rect))!.decision).toEqual({ kind: "key", key: "а" });
+  });
+
+  it("the record button needs a 1200 ms look, a plain panel button 800 ms", () => {
+    const record = {
+      ...panelButton("record", rect(1800, 300, 108, 80)),
+      danger: panelDanger("record")
+    };
+    const run = new Run();
+    run.lists = { ...LISTS, panel: [PAUSE, record] };
+    expect(run.until(center(record.rect))!.decision).toEqual({ kind: "panel", action: "record" });
+    expect(run.now).toBeGreaterThanOrEqual(1200);
+    expect(run.now).toBeLessThan(1400);
+    expect(panelDanger("home")).toBe("caution");
+    expect(panelDanger("pause")).toBe("safe");
+    const plain = new Run();
+    plain.until(center(PAUSE.rect));
+    expect(plain.now).toBeGreaterThanOrEqual(800);
+    expect(plain.now).toBeLessThan(1000);
   });
 
   it("pause leaves only the panel", () => {

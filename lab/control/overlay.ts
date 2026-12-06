@@ -9,6 +9,9 @@ const paused = document.getElementById("paused") as HTMLDivElement;
 const dragFrom = document.getElementById("drag-from") as HTMLDivElement;
 const held = document.getElementById("held") as HTMLDivElement;
 const ring = document.getElementById("ring") as HTMLDivElement;
+const recording = document.getElementById("recording") as HTMLDivElement;
+const markText = recording.querySelector(".mark") as HTMLDivElement;
+const MARK_TEXT = { error: "Отмечено: ошибка", ok: "Отмечено: верно" } as const;
 let ringKey = "";
 
 function drawRing(value: OverlayFrame["ring"]): void {
@@ -60,6 +63,8 @@ ipcRenderer.on(CHANNELS.overlayFrame, (_event, frame: OverlayFrame) => {
     gaze.style.top = `${frame.gaze.y}px`;
   } else gaze.style.display = "none";
   paused.style.display = frame.paused ? "block" : "none";
+  recording.style.display = frame.recording ? "flex" : "none";
+  markText.textContent = frame.mark ? MARK_TEXT[frame.mark] : "";
   place(dragFrom, frame.dragFrom);
   place(held, frame.held);
   drawRing(frame.ring);
