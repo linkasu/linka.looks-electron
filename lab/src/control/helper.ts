@@ -6,6 +6,38 @@ export type HelperGaze = {
   status: "connecting" | "tracking" | "stale" | "unavailable";
   sample: HelperSample | null;
 };
+/** A gaze sample from the helper's 2 s buffer (physical pixels). */
+export type GazeSample = {
+  sequence: number;
+  x: number;
+  y: number;
+  /** Tracker clock, ms. */
+  deviceMs: number;
+  /** How old the sample was when the helper answered. */
+  ageMs: number;
+};
+/** Head pose: millimetres from the tracker and degrees; null where the tracker gives no value. */
+export type HeadSample = {
+  sequence: number;
+  x: number | null;
+  y: number | null;
+  z: number | null;
+  pitch: number | null;
+  yaw: number | null;
+  roll: number | null;
+  deviceMs: number;
+  ageMs: number;
+};
+export type HelperSamples = {
+  status: HelperGaze["status"];
+  gaze: GazeSample[];
+  /** Samples after the asked number that already left the buffer (the session stalled). */
+  dropped: number;
+  /** null: the tracker gives no head pose (so far). */
+  head: HeadSample[] | null;
+  headDropped: number;
+};
+
 export type HelperElement = {
   id: string;
   left: number;
@@ -88,6 +120,11 @@ export class LabControlHelper {
       status: reply.status as HelperGaze["status"],
       sample: (reply.sample as HelperSample) ?? null
     };
+  }
+
+  /** Every sample newer than the given sequence numbers (0 — whatever is buffered now). */
+  async samples(after: number, headAfter: number): Promise<HelperSamples> {
+    return parseSamples(await this.request({ type: "samples", after, headAfter }, 1000));
   }
 
   async near(x: number, y: number, radius: number, excludePid: number): Promise<HelperElement[]> {
@@ -178,4 +215,39 @@ export class LabControlHelper {
     this.pending.clear();
     onExit(reason);
   }
+}
+
+const STATUSES: HelperGaze["status"][] = ["connecting", "tracking", "stale", "unavailable"];
+const num = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+/** Reply of "samples" → typed samples; anything malformed is skipped, never thrown. */
+export function parseSamples(reply: Record<string, unknown>): HelperSamples {
+  const status = STATUSES.includes(reply.status as HelperGaze["status"])
+    ? (reply.status as HelperGaze["status"])
+    : "unavailable";
+  const rows = (value: unknown): unknown[][] =>
+    Array.isArray(value) ? value.filter((row): row is unknown[] => Array.isArray(row)) : [];
+  const gaze: GazeSample[] = [];
+  for (const row of rows(reply.gaze)) {
+    const [sequence, x, y, deviceMs, ageMs] = row.map(num);
+    if (sequence === null || x === null || y === null || ageMs === null) continue;
+    gaze.push({ sequence, x, y, deviceMs: deviceMs ?? 0, ageMs });
+  }
+  let head: HeadSample[] | null = null;
+  if (reply.head === true) {
+    head = [];
+    for (const row of rows(reply.headSamples)) {
+      const [sequence, x, y, z, pitch, yaw, roll, deviceMs, ageMs] = row.map(num);
+      if (sequence === null || ageMs === null) continue;
+      head.push({ sequence, x, y, z, pitch, yaw, roll, deviceMs: deviceMs ?? 0, ageMs });
+    }
+  }
+  return {
+    status,
+    gaze,
+    dropped: num(reply.dropped) ?? 0,
+    head,
+    headDropped: num(reply.headDropped) ?? 0
+  };
 }

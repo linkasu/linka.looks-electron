@@ -39,6 +39,8 @@ import {
 } from "./view";
 
 const TICK_MS = 16;
+/** A gaze sample older than this means the tracker lost the eyes. */
+const GAZE_MAX_AGE_MS = 150;
 /** How long an element stays a candidate after UI Automation last reported it. */
 const ELEMENT_MEMORY_MS = 800;
 const PANEL_WIDTH = 132;
@@ -113,7 +115,11 @@ export class ComputerControlSession {
   private input: GazeInput = "tracker";
   private trackerStatus = "connecting";
   private gazeInFlight = false;
-  private latestGaze: { x: number; y: number } | null = null;
+  /** Latest tracker sample and when it was received, on the performance.now() clock. */
+  private latestGaze: { x: number; y: number; at: number } | null = null;
+  /** Sequence numbers already taken from the helper's sample buffer. */
+  private gazeAfter = 0;
+  private headAfter = 0;
   private nearInFlight = false;
   private lastNear: { x: number; y: number; at: number } | null = null;
   private elements: ControlTarget[] = [];
@@ -563,10 +569,17 @@ export class ComputerControlSession {
     if (!this.gazeInFlight && this.helper) {
       this.gazeInFlight = true;
       this.helper
-        .gaze()
+        .samples(this.gazeAfter, this.headAfter)
         .then((reply) => {
+          const received = performance.now();
           this.trackerStatus = reply.status;
-          this.latestGaze = reply.sample && reply.sample.ageMs < 150 ? reply.sample : null;
+          const last = reply.gaze[reply.gaze.length - 1];
+          if (last) {
+            this.gazeAfter = last.sequence;
+            this.latestGaze = { x: last.x, y: last.y, at: received - last.ageMs };
+          }
+          const head = reply.head;
+          if (head && head.length) this.headAfter = head[head.length - 1].sequence;
         })
         .catch(() => {
           this.latestGaze = null;
@@ -575,7 +588,10 @@ export class ComputerControlSession {
           this.gazeInFlight = false;
         });
     }
-    return this.latestGaze;
+    const latest = this.latestGaze;
+    return latest && performance.now() - latest.at < GAZE_MAX_AGE_MS
+      ? { x: latest.x, y: latest.y }
+      : null;
   }
 
   private queryElements(gaze: { x: number; y: number }, now: number): void {

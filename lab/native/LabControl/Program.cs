@@ -66,6 +66,10 @@ namespace Linka.Lab
                         reply["status"] = gaze.Status;
                         reply["sample"] = gaze.Latest();
                         break;
+                    case "samples":
+                        reply["status"] = gaze.Status;
+                        gaze.Samples(Num(request, "after"), Num(request, "headAfter"), reply);
+                        break;
                     case "near":
                         reply["elements"] = Uia.Near(Num(request, "x"), Num(request, "y"),
                             Num(request, "radius"), (int)Num(request, "excludePid"));
