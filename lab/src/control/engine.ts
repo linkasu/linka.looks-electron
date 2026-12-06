@@ -64,6 +64,8 @@ export type EngineOptions = {
   pointRadiusPx: number;
   /** Magnet "looking at nothing clickable" score; see MagnetOptions.background. */
   background: number;
+  /** How much habits weigh in the magnet; see MagnetOptions.usageWeight. */
+  usageWeight: number;
   /** Dwell on empty places clicks the point. Off until a safer fallback (zoom, ФТ-08) exists. */
   pointTargets: boolean;
 };
@@ -79,6 +81,7 @@ export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
   pointRadiusPx: 40,
   // A button whose edge is ~1σ away still wins; a small icon 1.5σ away does not.
   background: 0.2,
+  usageWeight: 0.5,
   pointTargets: false
 };
 
@@ -92,6 +95,25 @@ export type EngineFrame = {
   paused: boolean;
   /** Set on the frame where the dwell completes. */
   fired: ControlTarget | null;
+};
+
+/** Internal state of the engine (recordings started mid-session must replay exactly). */
+export type EngineSnapshot = {
+  paused: boolean;
+  panelOnly: boolean;
+  baseDwellMs: number;
+  pointTargets: boolean;
+  current: ControlTarget | null;
+  elapsed: number;
+  required: number;
+  confidence: number;
+  pending: { key: string; since: number } | null;
+  leaveRequired: boolean;
+  cooldownUntil: number;
+  lastUpdate: number | null;
+  /** null — no gaze yet (−∞; JSON has no infinities). */
+  lastGazeAt: number | null;
+  anchor: Point | null;
 };
 
 export class ControlEngine {
@@ -125,6 +147,47 @@ export class ControlEngine {
     this.anchor = null;
   }
 
+  /** Current options, e.g. to describe a recording. */
+  settings(): EngineOptions {
+    return { ...this.options };
+  }
+
+  snapshot(): EngineSnapshot {
+    return {
+      paused: this.paused,
+      panelOnly: this.panelOnly,
+      baseDwellMs: this.options.baseDwellMs,
+      pointTargets: this.options.pointTargets,
+      current: this.current,
+      elapsed: this.elapsed,
+      required: this.required,
+      confidence: this.confidence,
+      pending: this.pending ? { ...this.pending } : null,
+      leaveRequired: this.leaveRequired,
+      cooldownUntil: this.cooldownUntil,
+      lastUpdate: this.lastUpdate,
+      lastGazeAt: Number.isFinite(this.lastGazeAt) ? this.lastGazeAt : null,
+      anchor: this.anchor ? { ...this.anchor } : null
+    };
+  }
+
+  restore(state: EngineSnapshot): void {
+    this.paused = state.paused;
+    this.panelOnly = state.panelOnly;
+    this.options.baseDwellMs = state.baseDwellMs;
+    this.options.pointTargets = state.pointTargets;
+    this.current = state.current;
+    this.elapsed = state.elapsed;
+    this.required = state.required;
+    this.confidence = state.confidence;
+    this.pending = state.pending ? { ...state.pending } : null;
+    this.leaveRequired = state.leaveRequired;
+    this.cooldownUntil = state.cooldownUntil;
+    this.lastUpdate = state.lastUpdate;
+    this.lastGazeAt = state.lastGazeAt ?? -Infinity;
+    this.anchor = state.anchor ? { ...state.anchor } : null;
+  }
+
   reset(): void {
     this.current = null;
     this.elapsed = 0;
@@ -151,6 +214,7 @@ export class ControlEngine {
       {
         sigmaPx: this.options.sigmaPx,
         background: this.options.background,
+        usageWeight: this.options.usageWeight,
         // Our own buttons (panel, keyboard, ring) are large and packed edge to edge: they answer
         // only to a look at them, never pull a look at the space between or beside them.
         cutoffSigma: allowed.length > 0 && allowed.every((c) => c.source === "panel") ? 0.25 : 3

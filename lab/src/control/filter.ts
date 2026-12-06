@@ -4,7 +4,7 @@
 type Point = { x: number; y: number };
 
 class LowPass {
-  private value: number | null = null;
+  value: number | null = null;
   filter(x: number, alpha: number): number {
     this.value = this.value === null ? x : alpha * x + (1 - alpha) * this.value;
     return this.value;
@@ -23,8 +23,8 @@ const alpha = (cutoffHz: number, dtSeconds: number) => {
 };
 
 class OneEuro1D {
-  private readonly x = new LowPass();
-  private readonly dx = new LowPass();
+  readonly x = new LowPass();
+  readonly dx = new LowPass();
   constructor(
     private readonly minCutoff: number,
     private readonly beta: number,
@@ -66,4 +66,26 @@ export class GazeFilter {
     this.y.reset();
     this.lastAt = null;
   }
+
+  /** Internal state, so a recording started mid-session replays exactly. */
+  snapshot(): FilterSnapshot {
+    return {
+      lastAt: this.lastAt,
+      x: [this.x.x.value, this.x.dx.value],
+      y: [this.y.x.value, this.y.dx.value]
+    };
+  }
+
+  restore(state: FilterSnapshot): void {
+    this.lastAt = state.lastAt;
+    [this.x.x.value, this.x.dx.value] = state.x;
+    [this.y.x.value, this.y.dx.value] = state.y;
+  }
 }
+
+export type FilterSnapshot = {
+  lastAt: number | null;
+  /** Smoothed value and smoothed derivative per axis. */
+  x: [number | null, number | null];
+  y: [number | null, number | null];
+};

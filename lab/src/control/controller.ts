@@ -25,7 +25,10 @@ import { UsageStore } from "../computerControl/usageStore";
 import type { ControlTarget, PanelAction } from "./engine";
 import { FavoritesStore, FAVORITE_SECTIONS, type FavoriteItem } from "./favorites";
 import { LabControlHelper, type HelperElement, type HelperFocus } from "./helper";
-import { Selector, type Decision } from "./selector";
+import { Selector, type Decision, type StepInput } from "./selector";
+import type { SelectorOp, StopReason } from "../research/format";
+import { recordingsBase, SessionRecorder } from "../research/recorder";
+import { RecordingTap, type UiState } from "../research/tap";
 import {
   CHANNELS,
   PANEL_BUTTONS,
@@ -131,6 +134,18 @@ export class ComputerControlSession {
   private acting = false;
   private stopped = false;
   private readonly sigmaPx: number;
+  /** Session clock origin: the Selector and recordings count time from here. */
+  private readonly epoch = performance.now();
+  /** Research recording (ФТ-12): off unless the assistant turns it on. */
+  private recorder: SessionRecorder | null = null;
+  private tap: RecordingTap | null = null;
+  private recordingStarting = false;
+  /** Why the last recording stopped by itself or could not start; shown on the panel. */
+  private recordingNote: string | null = null;
+  /** Candidate list id of the screen in the recording, for the habit model in replays. */
+  private screenListId = 0;
+  /** Last mark of the assistant, briefly confirmed in the overlay. */
+  private lastMark: { value: "error" | "ok"; at: number } | null = null;
 
   constructor(
     private readonly looks: BrowserWindow,
@@ -159,6 +174,7 @@ export class ComputerControlSession {
       if (!this.stopped) {
         this.trackerStatus =
           reason === "HELPER_ALREADY_RUNNING" ? "already-running" : "helper-stopped";
+        this.tap?.trackerStatus(this.clock(), this.trackerStatus);
       }
     });
     await this.helper.hello().catch(() => undefined);
@@ -169,8 +185,15 @@ export class ComputerControlSession {
     await this.favoriteStore.load();
     this.registerFavorites();
     await this.createWindows();
-    globalShortcut.register("Control+Alt+P", () => this.selector.togglePause());
+    globalShortcut.register("Control+Alt+P", () => {
+      this.selector.togglePause();
+      this.recordOp({ op: "pause" }, "external");
+    });
     globalShortcut.register("Control+Alt+Q", () => void this.stop());
+    // Research recording and the assistant's marks (ФТ-12).
+    globalShortcut.register("Control+Alt+R", () => this.toggleRecording());
+    globalShortcut.register("Control+Alt+M", () => this.mark("error"));
+    globalShortcut.register("Control+Alt+N", () => this.mark("ok"));
     if (!this.looks.isDestroyed()) this.looks.minimize();
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.saveTimer = setInterval(() => this.saveUsage(), 60_000);
@@ -181,8 +204,15 @@ export class ComputerControlSession {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     if (this.saveTimer) clearInterval(this.saveTimer);
-    globalShortcut.unregister("Control+Alt+P");
-    globalShortcut.unregister("Control+Alt+Q");
+    for (const accelerator of [
+      "Control+Alt+P",
+      "Control+Alt+Q",
+      "Control+Alt+R",
+      "Control+Alt+M",
+      "Control+Alt+N"
+    ])
+      globalShortcut.unregister(accelerator);
+    await this.stopRecording();
     ipcMain.removeListener(CHANNELS.panelLayout, this.onPanelLayout);
     ipcMain.removeListener(CHANNELS.panelAction, this.onPanelAction);
     ipcMain.removeListener(CHANNELS.keyboardLayout, this.onKeyboardLayout);
@@ -311,7 +341,7 @@ export class ComputerControlSession {
     if (!favorites || favorites.isDestroyed()) return;
     this.favoritesVisible = show;
     if (show) {
-      this.selector.closeRingIfOpen();
+      if (this.selector.closeRingIfOpen()) this.recordOp({ op: "close-ring" }, "external");
       favorites.webContents.send(CHANNELS.favShown);
       favorites.showInactive();
       this.overlay?.moveTop();
@@ -427,14 +457,17 @@ export class ComputerControlSession {
   private readonly onKeyboardOutput = (event: Electron.IpcMainEvent, value: KeyboardOutput) => {
     const keyboard = this.keyboard;
     if (!keyboard || event.sender !== keyboard.webContents || !this.helper) return;
-    if (value?.kind === "text" && typeof value.text === "string" && value.text.length <= 8)
+    if (value?.kind === "text" && typeof value.text === "string" && value.text.length <= 8) {
+      this.tap?.key(this.clock(), value);
       void this.helper.type(value.text).catch(() => undefined);
-    else if (
+    } else if (
       value?.kind === "key" &&
       ["backspace", "enter", "tab", "left", "right"].includes(value.name)
-    )
+    ) {
+      this.tap?.key(this.clock(), value);
       void this.helper.key(value.name).catch(() => undefined);
-    else if (value?.kind === "collapse") {
+    } else if (value?.kind === "collapse") {
+      this.tap?.key(this.clock(), value);
       this.collapsedFor = this.focus?.id ?? null;
       this.keyboardManual = null;
       this.updateKeyboard();
@@ -479,6 +512,7 @@ export class ComputerControlSession {
           if (focus?.id !== this.collapsedFor) this.collapsedFor = null;
         }
         this.focus = focus;
+        this.tap?.focus(this.clock(), focus);
         this.updateKeyboard();
       })
       .catch(() => undefined)
@@ -529,13 +563,14 @@ export class ComputerControlSession {
   }
 
   private readonly onPanelAction = (event: Electron.IpcMainEvent, action: PanelAction) => {
-    if (this.panel && event.sender === this.panel.webContents) void this.panelAction(action);
+    if (this.panel && event.sender === this.panel.webContents)
+      void this.panelAction(action, "external");
   };
 
   private tick(): void {
     if (this.stopped) return;
-    const now = performance.now();
-    const step = this.selector.step({
+    const now = this.clock();
+    const input: StepInput = {
       now,
       raw: this.readGaze(),
       zones: {
@@ -550,13 +585,15 @@ export class ComputerControlSession {
         screen: this.elements
       },
       busy: this.acting
-    });
+    };
+    const step = this.selector.step(input);
+    if (this.tap) this.screenListId = this.tap.step(now, input, step, this.uiState());
     if (step.gaze && step.zone === "screen") {
       this.workPoint = step.gaze;
       this.queryElements(step.gaze, now);
     }
     this.watchFocus(now);
-    if (step.decision) void this.carryOut(step.decision);
+    if (step.decision) void this.carryOut(step.decision, this.screenListId);
     const frame = step.frame;
     this.render(frame.gaze, frame.target?.rect ?? null, frame.progress, frame.target);
   }
@@ -573,6 +610,12 @@ export class ComputerControlSession {
         .then((reply) => {
           const received = performance.now();
           this.trackerStatus = reply.status;
+          const tap = this.tap;
+          if (tap) {
+            const seen = tap.samples(received - this.epoch, reply);
+            if (seen.head) this.recorder?.sawHead();
+            this.recorder?.addDropped(seen.dropped);
+          }
           const last = reply.gaze[reply.gaze.length - 1];
           if (last) {
             this.gazeAfter = last.sequence;
@@ -665,23 +708,28 @@ export class ComputerControlSession {
   }
 
   /** Carries out what the Selector decided. */
-  private async carryOut(decision: Decision): Promise<void> {
+  private async carryOut(decision: Decision, screenList: number): Promise<void> {
+    const style = this.selector.state().style;
     switch (decision.kind) {
       case "favorite":
+        this.tap?.act(this.clock(), decision, true, style, screenList);
         if (this.favorites && !this.favorites.isDestroyed())
           this.favorites.webContents.send(CHANNELS.favPress, decision.key);
         return;
       case "key":
+        this.tap?.act(this.clock(), decision, true, style, screenList);
         if (this.keyboard && !this.keyboard.isDestroyed())
           this.keyboard.webContents.send(CHANNELS.keyboardPress, decision.key);
         return;
       case "panel":
-        await this.panelAction(decision.action);
+        this.tap?.act(this.clock(), decision, true, style, screenList);
+        await this.panelAction(decision.action, "gaze");
         return;
     }
     const helper = this.helper;
     if (!helper) return;
     this.acting = true;
+    let ok = false;
     try {
       switch (decision.kind) {
         case "click":
@@ -695,12 +743,14 @@ export class ComputerControlSession {
             await helper.down(decision.at.x, decision.at.y);
           } catch (error) {
             this.selector.holdFailed();
+            this.recordOp({ op: "hold-failed" }, "external");
             throw error;
           }
           break;
         case "drag-start":
           break; // nothing is pressed until the drop place is chosen
       }
+      ok = true;
       this.observe(decision.target);
       // The screen probably changed; picking up or holding directly keeps the elements around.
       if ((decision.kind !== "drag-start" && decision.kind !== "hold") || decision.ring) {
@@ -711,6 +761,7 @@ export class ComputerControlSession {
       /* a failed click is visible to the person; nothing else to undo */
     } finally {
       this.acting = false;
+      this.tap?.act(this.clock(), decision, ok, style, screenList);
     }
   }
 
@@ -719,7 +770,12 @@ export class ComputerControlSession {
       this.usage?.observe(target.key, target.meta.app, Date.now());
   }
 
-  private async panelAction(action: PanelAction): Promise<void> {
+  /**
+   * A panel action, chosen by gaze (a decision of the Selector) or from outside (a click on the
+   * panel window). The Selector part is recorded with its origin: a replay repeats the gaze ones
+   * from its own decisions and applies the external ones from the recording.
+   */
+  private async panelAction(action: PanelAction, origin: "gaze" | "external"): Promise<void> {
     switch (action) {
       case "mode-left":
       case "mode-right":
@@ -729,12 +785,14 @@ export class ComputerControlSession {
       case "pause":
       case "style":
         this.selector.panel(action);
+        this.recordOp({ op: "panel", action }, origin);
         break;
       case "release":
       case "cancel-hold": {
         // Messengers send a voice message on release over the button, cancel when moved away
         // first (experimental: check per messenger).
         const release = this.selector.panel(action);
+        this.recordOp({ op: "panel", action }, origin);
         if (release) {
           await this.helper?.up(release.releaseAt.x, release.releaseAt.y).catch(() => undefined);
           this.lastNear = null;
@@ -752,7 +810,8 @@ export class ComputerControlSession {
       }
       case "source":
         this.input = this.input === "tracker" ? "mouse" : "tracker";
-        this.selector.resetGaze();
+        this.selector.panel("source");
+        this.recordOp({ op: "panel", action }, origin);
         break;
       case "favorites":
         this.showFavorites(!this.favoritesVisible);
@@ -766,6 +825,98 @@ export class ComputerControlSession {
         await this.stop();
         break;
     }
+  }
+
+  private clock(): number {
+    return performance.now() - this.epoch;
+  }
+
+  private uiState(): UiState {
+    const selection = this.selector.state();
+    return {
+      mode: selection.mode,
+      style: selection.style,
+      paused: selection.paused,
+      input: this.input,
+      keyboard: this.keyboardVisible,
+      favorites: this.favoritesVisible
+    };
+  }
+
+  private recordOp(op: SelectorOp, origin: "gaze" | "external"): void {
+    this.tap?.op(this.clock(), op, origin);
+  }
+
+  private toggleRecording(): void {
+    if (this.recorder) void this.stopRecording();
+    else void this.startRecording();
+  }
+
+  private async startRecording(): Promise<void> {
+    if (this.recorder || this.recordingStarting || this.stopped) return;
+    this.recordingStarting = true;
+    this.recordingNote = null;
+    try {
+      const display = screen.getPrimaryDisplay();
+      const bounds = screen.dipToScreenRect(null, display.bounds);
+      const selection = this.selector.state();
+      const recorder: SessionRecorder = await SessionRecorder.start({
+        base: recordingsBase(process.env, app.getPath("documents")),
+        meta: {
+          lab: app.getVersion(),
+          startT: this.clock(),
+          monitor: { ...bounds, scaleFactor: display.scaleFactor },
+          sigmaPx: this.sigmaPx,
+          selector: this.selector.config(),
+          style: selection.style,
+          input: this.input,
+          tracker: this.trackerStatus
+        },
+        onStopped: (reason) => this.recordingStopped(recorder, reason)
+      });
+      if (this.stopped) {
+        await recorder.stop();
+        return;
+      }
+      // Everything from here on happens between two ticks: the snapshot is the state the next
+      // recorded step starts from.
+      const tap = new RecordingTap(recorder);
+      tap.begin(this.clock(), this.selector.snapshot(), this.uiState(), this.trackerStatus);
+      tap.focus(this.clock(), this.focus);
+      this.recorder = recorder;
+      this.tap = tap;
+    } catch {
+      this.recordingNote = "Запись не началась: нет доступа к папке";
+    } finally {
+      this.recordingStarting = false;
+    }
+  }
+
+  private async stopRecording(): Promise<void> {
+    const recorder = this.recorder;
+    this.recorder = null;
+    this.tap = null;
+    this.lastMark = null;
+    await recorder?.stop();
+  }
+
+  private recordingStopped(recorder: SessionRecorder, reason: StopReason | null): void {
+    if (this.recorder === recorder) {
+      this.recorder = null;
+      this.tap = null;
+    }
+    if (reason)
+      this.recordingNote =
+        reason === "disk-error"
+          ? "Запись остановлена: ошибка диска"
+          : "Запись остановлена: диск не успевает";
+  }
+
+  /** The assistant's mark: the last selection was wrong ("error") or right ("ok"). */
+  private mark(value: "error" | "ok"): void {
+    if (!this.tap) return;
+    this.tap.mark(this.clock(), value);
+    this.lastMark = { value, at: performance.now() };
   }
 
   private screenCenter(): { x: number; y: number } {

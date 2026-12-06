@@ -313,3 +313,22 @@ describe("Selector: zones, pause and busy", () => {
     expect(steps.some((s) => s.decision)).toBe(false);
   });
 });
+
+describe("Selector: snapshot", () => {
+  it("continues identically from a snapshot taken mid-dwell, through JSON", () => {
+    const live = new Run();
+    live.look(center(OK.rect), 700); // ring opened, glance on its way to a sector
+    const menu = live.sector("menu");
+    live.look(menu, 200); // in the middle of the sector dwell
+    const copy = new Run(new Selector(CONFIG));
+    copy.selector.restore(JSON.parse(JSON.stringify(live.selector.snapshot())));
+    copy.now = live.now;
+    const path: (Point | null)[] = [menu, menu, null, menu, { x: 1300, y: 300 }];
+    for (const at of path) {
+      const a = live.look(at, 300);
+      const b = copy.look(at, 300);
+      expect(JSON.parse(JSON.stringify(b))).toEqual(JSON.parse(JSON.stringify(a)));
+    }
+    expect(copy.selector.snapshot()).toEqual(live.selector.snapshot());
+  });
+});

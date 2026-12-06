@@ -16,9 +16,10 @@ import {
   type ControlTarget,
   type EngineFrame,
   type EngineOptions,
+  type EngineSnapshot,
   type PanelAction
 } from "./engine";
-import { GazeFilter } from "./filter";
+import { GazeFilter, type FilterSnapshot } from "./filter";
 import { ringLayout } from "./ring";
 import type { ClickMode, RingAction, SelectionStyle } from "./view";
 
@@ -32,6 +33,11 @@ export const RING_TIMEOUT_MS = 4000;
 export const CANCEL_OFFSET_PX = 300;
 
 export type Bounds = { x: number; y: number; width: number; height: number };
+
+/** SelectorConfig with every value filled in (as written to a recording). */
+export type ResolvedSelectorConfig = Required<Omit<SelectorConfig, "engine">> & {
+  engine: Omit<EngineOptions, "baseDwellMs" | "pointTargets">;
+};
 
 export type SelectorConfig = {
   /** Tracker error in physical pixels. */
@@ -119,6 +125,18 @@ type Ring = RingView & {
   awaySince: number | null;
 };
 
+/** Everything the Selector remembers between steps: a recording starts from it. */
+export type SelectorSnapshot = {
+  mode: ClickMode;
+  style: SelectionStyle;
+  ring: Ring | null;
+  lastRing: { key: string; rect: Rect; left: boolean } | null;
+  dragFrom: Point | null;
+  held: Point | null;
+  engine: EngineSnapshot;
+  filter: FilterSnapshot;
+};
+
 export class Selector {
   private readonly engine: ControlEngine;
   private readonly filter = new GazeFilter();
@@ -133,7 +151,8 @@ export class Selector {
   private dragFrom: Point | null = null;
   private held: Point | null = null;
 
-  constructor(private readonly config: SelectorConfig) {
+  constructor(private readonly config_: SelectorConfig) {
+    const config = config_;
     this.style = config.style ?? "ring";
     this.lockMs = config.ringLockBaseMs ?? RING_LOCK_BASE_MS;
     this.dwellMs = config.dwellBaseMs ?? DWELL_BASE_MS;
@@ -156,6 +175,58 @@ export class Selector {
     };
   }
 
+  /** The full configuration in effect, enough to build the same Selector again (replay). */
+  config(): ResolvedSelectorConfig {
+    // Base dwell follows the style and point targets the drag state: both are rebuilt, not copied.
+    const engine: Partial<EngineOptions> = this.engine.settings();
+    delete engine.baseDwellMs;
+    delete engine.pointTargets;
+    return {
+      sigmaPx: this.config_.sigmaPx,
+      screen: { ...this.config_.screen },
+      ringSectorPx: this.config_.ringSectorPx,
+      style: this.style,
+      ringLockBaseMs: this.lockMs,
+      dwellBaseMs: this.dwellMs,
+      ringSectorMs: this.sectorMs,
+      engine: engine as ResolvedSelectorConfig["engine"]
+    };
+  }
+
+  snapshot(): SelectorSnapshot {
+    const ring = this.ring;
+    return {
+      mode: this.mode,
+      style: this.style,
+      ring: ring ? { ...ring, center: { ...ring.center }, sectors: [...ring.sectors] } : null,
+      lastRing: this.lastRing ? { ...this.lastRing } : null,
+      dragFrom: this.dragFrom ? { ...this.dragFrom } : null,
+      held: this.held ? { ...this.held } : null,
+      engine: this.engine.snapshot(),
+      filter: this.filter.snapshot()
+    };
+  }
+
+  /**
+   * Continues from a snapshot. Modes, ring and dwell progress come from the snapshot; the
+   * configuration (σ, base dwell of each style, sector dwell, engine options) stays as constructed,
+   * so a replay may try other parameters from the same starting point. With the recorded
+   * configuration both agree.
+   */
+  restore(state: SelectorSnapshot): void {
+    this.mode = state.mode;
+    this.style = state.style;
+    this.ring = state.ring
+      ? { ...state.ring, center: { ...state.ring.center }, sectors: [...state.ring.sectors] }
+      : null;
+    this.lastRing = state.lastRing ? { ...state.lastRing } : null;
+    this.dragFrom = state.dragFrom ? { ...state.dragFrom } : null;
+    this.held = state.held ? { ...state.held } : null;
+    this.engine.restore(state.engine);
+    this.engine.setBaseDwell(this.baseDwell());
+    this.filter.restore(state.filter);
+  }
+
   step(input: StepInput): StepResult {
     const { now } = input;
     const gaze = input.raw ? this.filter.filter(input.raw, now) : null;
@@ -175,7 +246,7 @@ export class Selector {
     const recent = this.lastRing;
     if (recent && !recent.left && gaze) {
       const r = recent.rect;
-      const m = this.config.sigmaPx;
+      const m = this.config_.sigmaPx;
       recent.left =
         gaze.x < r.left - m ||
         gaze.x > r.left + r.width + m ||
@@ -252,6 +323,9 @@ export class Selector {
         return null;
       case "style":
         this.setStyle(this.style === "ring" ? "dwell" : "ring");
+        return null;
+      case "source":
+        this.resetGaze();
         return null;
       default:
         return null;
@@ -370,7 +444,7 @@ export class Selector {
   }
 
   private openRing(target: ControlTarget, now: number): void {
-    const layout = ringLayout(target.rect, this.config.ringSectorPx, this.config.screen);
+    const layout = ringLayout(target.rect, this.config_.ringSectorPx, this.config_.screen);
     const sectors: ControlTarget[] = layout.sectors.map((sector) => ({
       key: `ring:${sector.action}`,
       rect: sector.rect,
