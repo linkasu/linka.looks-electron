@@ -2,26 +2,30 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FavoritesStore, itemId } from "../src/control/favorites";
 
-const opened: string[] = [];
-vi.mock("electron", () => ({
-  app: {
-    getFileIcon: async () => ({ isEmpty: () => true, toDataURL: () => "" }),
-    getPath: (name: string) => join(tmpdir(), "fav-paths", name)
-  },
-  shell: {
-    openPath: async (path: string) => {
-      opened.push(path);
-      return "";
+// vi.mock is hoisted above the imports, so everything its factory uses must be hoisted too.
+const opened = vi.hoisted(() => [] as string[]);
+vi.mock("electron", async () => {
+  const { tmpdir: temp } = await import("node:os");
+  const { join: joinPath } = await import("node:path");
+  return {
+    app: {
+      getFileIcon: async () => ({ isEmpty: () => true, toDataURL: () => "" }),
+      getPath: (name: string) => joinPath(temp(), "fav-paths", name)
     },
-    openExternal: async (url: string) => {
-      opened.push(url);
-    },
-    readShortcutLink: () => ({ target: "" })
-  }
-}));
-
-const { FavoritesStore, itemId } = await import("../src/control/favorites");
+    shell: {
+      openPath: async (path: string) => {
+        opened.push(path);
+        return "";
+      },
+      openExternal: async (url: string) => {
+        opened.push(url);
+      },
+      readShortcutLink: () => ({ target: "" })
+    }
+  };
+});
 
 describe("Favorites", () => {
   const folders: string[] = [];
