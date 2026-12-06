@@ -8,7 +8,9 @@
       logged on the page with its time, so sessions can be compared. Nothing leaves the computer.
       Targets: buttons (click, double, right), drag items and drop zones, a "hold to record" button
       that behaves like voice messages in messengers (release over it = send, leave first = cancel),
-      a search field at the top and a message field at the bottom.
+      a search field at the top and a message field at the bottom, and a target task (task.js):
+      30 targets of 5 sizes chosen one by one, with hits, misses and times by size; the layout
+      depends only on ?task=N.
     -->
     <style>
       :root {
@@ -134,6 +136,69 @@
       #log .bad {
         color: var(--bad);
       }
+      #task-section {
+        grid-column: 1 / -1;
+      }
+      #task-section p {
+        margin: 0 0 6px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      #task-result table {
+        border-collapse: collapse;
+        margin: 6px 0;
+      }
+      #task-result th,
+      #task-result td {
+        padding: 4px 10px;
+        border-bottom: 1px solid #e4e7eb;
+        text-align: right;
+      }
+      #arena {
+        position: fixed;
+        left: 12px;
+        top: 12px;
+        right: 364px;
+        bottom: 12px;
+        display: none;
+        background: var(--card);
+        border-radius: 12px;
+        box-shadow: 0 0 0 2px #cbd2d9;
+      }
+      #arena.running {
+        display: block;
+      }
+      #arena-bar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 64px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 12px;
+        color: var(--muted);
+      }
+      #arena-field {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        top: 70px;
+        bottom: 12px;
+      }
+      .target {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        margin: 0;
+        padding: 0;
+        border-radius: 50%;
+        background: #cbd2d9;
+      }
+      .target.lit {
+        background: #e8590c;
+        box-shadow: 0 0 0 4px #ffd8a8;
+      }
       #sent div {
         padding: 6px 10px;
         margin: 4px 0;
@@ -169,7 +234,20 @@
         <button id="mic" aria-label="Запись голосового">🎤</button>
         <div id="sent"></div>
       </section>
+      <section id="task-section">
+        <h2>Задание с мишенями</h2>
+        <p id="task-info"></p>
+        <button id="task-start">Начать</button>
+        <div id="task-result"></div>
+      </section>
     </main>
+    <div id="arena" role="region" aria-label="Задание с мишенями">
+      <div id="arena-bar">
+        <span id="arena-progress"></span>
+        <button id="task-stop">Прервать</button>
+      </div>
+      <div id="arena-field"></div>
+    </div>
     <footer>
       <textarea id="message" rows="2" placeholder="Сообщение" aria-label="Сообщение"></textarea>
       <button id="send">Отправить</button>
@@ -178,6 +256,7 @@
       <h2>Журнал событий</h2>
       <div id="log" role="log" aria-live="polite"></div>
     </aside>
+    <script src="task.js"></script>
     <script>
       const t0 = performance.now();
       const log = (text, kind = "") => {
@@ -290,6 +369,118 @@
         .addEventListener("click", () =>
           log(`поиск: ${document.getElementById("search").value || "(пусто)"}`)
         );
+      // Target task (ФТ-13): the highlighted target is the one to choose; every choice counts as a
+      // hit or a miss with the time since the highlight, and the next target lights up.
+      const Task = window.LabTargetTask;
+      const taskNumber = Task.taskNumber(location.search);
+      const arena = document.getElementById("arena");
+      const field = document.getElementById("arena-field");
+      const progress = document.getElementById("arena-progress");
+      const resultBox = document.getElementById("task-result");
+      document.getElementById("task-info").textContent =
+        `Задание ${taskNumber}: 30 мишеней (16, 24, 32, 48, 64 px), выбирайте подсвеченную. ` +
+        `Другое задание — ?task=N в адресе страницы.`;
+      let run = null;
+      const seconds = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
+
+      function light() {
+        const id = run.plan.order[run.results.length];
+        for (const target of field.children)
+          target.classList.toggle("lit", target.dataset.id === String(id));
+        run.litAt = performance.now();
+        progress.textContent = `Задание ${taskNumber}: мишень ${run.results.length + 1} из ${run.plan.order.length}`;
+      }
+
+      function choose(target) {
+        if (!run) return;
+        const lit = run.plan.targets[run.plan.order[run.results.length]];
+        const hit = target.dataset.id === String(lit.id);
+        const ms = performance.now() - run.litAt;
+        run.results.push({ size: lit.size, hit, ms });
+        log(
+          `мишень ${run.results.length}/${run.plan.order.length} (${lit.size} px): ` +
+            `${hit ? "попадание" : `промах (выбрана ${target.dataset.size} px)`}, ${seconds(ms)} с`,
+          hit ? "ok" : "bad"
+        );
+        if (run.results.length < run.plan.order.length) light();
+        else finish(true);
+      }
+
+      function finish(complete) {
+        const done = run;
+        run = null;
+        arena.classList.remove("running");
+        field.textContent = "";
+        if (!done.results.length) return log("задание прервано");
+        const rows = Task.summary(done.results);
+        const total = done.results.filter((r) => r.hit).length;
+        const text = [
+          `Задание ${taskNumber}${complete ? "" : " (прервано)"}: попаданий ${total} из ${done.results.length}`,
+          "Размер\tПопадания\tПромахи\tМедиана, с",
+          ...rows.map(
+            (r) =>
+              `${r.size} px\t${r.hits}\t${r.misses}\t${r.medianMs === null ? "—" : seconds(r.medianMs)}`
+          )
+        ].join("\n");
+        resultBox.innerHTML = "";
+        const table = document.createElement("table");
+        table.innerHTML =
+          "<tr><th>Размер</th><th>Попадания</th><th>Промахи</th><th>Медиана, с</th></tr>" +
+          rows
+            .map(
+              (r) =>
+                `<tr><td>${r.size} px</td><td>${r.hits}</td><td>${r.misses}</td>` +
+                `<td>${r.medianMs === null ? "—" : seconds(r.medianMs)}</td></tr>`
+            )
+            .join("");
+        const copy = document.createElement("button");
+        copy.textContent = "Скопировать итог";
+        copy.addEventListener("click", () => copyText(text));
+        resultBox.append(table, copy);
+        log(
+          `задание ${taskNumber} ${complete ? "завершено" : "прервано"}: попаданий ${total} из ${done.results.length}`,
+          "ok"
+        );
+      }
+
+      function copyText(text) {
+        const fallback = () => {
+          const area = document.createElement("textarea");
+          area.value = text;
+          document.body.appendChild(area);
+          area.select();
+          const ok = document.execCommand("copy");
+          area.remove();
+          log(ok ? "итог скопирован" : "не удалось скопировать итог", ok ? "ok" : "bad");
+        };
+        if (navigator.clipboard?.writeText)
+          navigator.clipboard.writeText(text).then(() => log("итог скопирован", "ok"), fallback);
+        else fallback();
+      }
+
+      document.getElementById("task-start").addEventListener("click", () => {
+        if (run) return;
+        run = { plan: Task.layout(taskNumber), results: [], litAt: 0 };
+        field.textContent = "";
+        for (const target of run.plan.targets) {
+          const button = document.createElement("button");
+          button.className = "target";
+          button.dataset.id = String(target.id);
+          button.dataset.size = String(target.size);
+          button.setAttribute("aria-label", `Мишень ${target.size} px`);
+          button.style.left = `${target.x}%`;
+          button.style.top = `${target.y}%`;
+          button.style.width = button.style.height = `${target.size}px`;
+          button.addEventListener("click", (e) => e.detail <= 1 && choose(button));
+          field.appendChild(button);
+        }
+        arena.classList.add("running");
+        resultBox.textContent = "";
+        log(`задание ${taskNumber} начато`);
+        light();
+      });
+      document.getElementById("task-stop").addEventListener("click", () => run && finish(false));
+
       log("стенд готов");
     </script>
   </body>
