@@ -133,6 +133,17 @@ describe("Computer control engine", () => {
     expect(look(engine, 5000, 3000, { x: 400, y: 300 }, []).fired).toHaveLength(0);
   });
 
+  it("does not pull a look beside the panel onto a panel button", () => {
+    const engine = new ControlEngine();
+    // Status line above the big "release" button: 26 px away, inside the usual magnet range.
+    const release = {
+      ...button("panel:release", 1794, 38, { source: "panel", panelAction: "release" }),
+      rect: { left: 1794, top: 38, width: 120, height: 480 }
+    } as ControlTarget;
+    expect(look(engine, 0, 3000, { x: 1854, y: 12 }, [release]).fired).toHaveLength(0);
+    expect(look(engine, 3000, 1500, { x: 1854, y: 200 }, [release]).fired).toHaveLength(1);
+  });
+
   it("ignores empty places unless point clicks are switched on", () => {
     const off = new ControlEngine();
     expect(look(off, 0, 3000, { x: 900, y: 500 }, []).fired).toHaveLength(0);

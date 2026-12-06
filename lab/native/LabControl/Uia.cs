@@ -18,19 +18,19 @@ namespace Linka.Lab
         {
             var result = new List<Dictionary<string, object>>();
             var seen = new HashSet<string>();
+            // The gaze point itself matters most and is asked patiently (Chromium answers late);
+            // four neighbours one tracker-error away are asked once, for near misses.
             var points = new List<Point> { new Point(x, y) };
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 4; i++)
             {
-                var angle = i * Math.PI / 4;
+                var angle = i * Math.PI / 2;
                 points.Add(new Point(x + radius * Math.Cos(angle), y + radius * Math.Sin(angle)));
             }
             var screen = Screen.PrimaryArea();
-            foreach (var point in points)
+            for (int index = 0; index < points.Count; index++)
             {
-                AutomationElement element;
-                try { element = AutomationElement.FromPoint(point); }
-                catch (Exception) { continue; }
-                var actionable = Climb(element);
+                var point = points[index];
+                var actionable = HitActionable(point, index == 0 ? 3 : 1);
                 if (actionable == null) continue;
                 try
                 {
@@ -56,6 +56,27 @@ namespace Linka.Lab
                 catch (ElementNotAvailableException) { /* The element went away while we read it. */ }
             }
             return result;
+        }
+
+        // Chromium (browsers, Electron apps: most messengers) hit-tests asynchronously: the first
+        // query at a new point answers with the whole document, a repeat ~40 ms later with the
+        // real element. So a document-like answer is asked again before it is believed.
+        private static AutomationElement HitActionable(Point point, int attempts)
+        {
+            for (int attempt = 0; attempt < attempts; attempt++)
+            {
+                AutomationElement element;
+                try { element = AutomationElement.FromPoint(point); }
+                catch (Exception) { return null; }
+                var actionable = Climb(element);
+                if (actionable != null) return actionable;
+                ControlType type;
+                try { type = element.Current.ControlType; }
+                catch (ElementNotAvailableException) { return null; }
+                if (type != ControlType.Document && type != ControlType.Group) return null;
+                System.Threading.Thread.Sleep(30);
+            }
+            return null;
         }
 
         private static AutomationElement Climb(AutomationElement element)

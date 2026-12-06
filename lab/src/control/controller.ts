@@ -43,9 +43,10 @@ const TICK_MS = 16;
 const RING_LOCK_BASE_MS = 600;
 const DWELL_BASE_MS = 1000;
 const RING_SECTOR_MS = 350;
+/** How long an element stays a candidate after UI Automation last reported it. */
+const ELEMENT_MEMORY_MS = 800;
 const RING_AWAY_MS = 400;
 const RING_TIMEOUT_MS = 4000;
-const RING_RELOCK_MS = 1500;
 const PANEL_WIDTH = 132;
 const KINDS: TargetKind[] = [
   "button",
@@ -85,6 +86,8 @@ export class ComputerControlSession {
   private panel: BrowserWindow | null = null;
   private keyboard: BrowserWindow | null = null;
   private keyboardTargets: ControlTarget[] = [];
+  /** Key layout in CSS pixels of the keyboard window, to rebuild targets when it moves. */
+  private keyboardKeys: KeyboardKeyLayout[] = [];
   private keyboardRect: Rect | null = null;
   private keyboardVisible = false;
   private keyboardAtTop: boolean | null = null;
@@ -104,7 +107,8 @@ export class ComputerControlSession {
     openedAt: number;
     awaySince: number | null;
   } | null = null;
-  private lastRing: { key: string; at: number } | null = null;
+  /** The last ring's target: it cannot be locked again until the gaze has left it. */
+  private lastRing: { key: string; rect: Rect; left: boolean } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly engine: ControlEngine;
@@ -122,6 +126,8 @@ export class ComputerControlSession {
   private nearInFlight = false;
   private lastNear: { x: number; y: number; at: number } | null = null;
   private elements: ControlTarget[] = [];
+  /** Recently seen elements: one empty answer from UI Automation must not drop a target. */
+  private seen = new Map<string, { target: ControlTarget; at: number }>();
   private panelTargets: ControlTarget[] = [];
   private panelRect: Rect | null = null;
   private workPoint: { x: number; y: number } | null = null;
@@ -285,21 +291,27 @@ export class ComputerControlSession {
     const keyboard = this.keyboard;
     if (!keyboard || keyboard.isDestroyed() || event.sender !== keyboard.webContents) return;
     if (!Array.isArray(keys)) return;
-    this.keyboardRect = this.windowRect(keyboard);
-    this.keyboardTargets = keys
-      .filter((item) => typeof item.key === "string" && item.key.length > 0)
-      .map((item) => ({
-        key: `key:${item.key}`,
-        rect: this.toPhysical(keyboard, item),
-        kind: "button" as const,
-        danger: "safe" as const,
-        source: "panel" as const,
-        panelAction: "key" as const,
-        // Backspace may be held by looking at it, like a held key.
-        repeat: item.key === "backspace",
-        meta: { key: item.key }
-      }));
+    this.keyboardKeys = keys.filter((item) => typeof item.key === "string" && item.key.length > 0);
+    this.placeKeyboardTargets();
   };
+
+  /** Screen positions of the keys: after every layout report and every move of the window. */
+  private placeKeyboardTargets(): void {
+    const keyboard = this.keyboard;
+    if (!keyboard || keyboard.isDestroyed()) return;
+    this.keyboardRect = this.windowRect(keyboard);
+    this.keyboardTargets = this.keyboardKeys.map((item) => ({
+      key: `key:${item.key}`,
+      rect: this.toPhysical(keyboard, item),
+      kind: "button" as const,
+      danger: "safe" as const,
+      source: "panel" as const,
+      panelAction: "key" as const,
+      // Backspace may be held by looking at it, like a held key.
+      repeat: item.key === "backspace",
+      meta: { key: item.key }
+    }));
+  }
 
   private readonly onKeyboardOutput = (event: Electron.IpcMainEvent, value: KeyboardOutput) => {
     const keyboard = this.keyboard;
@@ -393,7 +405,7 @@ export class ComputerControlSession {
           height
         });
         this.keyboardAtTop = top;
-        this.keyboardRect = this.windowRect(keyboard);
+        this.placeKeyboardTargets();
         keyboard.webContents.send(CHANNELS.keyboardHighlight, { key: null, progress: 0 });
       }
       if (!this.keyboardVisible) {
@@ -421,6 +433,18 @@ export class ComputerControlSession {
       this.queryElements(gaze, now);
     }
     this.watchFocus(now);
+    // After an action people keep looking at the button they used: lock it again only after the
+    // gaze has been away from it (by more than the tracker error).
+    const recent = this.lastRing;
+    if (recent && !recent.left && gaze) {
+      const r = recent.rect;
+      const margin = this.sigmaPx;
+      recent.left =
+        gaze.x < r.left - margin ||
+        gaze.x > r.left + r.width + margin ||
+        gaze.y < r.top - margin ||
+        gaze.y > r.top + r.height + margin;
+    }
     // The panel, the keyboard and the rest of the screen never compete: otherwise the magnet pulls
     // a look at the taskbar under the panel onto "В «Смотри»" while UI Automation is answering.
     let candidates = onPanel
@@ -480,14 +504,21 @@ export class ComputerControlSession {
     this.nearInFlight = true;
     this.lastNear = { ...gaze, at: now };
     this.helper
-      .near(gaze.x, gaze.y, this.sigmaPx * 2, process.pid)
+      .near(gaze.x, gaze.y, this.sigmaPx * 1.25, process.pid)
       .then((elements) => {
-        this.elements = this.toTargets(elements);
+        this.elements = this.remember(this.toTargets(elements), performance.now());
       })
       .catch(() => undefined)
       .finally(() => {
         this.nearInFlight = false;
       });
+  }
+
+  private remember(fresh: ControlTarget[], now: number): ControlTarget[] {
+    for (const target of fresh) this.seen.set(target.key, { target, at: now });
+    for (const [key, item] of this.seen)
+      if (now - item.at > ELEMENT_MEMORY_MS) this.seen.delete(key);
+    return [...this.seen.values()].map((item) => item.target);
   }
 
   private toTargets(elements: HelperElement[]): ControlTarget[] {
@@ -554,8 +585,7 @@ export class ComputerControlSession {
       target.source === "uia"
     ) {
       const recent = this.lastRing;
-      if (!recent || recent.key !== target.key || performance.now() - recent.at > RING_RELOCK_MS)
-        this.openRing(target);
+      if (!recent || recent.key !== target.key || recent.left) this.openRing(target);
       return;
     }
     this.acting = true;
@@ -582,6 +612,7 @@ export class ComputerControlSession {
       this.observe(target);
       this.mode = "left"; // right/double/drag are one-shot, like OptiKey's modes
       this.lastNear = null; // the screen probably changed
+      this.seen.clear();
     } catch {
       /* a failed click is visible to the person; nothing else to undo */
     } finally {
@@ -619,7 +650,7 @@ export class ComputerControlSession {
 
   private closeRing(): void {
     if (!this.ring) return;
-    this.lastRing = { key: this.ring.target.key, at: performance.now() };
+    this.lastRing = { key: this.ring.target.key, rect: this.ring.target.rect, left: false };
     this.ring = null;
     this.engine.panelOnly = !!this.held;
   }
@@ -656,6 +687,7 @@ export class ComputerControlSession {
       }
       this.observe(target);
       this.lastNear = null;
+      this.seen.clear();
     } catch {
       /* visible to the person; nothing to undo */
     } finally {

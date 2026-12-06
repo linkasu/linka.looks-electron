@@ -146,7 +146,13 @@ export class ControlEngine {
     const ranking = rankTargets(
       gaze,
       allowed.map((c) => ({ rect: c.rect, kind: c.kind, usage: c.usage })),
-      { sigmaPx: this.options.sigmaPx, background: this.options.background }
+      {
+        sigmaPx: this.options.sigmaPx,
+        background: this.options.background,
+        // Our own buttons (panel, keyboard, ring) are large and packed edge to edge: they answer
+        // only to a look at them, never pull a look at the space between or beside them.
+        cutoffSigma: allowed.length > 0 && allowed.every((c) => c.source === "panel") ? 0.25 : 3
+      }
     );
     let best: ControlTarget | null = ranking.best === null ? null : allowed[ranking.best];
     let confidence = ranking.confidence;

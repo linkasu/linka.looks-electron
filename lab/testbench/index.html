@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Стенд: управление взглядом</title>
+    <!--
+      Test page for computer control by gaze (ТЗ ФТ-13). Open it in any browser; every event is
+      logged on the page with its time, so sessions can be compared. Nothing leaves the computer.
+      Targets: buttons (click, double, right), drag items and drop zones, a "hold to record" button
+      that behaves like voice messages in messengers (release over it = send, leave first = cancel),
+      a search field at the top and a message field at the bottom.
+    -->
+    <style>
+      :root {
+        --bg: #f4f6f8;
+        --card: #fff;
+        --ink: #1f2933;
+        --muted: #616e7c;
+        --accent: #2f6f9f;
+        --ok: #2e7d4f;
+        --bad: #9b2c2c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          18px/1.4 system-ui,
+          sans-serif;
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        grid-template-rows: auto 1fr auto;
+        height: 100vh;
+        gap: 12px;
+        padding: 12px;
+      }
+      header,
+      footer {
+        grid-column: 1;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      main {
+        grid-column: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        align-content: start;
+      }
+      aside {
+        grid-column: 2;
+        grid-row: 1 / 4;
+        background: var(--card);
+        border-radius: 12px;
+        padding: 10px;
+        overflow: auto;
+        font-size: 15px;
+      }
+      section {
+        background: var(--card);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font-size: 16px;
+        color: var(--muted);
+      }
+      button {
+        font: inherit;
+        padding: 14px 18px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+        margin: 4px;
+      }
+      input,
+      textarea {
+        font: inherit;
+        padding: 12px;
+        border: 2px solid #cbd2d9;
+        border-radius: 10px;
+        flex: 1;
+      }
+      .item {
+        display: inline-block;
+        padding: 14px 18px;
+        margin: 4px;
+        border-radius: 10px;
+        background: #e3f2fd;
+        border: 2px solid #90caf9;
+        user-select: none;
+        touch-action: none;
+      }
+      .zone {
+        min-height: 90px;
+        margin-top: 8px;
+        border: 3px dashed #9aa5b1;
+        border-radius: 12px;
+        padding: 6px;
+      }
+      .zone.over {
+        border-color: var(--accent);
+        background: #e7f1fb;
+      }
+      #mic {
+        width: 110px;
+        height: 110px;
+        border-radius: 50%;
+        font-size: 44px;
+      }
+      #mic.recording {
+        background: var(--bad);
+        animation: pulse 1s infinite;
+      }
+      @keyframes pulse {
+        50% {
+          transform: scale(1.08);
+        }
+      }
+      #log div {
+        padding: 4px 0;
+        border-bottom: 1px solid #eef1f4;
+      }
+      #log .ok {
+        color: var(--ok);
+      }
+      #log .bad {
+        color: var(--bad);
+      }
+      #sent div {
+        padding: 6px 10px;
+        margin: 4px 0;
+        background: #e3f2fd;
+        border-radius: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <input id="search" placeholder="Поиск" aria-label="Поиск" />
+      <button id="find">Найти</button>
+    </header>
+    <main>
+      <section>
+        <h2>Кнопки</h2>
+        <button data-name="A">Кнопка A</button>
+        <button data-name="B">Кнопка B</button>
+        <button data-name="Удалить">Удалить</button>
+      </section>
+      <section>
+        <h2>Перетащить в корзину</h2>
+        <div class="item" data-item="Яблоко" aria-label="Яблоко" role="button" tabindex="0">
+          🍎 Яблоко
+        </div>
+        <div class="item" data-item="Груша" aria-label="Груша" role="button" tabindex="0">
+          🍐 Груша
+        </div>
+        <div class="zone" id="basket" aria-label="Корзина" role="region">Корзина</div>
+      </section>
+      <section>
+        <h2>Голосовое: удерживайте</h2>
+        <button id="mic" aria-label="Запись голосового">🎤</button>
+        <div id="sent"></div>
+      </section>
+    </main>
+    <footer>
+      <textarea id="message" rows="2" placeholder="Сообщение" aria-label="Сообщение"></textarea>
+      <button id="send">Отправить</button>
+    </footer>
+    <aside>
+      <h2>Журнал событий</h2>
+      <div id="log" role="log" aria-live="polite"></div>
+    </aside>
+    <script>
+      const t0 = performance.now();
+      const log = (text, kind = "") => {
+        const line = document.createElement("div");
+        line.className = kind;
+        line.textContent = `${((performance.now() - t0) / 1000).toFixed(1)} с — ${text}`;
+        document.getElementById("log").prepend(line);
+        document.title = `Стенд: ${text}`;
+      };
+
+      for (const button of document.querySelectorAll("main button[data-name]")) {
+        const name = button.dataset.name;
+        button.addEventListener("click", (e) => e.detail === 1 && log(`${name}: клик`, "ok"));
+        button.addEventListener("dblclick", () => log(`${name}: двойной клик`, "ok"));
+        button.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          log(`${name}: правый клик`, "ok");
+        });
+      }
+
+      // Drag with pointer events: works with any real mouse input.
+      let dragging = null;
+      for (const item of document.querySelectorAll(".item")) {
+        item.addEventListener("pointerdown", (e) => {
+          dragging = { item, x: e.clientX, y: e.clientY, moved: false };
+          item.setPointerCapture(e.pointerId);
+        });
+        item.addEventListener("pointermove", (e) => {
+          if (!dragging || dragging.item !== item) return;
+          const dx = e.clientX - dragging.x;
+          const dy = e.clientY - dragging.y;
+          if (Math.hypot(dx, dy) > 4) dragging.moved = true;
+          item.style.transform = `translate(${dx}px, ${dy}px)`;
+          const zone = document.getElementById("basket").getBoundingClientRect();
+          document
+            .getElementById("basket")
+            .classList.toggle(
+              "over",
+              e.clientX > zone.left &&
+                e.clientX < zone.right &&
+                e.clientY > zone.top &&
+                e.clientY < zone.bottom
+            );
+        });
+        item.addEventListener("pointerup", (e) => {
+          if (!dragging || dragging.item !== item) return;
+          const basket = document.getElementById("basket");
+          const zone = basket.getBoundingClientRect();
+          const inside =
+            e.clientX > zone.left &&
+            e.clientX < zone.right &&
+            e.clientY > zone.top &&
+            e.clientY < zone.bottom;
+          item.style.transform = "";
+          basket.classList.remove("over");
+          if (inside) {
+            basket.appendChild(item);
+            log(`${item.dataset.item} перетащено в корзину`, "ok");
+          } else if (dragging.moved) log(`${item.dataset.item}: брошено мимо корзины`, "bad");
+          else log(`${item.dataset.item}: нажато без перетаскивания`);
+          dragging = null;
+        });
+      }
+
+      // Voice message like in messengers: press and hold to record, release over the button to
+      // send, move the pointer away before releasing to cancel.
+      const mic = document.getElementById("mic");
+      let recording = null;
+      mic.addEventListener("pointerdown", (e) => {
+        recording = { at: performance.now(), left: false };
+        mic.classList.add("recording");
+        mic.setPointerCapture(e.pointerId);
+        log("запись началась");
+      });
+      mic.addEventListener("pointermove", (e) => {
+        if (!recording) return;
+        const r = mic.getBoundingClientRect();
+        recording.left =
+          Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > 120;
+      });
+      mic.addEventListener("pointerup", () => {
+        if (!recording) return;
+        const seconds = ((performance.now() - recording.at) / 1000).toFixed(1);
+        mic.classList.remove("recording");
+        if (recording.left) log(`голосовое отменено (${seconds} с)`, "bad");
+        else {
+          const item = document.createElement("div");
+          item.textContent = `🎤 голосовое ${seconds} с`;
+          document.getElementById("sent").appendChild(item);
+          log(`голосовое отправлено: ${seconds} с`, "ok");
+        }
+        recording = null;
+      });
+
+      for (const [id, name] of [
+        ["search", "Поиск"],
+        ["message", "Сообщение"]
+      ]) {
+        const field = document.getElementById(id);
+        field.addEventListener("focus", () => log(`фокус в поле «${name}»`));
+        field.addEventListener("input", () => log(`«${name}»: ${field.value}`));
+      }
+      document.getElementById("send").addEventListener("click", () => {
+        const field = document.getElementById("message");
+        log(`отправлено сообщение: ${field.value || "(пусто)"}`, field.value ? "ok" : "bad");
+        field.value = "";
+      });
+      document
+        .getElementById("find")
+        .addEventListener("click", () =>
+          log(`поиск: ${document.getElementById("search").value || "(пусто)"}`)
+        );
+      log("стенд готов");
+    </script>
+  </body>
+</html>
