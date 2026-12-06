@@ -8,6 +8,7 @@
     "pack": "npm run native && npm run build && cd .. && electron-builder --config lab/electron-builder.config.cjs --win --dir -p never && node lab/scripts/verify-lab.cjs",
     "installer": "npm run native && npm run build && cd .. && electron-builder --config lab/electron-builder.config.cjs --win -p never && node lab/scripts/verify-lab.cjs",
     "test": "vitest run --config vitest.config.ts",
+    "replay": "esbuild src/research/replayCli.ts --bundle --platform=node --target=node22 --format=cjs --log-level=warning --outfile=dist/replay.cjs && node dist/replay.cjs",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "spec:check": "openspec validate --all --strict",
     "spec:update": "openspec update && cd .. && prettier --write \"lab/.claude/skills/**/*.md\" \"lab/.agents/skills/**/*.md\"",
