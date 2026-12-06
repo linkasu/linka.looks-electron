@@ -9,6 +9,8 @@
     "installer": "npm run native && npm run build && cd .. && electron-builder --config lab/electron-builder.config.cjs --win -p never && node lab/scripts/verify-lab.cjs",
     "test": "vitest run --config vitest.config.ts",
     "typecheck": "tsc --noEmit --project tsconfig.json",
+    "spec:check": "openspec validate --all --strict",
+    "spec:update": "openspec update && cd .. && prettier --write \"lab/.claude/skills/**/*.md\" \"lab/.agents/skills/**/*.md\"",
     "native": "dotnet build native/LabControl/LabControl.csproj -c Release --nologo -v q"
   }
 }

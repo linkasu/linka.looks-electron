@@ -42,11 +42,45 @@ npm test             # тесты лаборатории (Vitest)
 npm run typecheck    # типы лаборатории вместе с кодом продукта
 npm run pack         # сборка → lab/dist/release/win-unpacked/LINKa Лаборатория.exe + проверка
 npm run installer    # то же + установщик (ставится для одного пользователя в свою папку)
+npm run spec:check   # проверка спеков и изменений OpenSpec (openspec validate --all --strict)
+npm run spec:update  # обновить скиллы OpenSpec в lab/.claude и lab/.agents и отформатировать их
 ```
 
 Для сборки нужны ресурсы продукта: `npm run preelectron:build` в корне (один раз и после
 изменений в `native/`). Перед сборкой запускать `npm ci` в корне не нужно, лаборатория использует
 те же `node_modules`.
+
+## Как ведём работу: OpenSpec
+
+С 2026-12-06 лаборатория разрабатывается по спекам
+([OpenSpec](https://github.com/Fission-AI/OpenSpec) 2.3.0). Код без согласованного изменения не
+пишем.
+
+- `openspec/specs/<capability>/spec.md` — как лаборатория работает **сейчас**: требования со
+  сценариями, у каждого требования ссылка на ТЗ («ТЗ: ФТ-04») и чем оно проверено.
+- `openspec/changes/<изменение>/` — запланированная работа: `proposal.md` (зачем и что),
+  `specs/` (как изменятся требования), `design.md` (как сделаем), `tasks.md` (задачи с
+  проверками).
+- `openspec/config.yaml` — контекст проекта и правила для всех агентов.
+- `docs/tz-coverage.md` — какие требования ТЗ уже покрыты, какие частично, каких нет.
+
+Цикл одного изменения:
+
+1. `/openspec-explore` — обдумать идею (по желанию);
+2. `/openspec-propose <что сделать>` — агент пишет proposal, спеки, design и задачи;
+3. Андрей читает и согласует план (до этого код не пишется);
+4. `/openspec-apply-change` — реализация с коммитами в ветку `feat/computer-control` (PR #188);
+5. живая проверка на тестовой странице или с Настей, правки по таблице;
+6. `/openspec-verify-change`, затем `/openspec-archive-change` — изменение уходит в архив, спеки
+   обновляются, `docs/tz-coverage.md` и журнал проекта тоже.
+
+В Codex те же скиллы вызываются как `$openspec-propose` и т. д. Команды CLI запускаются из
+`lab/` (там корень OpenSpec): `openspec list`, `openspec show <имя>`, `openspec view`.
+
+Установка на новом компьютере: `irm https://openspec.dev/cli/install.ps1 | iex` (или
+`npm install -g @fission-ai/openspec@2.3.0`, нужен Node 22.20+), затем
+`openspec config set telemetry.enabled false`. Скиллы для агентов уже лежат в
+`lab/.claude/skills` и `lab/.agents/skills`.
 
 ## Что внутри
 
@@ -58,4 +92,6 @@ npm run installer    # то же + установщик (ставится для
 | `tests/`                                                                  | тесты лаборатории                                                                                             |
 | `overrides/`                                                              | замены файлов продукта (пока пусто)                                                                           |
 | `docs/computer-control.md`                                                | описание раздела «Управление компьютером» и модели привычек                                                   |
+| `openspec/`, `docs/tz-coverage.md`                                        | спеки, изменения и покрытие ТЗ (см. «Как ведём работу: OpenSpec»)                                             |
+| `.claude/skills/`, `.agents/skills/`                                      | скиллы OpenSpec для Claude Code, Codex и других агентов (генерируются, `npm run spec:update`)                 |
 | `vite.config.ts`, `electron-builder.config.cjs`, `scripts/verify-lab.cjs` | сборка, упаковка, проверка                                                                                    |
