@@ -1,9 +1,11 @@
 // Computer control session in the lab main process (ТЗ ФТ-01…04, ФТ-09, ФТ-10, ML-09).
 //
-//   LabControl.exe ──gaze/elements──► filter ► engine (magnet + habits + dwell) ──► click/scroll
-//                                                     │
-//                                     overlay (frame, progress)  ·  panel (modes, pause, back)
+//   LabControl.exe ──gaze/elements──► Selector (filter, zones, ring, engine) ──► decision
+//                                                     │                              │
+//                                     overlay (frame, progress)  ·  panel     click/keys/favourites
 //
+// What is selected and what happens is decided by the pure Selector (selector.ts), so a recorded
+// session can be replayed through the same logic; this class only talks to Windows and windows.
 // Started from «Смотри» with one action; the «Смотри» window is minimised while it runs and comes
 // back with "В «Смотри»". Habits are learned locally (UsageStore, HMAC keys only).
 
@@ -20,35 +22,28 @@ import {
 } from "../computerControl/target";
 import type { UsageModel } from "../computerControl/usageModel";
 import { UsageStore } from "../computerControl/usageStore";
-import { ControlEngine, rectCenterOf, type ControlTarget, type PanelAction } from "./engine";
+import type { ControlTarget, PanelAction } from "./engine";
 import { FavoritesStore, FAVORITE_SECTIONS, type FavoriteItem } from "./favorites";
-import { GazeFilter } from "./filter";
-import { ringLayout } from "./ring";
 import { LabControlHelper, type HelperElement, type HelperFocus } from "./helper";
+import { Selector, type Decision } from "./selector";
 import {
   CHANNELS,
   PANEL_BUTTONS,
-  type ClickMode,
   type GazeInput,
   type KeyboardKeyLayout,
   type KeyboardOutput,
   type OverlayFrame,
   type PanelButtonLayout,
   type RingAction,
-  type SelectionStyle,
   type PanelState
 } from "./view";
 
 const TICK_MS = 16;
-/** Gaze ring: a short dwell only locks the target; a quick glance at a sector acts. */
-const RING_LOCK_BASE_MS = 600;
-const DWELL_BASE_MS = 1000;
-const RING_SECTOR_MS = 350;
 /** How long an element stays a candidate after UI Automation last reported it. */
 const ELEMENT_MEMORY_MS = 800;
-const RING_AWAY_MS = 400;
-const RING_TIMEOUT_MS = 4000;
 const PANEL_WIDTH = 132;
+/** Size of a gaze ring sector in CSS pixels (× display scale). */
+const RING_SECTOR_CSS = 84;
 const KINDS: TargetKind[] = [
   "button",
   "link",
@@ -107,27 +102,14 @@ export class ComputerControlSession {
   private focus: HelperFocus | null = null;
   private focusInFlight = false;
   private focusAt = 0;
-  private style: SelectionStyle = "ring";
-  private ring: {
-    target: ControlTarget;
-    center: { x: number; y: number };
-    sectors: ControlTarget[];
-    reach: number;
-    openedAt: number;
-    awaySince: number | null;
-  } | null = null;
-  /** The last ring's target: it cannot be locked again until the gaze has left it. */
-  private lastRing: { key: string; rect: Rect; left: boolean } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private saveTimer: NodeJS.Timeout | null = null;
-  private readonly engine: ControlEngine;
-  private readonly filter = new GazeFilter();
+  private readonly selector: Selector;
   private readonly store = new UsageStore(
     join(app.getPath("userData"), "computer-control", "usage.json")
   );
   private usage: UsageModel | null = null;
   private hash: KeyHasher | null = null;
-  private mode: ClickMode = "left";
   private input: GazeInput = "tracker";
   private trackerStatus = "connecting";
   private gazeInFlight = false;
@@ -142,10 +124,6 @@ export class ComputerControlSession {
   private workPoint: { x: number; y: number } | null = null;
   private acting = false;
   private stopped = false;
-  /** Drag in progress: where the object was picked up, until the drop place is chosen. */
-  private dragFrom: { x: number; y: number } | null = null;
-  /** A button held down (voice message), released only from the panel or on stop. */
-  private held: { x: number; y: number } | null = null;
   private readonly sigmaPx: number;
 
   constructor(
@@ -155,7 +133,12 @@ export class ComputerControlSession {
     const display = screen.getPrimaryDisplay();
     const physicalHeight = display.bounds.height * display.scaleFactor;
     this.sigmaPx = Math.max(28, Math.round(physicalHeight * 0.03));
-    this.engine = new ControlEngine({ sigmaPx: this.sigmaPx, baseDwellMs: RING_LOCK_BASE_MS });
+    const bounds = screen.dipToScreenRect(null, display.bounds);
+    this.selector = new Selector({
+      sigmaPx: this.sigmaPx,
+      screen: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+      ringSectorPx: Math.round(RING_SECTOR_CSS * display.scaleFactor)
+    });
   }
 
   isFor(window: BrowserWindow): boolean {
@@ -180,7 +163,7 @@ export class ComputerControlSession {
     await this.favoriteStore.load();
     this.registerFavorites();
     await this.createWindows();
-    globalShortcut.register("Control+Alt+P", () => this.toggle("pause"));
+    globalShortcut.register("Control+Alt+P", () => this.selector.togglePause());
     globalShortcut.register("Control+Alt+Q", () => void this.stop());
     if (!this.looks.isDestroyed()) this.looks.minimize();
     this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -200,8 +183,8 @@ export class ComputerControlSession {
     ipcMain.removeListener(CHANNELS.keyboardOutput, this.onKeyboardOutput);
     this.unregisterFavorites();
     // Never leave a mouse button pressed behind us.
-    if (this.held) await this.helper?.up(this.held.x, this.held.y).catch(() => undefined);
-    this.held = null;
+    const held = this.selector.heldPoint();
+    if (held) await this.helper?.up(held.x, held.y).catch(() => undefined);
     this.helper?.stop();
     for (const window of [this.overlay, this.panel, this.keyboard, this.favorites])
       if (window && !window.isDestroyed()) window.destroy();
@@ -322,7 +305,7 @@ export class ComputerControlSession {
     if (!favorites || favorites.isDestroyed()) return;
     this.favoritesVisible = show;
     if (show) {
-      this.closeRing();
+      this.selector.closeRingIfOpen();
       favorites.webContents.send(CHANNELS.favShown);
       favorites.showInactive();
       this.overlay?.moveTop();
@@ -504,7 +487,8 @@ export class ComputerControlSession {
     const focus = this.focus;
     let want = !!focus?.editable && focus.id !== this.collapsedFor;
     if (this.keyboardManual !== null) want = this.keyboardManual;
-    if (this.held || this.dragFrom) want = false;
+    const selection = this.selector.state();
+    if (selection.held || selection.dragFrom) want = false;
     if (want) {
       // Messengers keep the input at the bottom: then the keyboard goes to the top, and back.
       const work = screen.getPrimaryDisplay().workArea;
@@ -545,52 +529,29 @@ export class ComputerControlSession {
   private tick(): void {
     if (this.stopped) return;
     const now = performance.now();
-    const raw = this.readGaze();
-    const gaze = raw ? this.filter.filter(raw, now) : null;
-    if (!raw) this.filter.reset();
-    const onPanel = !!gaze && inside(this.panelRect, gaze);
-    const onKeyboard = !!gaze && this.keyboardVisible && inside(this.keyboardRect, gaze);
-    const onFavorites = !!gaze && this.favoritesVisible && inside(this.favoritesRect, gaze);
-    if (gaze && !onPanel && !onKeyboard && !onFavorites) {
-      this.workPoint = gaze;
-      this.queryElements(gaze, now);
+    const step = this.selector.step({
+      now,
+      raw: this.readGaze(),
+      zones: {
+        panel: this.panelRect,
+        keyboard: this.keyboardVisible ? this.keyboardRect : null,
+        favorites: this.favoritesVisible ? this.favoritesRect : null
+      },
+      lists: {
+        panel: this.panelTargets,
+        keyboard: this.keyboardTargets,
+        favorites: this.favoriteTargets,
+        screen: this.elements
+      },
+      busy: this.acting
+    });
+    if (step.gaze && step.zone === "screen") {
+      this.workPoint = step.gaze;
+      this.queryElements(step.gaze, now);
     }
     this.watchFocus(now);
-    // After an action people keep looking at the button they used: lock it again only after the
-    // gaze has been away from it (by more than the tracker error).
-    const recent = this.lastRing;
-    if (recent && !recent.left && gaze) {
-      const r = recent.rect;
-      const margin = this.sigmaPx;
-      recent.left =
-        gaze.x < r.left - margin ||
-        gaze.x > r.left + r.width + margin ||
-        gaze.y < r.top - margin ||
-        gaze.y > r.top + r.height + margin;
-    }
-    // The panel, the keyboard and the rest of the screen never compete: otherwise the magnet pulls
-    // a look at the taskbar under the panel onto "В «Смотри»" while UI Automation is answering.
-    let candidates = onPanel
-      ? this.panelTargets
-      : onFavorites
-        ? this.favoriteTargets
-        : onKeyboard
-          ? this.keyboardTargets
-          : this.elements;
-    const ring = this.ring;
-    if (ring) {
-      candidates = onPanel ? this.panelTargets : ring.sectors;
-      const away = !gaze || Math.hypot(gaze.x - ring.center.x, gaze.y - ring.center.y) > ring.reach;
-      if (away) ring.awaySince ??= now;
-      else ring.awaySince = null;
-      if (
-        (ring.awaySince !== null && now - ring.awaySince > RING_AWAY_MS) ||
-        now - ring.openedAt > RING_TIMEOUT_MS
-      )
-        this.closeRing();
-    }
-    const frame = this.engine.update(now, gaze, candidates);
-    if (frame.fired && !this.acting) void this.act(frame.fired);
+    if (step.decision) void this.carryOut(step.decision);
+    const frame = step.frame;
     this.render(frame.gaze, frame.target?.rect ?? null, frame.progress, frame.target);
   }
 
@@ -687,139 +648,51 @@ export class ComputerControlSession {
     return targets;
   }
 
-  private async act(target: ControlTarget): Promise<void> {
-    if (target.panelAction === "fav") {
-      if (target.meta?.key && this.favorites && !this.favorites.isDestroyed())
-        this.favorites.webContents.send(CHANNELS.favPress, target.meta.key);
-      return;
-    }
-    if (target.panelAction === "key") {
-      if (target.meta?.key && this.keyboard && !this.keyboard.isDestroyed())
-        this.keyboard.webContents.send(CHANNELS.keyboardPress, target.meta.key);
-      return;
-    }
-    if (target.panelAction === "ring") {
-      await this.ringAction(target.meta?.action as RingAction);
-      return;
-    }
-    if (target.source === "panel" && target.panelAction) {
-      await this.panelAction(target.panelAction);
-      return;
+  /** Carries out what the Selector decided. */
+  private async carryOut(decision: Decision): Promise<void> {
+    switch (decision.kind) {
+      case "favorite":
+        if (this.favorites && !this.favorites.isDestroyed())
+          this.favorites.webContents.send(CHANNELS.favPress, decision.key);
+        return;
+      case "key":
+        if (this.keyboard && !this.keyboard.isDestroyed())
+          this.keyboard.webContents.send(CHANNELS.keyboardPress, decision.key);
+        return;
+      case "panel":
+        await this.panelAction(decision.action);
+        return;
     }
     const helper = this.helper;
     if (!helper) return;
-    if (
-      this.style === "ring" &&
-      this.mode === "left" &&
-      !this.dragFrom &&
-      target.source === "uia"
-    ) {
-      const recent = this.lastRing;
-      if (!recent || recent.key !== target.key || recent.left) this.openRing(target);
-      return;
-    }
     this.acting = true;
     try {
-      const point = rectCenterOf(target.rect);
-      if (this.mode === "drag") {
-        if (!this.dragFrom) {
-          // Step 1: what to drag. Step 2 (next selection): where to drop — any place counts.
-          this.dragFrom = point;
-          this.engine.setPointTargets(true);
-          this.observe(target);
-          return;
-        }
-        await helper.drag(this.dragFrom, point);
-        this.endDrag();
-      } else if (this.mode === "hold") {
-        await helper.down(point.x, point.y);
-        this.held = point;
-        this.engine.panelOnly = true;
-        this.observe(target);
-        return;
-      } else if (this.mode === "right") await helper.click(point.x, point.y, "right", 1);
-      else await helper.click(point.x, point.y, "left", this.mode === "double" ? 2 : 1);
-      this.observe(target);
-      this.mode = "left"; // right/double/drag are one-shot, like OptiKey's modes
-      this.lastNear = null; // the screen probably changed
-      this.seen.clear();
-    } catch {
-      /* a failed click is visible to the person; nothing else to undo */
-    } finally {
-      this.acting = false;
-    }
-  }
-
-  private openRing(target: ControlTarget): void {
-    const display = screen.getPrimaryDisplay();
-    const layout = ringLayout(
-      target.rect,
-      Math.round(84 * display.scaleFactor),
-      screen.dipToScreenRect(null, display.bounds)
-    );
-    const sectors: ControlTarget[] = layout.sectors.map((sector) => ({
-      key: `ring:${sector.action}`,
-      rect: sector.rect,
-      kind: "button",
-      danger: "safe",
-      source: "panel",
-      panelAction: "ring",
-      dwellMs: RING_SECTOR_MS,
-      meta: { action: sector.action, icon: sector.icon }
-    }));
-    this.ring = {
-      target,
-      center: layout.center,
-      sectors,
-      reach: layout.reach,
-      openedAt: performance.now(),
-      awaySince: null
-    };
-    this.engine.panelOnly = true;
-  }
-
-  private closeRing(): void {
-    if (!this.ring) return;
-    this.lastRing = { key: this.ring.target.key, rect: this.ring.target.rect, left: false };
-    this.ring = null;
-    this.engine.panelOnly = !!this.held;
-  }
-
-  private async ringAction(action: RingAction): Promise<void> {
-    const ring = this.ring;
-    const helper = this.helper;
-    if (!ring || !helper) return;
-    const target = ring.target;
-    this.closeRing();
-    const point = rectCenterOf(target.rect);
-    this.acting = true;
-    try {
-      switch (action) {
+      switch (decision.kind) {
         case "click":
-          await helper.click(point.x, point.y, "left", 1);
+          await helper.click(decision.at.x, decision.at.y, decision.button, decision.count);
           break;
-        case "double":
-          await helper.click(point.x, point.y, "left", 2);
-          break;
-        case "menu":
-          await helper.click(point.x, point.y, "right", 1);
-          break;
-        case "drag":
-          this.mode = "drag";
-          this.dragFrom = point;
-          this.engine.setPointTargets(true);
+        case "drop":
+          await helper.drag(decision.from, decision.to);
           break;
         case "hold":
-          await helper.down(point.x, point.y);
-          this.held = point;
-          this.engine.panelOnly = true;
+          try {
+            await helper.down(decision.at.x, decision.at.y);
+          } catch (error) {
+            this.selector.holdFailed();
+            throw error;
+          }
           break;
+        case "drag-start":
+          break; // nothing is pressed until the drop place is chosen
       }
-      this.observe(target);
-      this.lastNear = null;
-      this.seen.clear();
+      this.observe(decision.target);
+      // The screen probably changed; picking up or holding directly keeps the elements around.
+      if ((decision.kind !== "drag-start" && decision.kind !== "hold") || decision.ring) {
+        this.lastNear = null;
+        this.seen.clear();
+      }
     } catch {
-      /* visible to the person; nothing to undo */
+      /* a failed click is visible to the person; nothing else to undo */
     } finally {
       this.acting = false;
     }
@@ -830,54 +703,28 @@ export class ComputerControlSession {
       this.usage?.observe(target.key, target.meta.app, Date.now());
   }
 
-  private endDrag(): void {
-    this.dragFrom = null;
-    this.engine.setPointTargets(false);
-    this.mode = "left";
-  }
-
-  private setMode(mode: ClickMode): void {
-    if (this.dragFrom) this.endDrag();
-    // Choosing the active mode again switches back to a plain click.
-    this.mode = this.mode === mode && mode !== "left" ? "left" : mode;
-  }
-
-  private async release(cancel: boolean): Promise<void> {
-    const held = this.held;
-    if (!held) return;
-    // Messengers send a voice message when the button is released over it and cancel when the
-    // pointer leaves first (experimental: check per messenger, plan step 7).
-    const at = cancel ? { x: held.x - 300, y: held.y } : held;
-    await this.helper?.up(at.x, at.y).catch(() => undefined);
-    this.held = null;
-    this.engine.panelOnly = false;
-    this.mode = "left";
-    this.lastNear = null;
-  }
-
   private async panelAction(action: PanelAction): Promise<void> {
     switch (action) {
       case "mode-left":
-        this.setMode("left");
-        break;
       case "mode-right":
-        this.setMode("right");
-        break;
       case "mode-double":
-        this.setMode("double");
-        break;
       case "mode-drag":
-        this.setMode("drag");
-        break;
       case "mode-hold":
-        this.setMode("hold");
+      case "pause":
+      case "style":
+        this.selector.panel(action);
         break;
       case "release":
-        await this.release(false);
+      case "cancel-hold": {
+        // Messengers send a voice message on release over the button, cancel when moved away
+        // first (experimental: check per messenger).
+        const release = this.selector.panel(action);
+        if (release) {
+          await this.helper?.up(release.releaseAt.x, release.releaseAt.y).catch(() => undefined);
+          this.lastNear = null;
+        }
         break;
-      case "cancel-hold":
-        await this.release(true);
-        break;
+      }
       case "scroll-up":
       case "scroll-down": {
         const point = this.workPoint ?? this.screenCenter();
@@ -887,19 +734,9 @@ export class ComputerControlSession {
         this.lastNear = null;
         break;
       }
-      case "pause":
-        this.toggle("pause");
-        break;
       case "source":
         this.input = this.input === "tracker" ? "mouse" : "tracker";
-        this.filter.reset();
-        this.engine.reset();
-        break;
-      case "style":
-        this.style = this.style === "ring" ? "dwell" : "ring";
-        this.closeRing();
-        this.engine.setBaseDwell(this.style === "ring" ? RING_LOCK_BASE_MS : DWELL_BASE_MS);
-        this.engine.reset();
+        this.selector.resetGaze();
         break;
       case "favorites":
         this.showFavorites(!this.favoritesVisible);
@@ -915,13 +752,6 @@ export class ComputerControlSession {
     }
   }
 
-  private toggle(what: "pause"): void {
-    if (what === "pause") {
-      this.engine.paused = !this.engine.paused;
-      this.engine.reset();
-    }
-  }
-
   private screenCenter(): { x: number; y: number } {
     const display = screen.getPrimaryDisplay();
     return screen.dipToScreenPoint({
@@ -931,12 +761,13 @@ export class ComputerControlSession {
   }
 
   private statusText(): string {
-    if (this.held) return "Кнопка зажата";
-    if (this.engine.paused) return "Пауза";
-    if (this.ring) return "Выберите действие";
-    if (this.dragFrom) return "Куда отпустить?";
-    if (this.mode === "drag") return "Что перетащить?";
-    if (this.mode === "hold") return "Что удерживать?";
+    const selection = this.selector.state();
+    if (selection.held) return "Кнопка зажата";
+    if (selection.paused) return "Пауза";
+    if (selection.ring) return "Выберите действие";
+    if (selection.dragFrom) return "Куда отпустить?";
+    if (selection.mode === "drag") return "Что перетащить?";
+    if (selection.mode === "hold") return "Что удерживать?";
     if (this.input === "mouse") return "Мышь вместо взгляда";
     switch (this.trackerStatus) {
       case "tracking":
@@ -958,6 +789,7 @@ export class ComputerControlSession {
     progress: number,
     current: ControlTarget | null
   ): void {
+    const selection = this.selector.state();
     const overlay = this.overlay;
     if (overlay && !overlay.isDestroyed()) {
       const origin = overlay.getContentBounds();
@@ -983,13 +815,13 @@ export class ComputerControlSession {
         gaze: gaze ? toPoint(gaze) : null,
         target: target && current?.source !== "panel" ? toView(target) : null,
         progress,
-        paused: this.engine.paused,
-        dragFrom: this.dragFrom ? toPoint(this.dragFrom) : null,
-        held: this.held ? toPoint(this.held) : null,
-        ring: this.ring
+        paused: selection.paused,
+        dragFrom: selection.dragFrom ? toPoint(selection.dragFrom) : null,
+        held: selection.held ? toPoint(selection.held) : null,
+        ring: selection.ring
           ? {
-              target: toView(this.ring.target.rect),
-              sectors: this.ring.sectors.map((sector) => {
+              target: toView(selection.ring.target.rect),
+              sectors: selection.ring.sectors.map((sector) => {
                 const view = toView(sector.rect);
                 return {
                   action: sector.meta?.action as RingAction,
@@ -1008,14 +840,14 @@ export class ComputerControlSession {
     const panel = this.panel;
     if (panel && !panel.isDestroyed()) {
       const state: PanelState = {
-        mode: this.mode,
-        paused: this.engine.paused,
+        mode: selection.mode,
+        paused: selection.paused,
         input: this.input,
         status: this.statusText(),
-        holding: !!this.held,
+        holding: !!selection.held,
         keyboard: this.keyboardVisible,
         favorites: this.favoritesVisible,
-        style: this.style,
+        style: selection.style,
         active: current?.source === "panel" ? (current.panelAction ?? null) : null,
         progress
       };
@@ -1040,8 +872,4 @@ export class ComputerControlSession {
   private async saveUsage(): Promise<void> {
     if (this.usage) await this.store.save(this.usage).catch(() => undefined);
   }
-}
-
-function inside(r: Rect | null, p: { x: number; y: number }): boolean {
-  return !!r && p.x >= r.left && p.x < r.left + r.width && p.y >= r.top && p.y < r.top + r.height;
 }
