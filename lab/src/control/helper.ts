@@ -33,6 +33,9 @@ export type HelperSamples = {
   gaze: GazeSample[];
   /** Samples after the asked number that already left the buffer (the session stalled). */
   dropped: number;
+  /** Newest sequence numbers in the helper; smaller than asked — the helper started anew. */
+  last: number;
+  headLast: number;
   /** null: the tracker gives no head pose (so far). */
   head: HeadSample[] | null;
   headDropped: number;
@@ -247,6 +250,8 @@ export function parseSamples(reply: Record<string, unknown>): HelperSamples {
     status,
     gaze,
     dropped: num(reply.dropped) ?? 0,
+    last: num(reply.last) ?? 0,
+    headLast: num(reply.headLast) ?? 0,
     head,
     headDropped: num(reply.headDropped) ?? 0
   };

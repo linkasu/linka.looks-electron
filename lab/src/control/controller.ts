@@ -618,6 +618,9 @@ export class ComputerControlSession {
             if (seen.head) this.recorder?.sawHead();
             this.recorder?.addDropped(seen.dropped);
           }
+          // A helper that started anew counts from 1 again: follow it instead of waiting forever.
+          if (reply.last < this.gazeAfter) this.gazeAfter = 0;
+          if (reply.headLast < this.headAfter) this.headAfter = 0;
           const last = reply.gaze[reply.gaze.length - 1];
           if (last) {
             this.gazeAfter = last.sequence;

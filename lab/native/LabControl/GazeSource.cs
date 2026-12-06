@@ -92,6 +92,9 @@ namespace Linka.Lab
                     if (s.Sequence > after)
                         gaze.Add(new object[] { s.Sequence, s.X, s.Y, s.DeviceMs, Ms(now - s.ReceivedAt) });
                 reply["gaze"] = gaze;
+                // The newest numbers: a client asking for more than these talks to a restarted helper.
+                reply["last"] = _sequence;
+                reply["headLast"] = _headSequence;
                 reply["dropped"] = Dropped(after, _gaze.Count > 0 ? _gaze.Peek().Sequence : _sequence + 1);
                 reply["head"] = _hasHead;
                 if (!_hasHead) return;

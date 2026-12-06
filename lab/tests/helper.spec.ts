@@ -36,6 +36,12 @@ describe("LabControl samples reply", () => {
     expect(parsed.headDropped).toBe(2);
   });
 
+  it("tells the newest sequence numbers, so a restarted helper is noticed", () => {
+    const parsed = parseSamples({ status: "tracking", gaze: [], last: 12, headLast: 3 });
+    expect(parsed).toMatchObject({ last: 12, headLast: 3, dropped: 0 });
+    expect(parseSamples({ status: "tracking" })).toMatchObject({ last: 0, headLast: 0 });
+  });
+
   it("reports samples missed during a stall", () => {
     const parsed = parseSamples({ status: "tracking", gaze: [[300, 1, 2, 3, 4]], dropped: 180 });
     expect(parsed.dropped).toBe(180);

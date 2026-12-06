@@ -97,6 +97,8 @@ describe("Recording tap", () => {
         { sequence: 11, x: 3, y: 4, deviceMs: 111, ageMs: 9 }
       ],
       dropped: 4,
+      last: 11,
+      headLast: 1,
       head: [
         { sequence: 1, x: 0, y: 0, z: 600, pitch: 1, yaw: 2, roll: 3, deviceMs: 99, ageMs: 21 }
       ],
