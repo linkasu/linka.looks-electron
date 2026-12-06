@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>LINKa Лаборатория — избранное</title>
+    <style>
+      :root {
+        --bg: #1f2933;
+        --tile: #323f4b;
+        --on: #2f6f9f;
+        --text: #f5f7fa;
+        --muted: #9aa5b1;
+        --danger: #9b2c2c;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          600 16px/1.2 system-ui,
+          sans-serif;
+        user-select: none;
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        grid-template-columns: 120px 1fr;
+        gap: 10px;
+        padding: 10px;
+        box-sizing: border-box;
+      }
+      #tabs {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #main {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+      }
+      #bar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      #bar .title {
+        flex: 1;
+        font-size: 22px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        grid-auto-rows: 150px;
+        gap: 10px;
+      }
+      .heading {
+        color: var(--muted);
+        font-size: 26px;
+      }
+      button {
+        position: relative;
+        border: 0;
+        border-radius: 14px;
+        background: var(--tile);
+        color: var(--text);
+        font: inherit;
+        overflow: hidden;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 8px;
+        min-width: 0;
+      }
+      #tabs button {
+        flex: 1 1 0;
+      }
+      #tabs button.on,
+      button.on {
+        background: var(--on);
+      }
+      #bar button {
+        width: 96px;
+        height: 72px;
+      }
+      button .mdi {
+        font-size: 44px;
+        line-height: 1;
+      }
+      button img {
+        width: 56px;
+        height: 56px;
+        object-fit: contain;
+      }
+      button .name {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      body.removing #favorites button.item {
+        background: var(--danger);
+      }
+      .progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 6px;
+        width: 0;
+        background: #7cc4fa;
+      }
+      .empty {
+        color: var(--muted);
+        font-weight: 500;
+        padding: 6px 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="tabs"></div>
+    <div id="main">
+      <div id="bar"></div>
+      <div id="content"></div>
+    </div>
+    <script type="module" src="./favorites.ts"></script>
+  </body>
+</html>

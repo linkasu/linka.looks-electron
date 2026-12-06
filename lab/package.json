@@ -1,0 +1,16 @@
+{
+  "name": "linka-looks-lab",
+  "private": true,
+  "description": "LINKa Лаборатория: обособленная тестовая сборка «LINKa. смотри» для экспериментов с управлением компьютером",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build": "vite build --config vite.config.ts",
+    "pack": "npm run native && npm run build && cd .. && electron-builder --config lab/electron-builder.config.cjs --win --dir -p never && node lab/scripts/verify-lab.cjs",
+    "installer": "npm run native && npm run build && cd .. && electron-builder --config lab/electron-builder.config.cjs --win -p never && node lab/scripts/verify-lab.cjs",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "spec:check": "openspec validate --all --strict",
+    "spec:update": "openspec update && cd .. && prettier --write \"lab/.claude/skills/**/*.md\" \"lab/.agents/skills/**/*.md\"",
+    "native": "dotnet build native/LabControl/LabControl.csproj -c Release --nologo -v q"
+  }
+}
