@@ -40,12 +40,30 @@ Selected local screenshots:
 
 Full case screenshots and generated PNGs are emitted under `test-results/`.
 
-## Windows: pending hosted CI
+## Windows: performed in hosted CI
 
-Windows has not been tested at this documentation checkpoint. Existing CI routes these source changes to the Windows integration job, which runs production text-image smoke and Electron E2E and uploads screenshots/PNGs. This section must be updated with actual results and inspected evidence before claiming Windows verification.
+[CI run 48294435858](https://github.com/linkasu/linka.looks-electron/actions/runs/48294435858) passed for code commit `a323e16a52b29ea19e27de8018dc74142446ef6e`:
+
+| Check                                                 | Result                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------ |
+| Windows 2022 production generator smoke               | 48 PNGs passed, both modes, pixel bounds and input rejection |
+| Windows Electron E2E                                  | All 48 tests passed, including all 4 text-image scenarios    |
+| Windows packaged startup/storage/editor E2E           | 2 passed                                                     |
+| Hosted unit suites with provisioned predictor runtime | Frontend: 478 passed, 1 skipped. Electron: 173 passed        |
+| Fast/static checks and `ci-required`                  | Passed                                                       |
+
+Downloaded and visually inspected the Windows artifact `windows-integration-48294435858-1` (artifact ID `16280351084`), independently of the macOS evidence. The inspected screenshots cover one word, multiple words, the Russian help phrase, repeated long Russian phrases and a long word in ordinary and three-cell cards. Existing single-line behavior and overflow protection are exercised by the same four E2E scenarios.
+
+Platform layouts are not pixel-identical: Windows uses Segoe UI, whereas macOS falls back to Arial; window dimensions and title wrapping also affect the measured image area. For example, the Windows three-cell help phrase fits on one line, while the macOS example uses two. Both fit their actual available area without clipping. A very small card still limits on-screen text size; the PNG minimum is not a screen-pixel minimum.
+
+![Windows wrapped Russian help phrase](issue-129/windows-wrap.png)
+
+![Windows three-cell Russian help phrase](issue-129/windows-three-cells.png)
+
+No manual Windows-stand session, eye-tracker hardware qualification or production deployment was performed. The Windows evidence above is from real Electron on the hosted Windows runner, not from cross-platform mocks.
 
 ## Scope and limitations
 
 - Existing PNGs are not regenerated automatically and existing sets are not modified on open.
 - Extremely long text can be rejected in wrap mode; it is not truncated.
-- Native Windows/manual hardware qualification, installers, signed macOS packaging, merge and deploy are outside the local checks above.
+- Manual Windows hardware qualification, installer installation, signed macOS packaging, merge and deploy were not performed.
