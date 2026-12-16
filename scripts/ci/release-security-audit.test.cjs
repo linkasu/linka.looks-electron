@@ -17,14 +17,12 @@ function fixture() {
           integrity:
             "sha512-LqhUCB90euN/QR/aGY9A+mP7j7Wq8no2qrxN682JvrxV7oP8IQx/9/VxU6u3cAe6DFHbi39J3R+N0swgLrjmgQ=="
         },
-        "node_modules/minimatch": { version: "3.1.5" },
-        "node_modules/readdir-glob/node_modules/minimatch": { version: "5.1.9" },
-        "node_modules/glob": { version: "7.2.3" },
-        "node_modules/archiver": { version: "5.3.2" },
-        "node_modules/archiver-utils": { version: "2.1.0" },
-        "node_modules/zip-stream/node_modules/archiver-utils": { version: "3.0.4" },
-        "node_modules/readdir-glob": { version: "1.1.3" },
-        "node_modules/zip-stream": { version: "4.1.1" },
+        "node_modules/readdir-glob/node_modules/minimatch": { version: "11.0.13" },
+        "node_modules/archiver": { version: "8.0.0" },
+        "node_modules/readdir-glob": { version: "4.0.0" },
+        "node_modules/zip-stream": { version: "7.0.5" },
+        "node_modules/electron-updater": { version: "6.8.11" },
+        "node_modules/electron-updater/node_modules/semver": { version: "7.8.6" },
         "node_modules/node-gyp": { version: "11.5.0", dev: true }
       }
     })
@@ -44,7 +42,11 @@ function fixture() {
         asarSha256: "d".repeat(64),
         packages: [
           { path: "package.json", name: "linka.looks", version: "4.0.0" },
-          { path: "node_modules/minimatch/package.json", name: "minimatch", version: "3.1.5" },
+          {
+            path: "node_modules/readdir-glob/node_modules/minimatch/package.json",
+            name: "minimatch",
+            version: "11.0.13"
+          },
           {
             path: "node_modules/@linkasu/tobii-electron/native/tobiifree-native/package.json",
             name: "@linka/tobiifree-native",
@@ -70,65 +72,17 @@ function fixture() {
   };
   const audit = {
     auditReportVersion: 2,
-    metadata: { vulnerabilities: { total: 6 } },
-    vulnerabilities: {
-      archiver: {
-        name: "archiver",
-        severity: "moderate",
-        nodes: ["node_modules/archiver"],
-        via: ["archiver-utils", "readdir-glob", "zip-stream"]
-      },
-      "archiver-utils": {
-        name: "archiver-utils",
-        severity: "moderate",
-        nodes: [
-          "node_modules/archiver-utils",
-          "node_modules/zip-stream/node_modules/archiver-utils"
-        ],
-        via: ["glob"]
-      },
-      glob: {
-        name: "glob",
-        severity: "moderate",
-        nodes: ["node_modules/glob"],
-        via: ["minimatch"]
-      },
-      "readdir-glob": {
-        name: "readdir-glob",
-        severity: "moderate",
-        nodes: ["node_modules/readdir-glob"],
-        via: ["minimatch"]
-      },
-      "zip-stream": {
-        name: "zip-stream",
-        severity: "moderate",
-        nodes: ["node_modules/zip-stream"],
-        via: ["archiver-utils"]
-      },
-      minimatch: {
-        name: "minimatch",
-        severity: "moderate",
-        nodes: ["node_modules/minimatch", "node_modules/readdir-glob/node_modules/minimatch"],
-        via: [
-          {
-            name: "minimatch",
-            dependency: "minimatch",
-            severity: "moderate",
-            url: "https://github.com/advisories/GHSA-g3hv-75wg-m249",
-            range: "<11.0.1"
-          }
-        ]
-      }
-    }
+    metadata: { vulnerabilities: { total: 0 } },
+    vulnerabilities: {}
   };
   return { inventory, provenance, audit, lock };
 }
 
-test("binds reviewed findings to inventory, exact lock and provenance without accepting release risk", () => {
+test("binds a clean audit to inventory, exact lock and provenance without accepting release risk", () => {
   const f = fixture();
   const result = verify(f);
   assert.equal(result.status, "REVIEWED_SOURCE_ONLY");
-  assert.equal(result.remainingFindings, 6);
+  assert.equal(result.remainingFindings, 0);
   assert.equal(result.sourceSubpackages[0].classification, "SOURCE_SUBPACKAGE");
   assert.equal(
     result.sourceSubpackages[0].parentArchiveSha256,
@@ -144,6 +98,19 @@ function changeLock(f, mutate) {
   f.inventory.pins = Object.entries(lock.packages).map(([path, pkg]) => ({ path, ...pkg }));
 }
 
+for (const name of ["archiver", "archiver-utils", "glob", "minimatch", "semver", "other"])
+  test(`rejects any production finding: ${name}`, () => {
+    const f = fixture();
+    f.audit.vulnerabilities[name] = {
+      name,
+      severity: "moderate",
+      nodes: [`node_modules/${name}`],
+      via: ["minimatch"]
+    };
+    f.audit.metadata.vulnerabilities.total = 1;
+    assert.throws(() => verify(f), /production vulnerabilities must be fixed/);
+  });
+
 test("root application version is generic but exact across lock, ASAR and installer", () => {
   const f = fixture();
   f.provenance.version = "4.2.1";
@@ -152,7 +119,7 @@ test("root application version is generic but exact across lock, ASAR and instal
   });
   f.inventory.packaged[0].packages[0].version = "4.2.1";
   f.inventory.installers[0].name = "linka.looks-4.2.1-win-x64.exe";
-  assert.equal(verify(f).remainingFindings, 6);
+  assert.equal(verify(f).remainingFindings, 0);
   f.inventory.packaged[0].packages[0].version = "4.0.0";
   assert.throws(() => verify(f));
   f.inventory.packaged[0].packages[0].version = "4.2.1";
@@ -222,46 +189,30 @@ for (const [name, mutate] of [
     }
   ],
   [
-    "returned G advisory",
-    (f) => {
-      f.audit.vulnerabilities.glob.via.push({
-        name: "glob",
-        dependency: "glob",
-        severity: "moderate",
-        url: "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4",
-        range: ">=9.0.0 <=14.0.1"
-      });
-    }
+    "returned production glob chain",
+    (f) =>
+      changeLock(f, (packages) => {
+        packages["node_modules/glob"] = { version: "7.2.3" };
+      })
   ],
   [
-    "unknown advisory",
-    (f) => {
-      f.audit.vulnerabilities.minimatch.via[0].url += "-new";
-    }
+    "vulnerable updater semver even with an empty audit",
+    (f) =>
+      changeLock(f, (packages) => {
+        packages["node_modules/electron-updater/node_modules/semver"].version = "7.7.4";
+      })
   ],
   [
-    "unknown finding",
-    (f) => {
-      f.audit.vulnerabilities.other = { name: "other", severity: "moderate", nodes: [], via: [] };
-      f.audit.metadata.vulnerabilities.total++;
-    }
-  ],
-  [
-    "new severity",
-    (f) => {
-      f.audit.vulnerabilities.minimatch.severity = "high";
-    }
-  ],
-  [
-    "new node",
-    (f) => {
-      f.audit.vulnerabilities.minimatch.nodes.push("node_modules/new/node_modules/minimatch");
-    }
+    "unreviewed archive matcher even with an empty audit",
+    (f) =>
+      changeLock(f, (packages) => {
+        packages["node_modules/readdir-glob/node_modules/minimatch"].version = "10.2.6";
+      })
   ],
   [
     "new packaged version",
     (f) => {
-      f.inventory.packaged[0].packages[1].version = "3.1.6";
+      f.inventory.packaged[0].packages[1].version = "11.0.12";
     }
   ],
   [
@@ -291,7 +242,7 @@ for (const [name, mutate] of [
   [
     "incomplete audit",
     (f) => {
-      f.audit.metadata.vulnerabilities.total = 0;
+      f.audit.metadata.vulnerabilities.total = 1;
     }
   ]
 ]) {
@@ -302,29 +253,17 @@ for (const [name, mutate] of [
   });
 }
 
-test("archiver directory treats glob-looking filenames as names, without compiling matcher patterns", async () => {
+test("archiver directory preserves literal glob-looking filenames", async () => {
   const fs = require("node:fs/promises");
   const { tmpdir } = require("node:os");
   const path = require("node:path");
-  const { createRequire } = require("node:module");
-  const archiver = require("archiver");
+  const { ZipArchive } = await import("archiver");
   const AdmZip = require("adm-zip");
   const root = await fs.mkdtemp(path.join(tmpdir(), "linka-a02-"));
-  const archiverRequire = createRequire(require.resolve("archiver"));
-  const utilsRequire = createRequire(archiverRequire.resolve("archiver-utils"));
-  const minimatches = [
-    createRequire(utilsRequire.resolve("glob"))("minimatch"),
-    createRequire(archiverRequire.resolve("readdir-glob"))("minimatch")
-  ];
-  const original = minimatches.map((item) => item.Minimatch.prototype.make);
   try {
-    for (const item of minimatches)
-      item.Minimatch.prototype.make = () => {
-        throw new Error("unexpected pattern construction from directory input");
-      };
     const filename = "{glob,parts}[x].txt";
     await fs.writeFile(path.join(root, filename), "content");
-    const archive = archiver("zip", { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
     const chunks = [];
     const complete = new Promise((resolve, reject) => {
       archive.on("data", (chunk) => chunks.push(chunk));
@@ -339,9 +278,6 @@ test("archiver directory treats glob-looking filenames as names, without compili
       [filename]
     );
   } finally {
-    minimatches.forEach((item, index) => {
-      item.Minimatch.prototype.make = original[index];
-    });
     await fs.rm(root, { recursive: true, force: true });
   }
 });
