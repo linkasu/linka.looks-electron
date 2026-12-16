@@ -9,6 +9,7 @@ vi.mock("@/frontend/services/card-storage-service", () => ({
 
 describe("CreateFromTextDialog", () => {
   beforeEach(() => {
+    localStorage.removeItem("linka.textImage.wrap");
     vi.mocked(storageService.createImageFromText).mockReset().mockResolvedValue("generated.png");
   });
 
@@ -58,6 +59,18 @@ describe("CreateFromTextDialog", () => {
       "single-line"
     );
   });
+  it("remembers both modes when the dialog is remounted", async () => {
+    const checkbox = "input[type=checkbox]";
+    const first = mountDialog();
+    await first.get(checkbox).setValue(true);
+    first.unmount();
+    const second = mountDialog();
+    expect(second.get<HTMLInputElement>(checkbox).element.checked).toBe(true);
+    await second.get(checkbox).setValue(false);
+    second.unmount();
+    expect(mountDialog().get<HTMLInputElement>(checkbox).element.checked).toBe(false);
+  });
+
   it("offers opt-in wrapping and retries the failed mode even if the control changes", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.mocked(storageService.createImageFromText).mockRejectedValueOnce(new Error("Ошибка PNG"));
