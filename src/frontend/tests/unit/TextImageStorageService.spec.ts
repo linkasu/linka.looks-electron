@@ -12,14 +12,27 @@ describe("text image storage IPC", () => {
       "storage:createImageFromText",
       "set.linka",
       "Кот",
-      size
+      size,
+      undefined
     );
     await storageService.createImageFromText("set.linka", "Кот");
     expect(ipcRenderer.invoke).toHaveBeenLastCalledWith(
       "storage:createImageFromText",
       "set.linka",
       "Кот",
+      undefined,
       undefined
+    );
+  });
+  it("forwards the explicit wrapping choice through IPC", async () => {
+    const size = { width: 900, height: 300 };
+    await storageService.createImageFromText("set.linka", "Хочу пить", size, "wrap");
+    expect(ipcRenderer.invoke).toHaveBeenLastCalledWith(
+      "storage:createImageFromText",
+      "set.linka",
+      "Хочу пить",
+      size,
+      "wrap"
     );
   });
 });

@@ -23,7 +23,7 @@ describe("image from text", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.loadURL.mockResolvedValue(undefined);
-    mocks.executeJavaScript.mockResolvedValue("data:image/png;base64,aW1hZ2U=");
+    mocks.executeJavaScript.mockResolvedValue({ dataUrl: "data:image/png;base64,aW1hZ2U=" });
   });
   it("uses sandboxed Canvas with a square default for older callers", async () => {
     expect(await createImageFromText("Привет")).toEqual(Buffer.from("image"));
@@ -43,6 +43,15 @@ describe("image from text", () => {
   it("preserves the aspect of three merged cells", async () => {
     await createImageFromText("Хочу пить", { width: 900, height: 300 });
     expect(mocks.options.mock.calls[0][0]).toMatchObject({ width: 1024, height: 341 });
+  });
+  it("passes the wrapping mode into the sandboxed renderer", async () => {
+    await createImageFromText("Хочу пить", undefined, "wrap");
+    expect(mocks.executeJavaScript.mock.calls[0][0]).toContain('}, "wrap"');
+  });
+  it("rejects unknown modes before opening a window", async () => {
+    // @ts-expect-error IPC input can violate the TypeScript contract.
+    await expect(createImageFromText("Текст", undefined, "invalid")).rejects.toThrow("режим");
+    expect(mocks.options).not.toHaveBeenCalled();
   });
   it.each(["", " \r\n\t ", "я".repeat(10001)])("rejects empty or excessive text", async (text) => {
     await expect(createImageFromText(text)).rejects.toThrow();
@@ -68,8 +77,17 @@ describe("image from text", () => {
     expect(mocks.destroy).toHaveBeenCalledOnce();
   });
   it("rejects invalid PNG output and destroys the window", async () => {
-    mocks.executeJavaScript.mockResolvedValueOnce("not a PNG");
+    mocks.executeJavaScript.mockResolvedValueOnce({ dataUrl: "not a PNG" });
     await expect(createImageFromText("Привет")).rejects.toThrow("PNG");
+    expect(mocks.destroy).toHaveBeenCalledOnce();
+  });
+  it("preserves actionable layout errors across the sandbox boundary", async () => {
+    mocks.executeJavaScript.mockResolvedValueOnce({
+      error: "Текст не помещается в картинку. Сократите текст."
+    });
+    await expect(createImageFromText("Текст", undefined, "wrap")).rejects.toThrow(
+      "Сократите текст"
+    );
     expect(mocks.destroy).toHaveBeenCalledOnce();
   });
 });

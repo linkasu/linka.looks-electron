@@ -29,10 +29,12 @@ describe("CreateFromTextDialog", () => {
     await wrapper.get("input").setValue("  Кот  ");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(storageService.createImageFromText).toHaveBeenCalledWith("set.linka", "Кот", {
-      width: 900,
-      height: 300
-    });
+    expect(storageService.createImageFromText).toHaveBeenCalledWith(
+      "set.linka",
+      "Кот",
+      { width: 900, height: 300 },
+      "single-line"
+    );
     expect(wrapper.emitted("image")?.[0]).toEqual(["generated.png"]);
   });
 
@@ -49,7 +51,33 @@ describe("CreateFromTextDialog", () => {
     await wrapper.get("input").setValue("Кот");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(storageService.createImageFromText).toHaveBeenCalledWith("set.linka", "Кот", undefined);
+    expect(storageService.createImageFromText).toHaveBeenCalledWith(
+      "set.linka",
+      "Кот",
+      undefined,
+      "single-line"
+    );
+  });
+  it("offers opt-in wrapping and retries the failed mode even if the control changes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(storageService.createImageFromText).mockRejectedValueOnce(new Error("Ошибка PNG"));
+    const wrapper = mountDialog();
+    expect(wrapper.get<HTMLInputElement>("input[type=checkbox]").element.checked).toBe(false);
+    await wrapper.get("input[type=checkbox]").setValue(true);
+    await wrapper.get("input:not([type=checkbox])").setValue("Хочу пить");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.emitted("image")).toBeUndefined();
+    await wrapper.get("input[type=checkbox]").setValue(false);
+    await wrapper.get(".retry").trigger("click");
+    await flushPromises();
+    expect(storageService.createImageFromText).toHaveBeenLastCalledWith(
+      "set.linka",
+      "Хочу пить",
+      undefined,
+      "wrap"
+    );
+    expect(wrapper.emitted("image")?.[0]).toEqual(["generated.png"]);
   });
 
   it("shows generation errors and lets the user retry the same text", async () => {
@@ -93,6 +121,12 @@ function mountDialog(disabled = false) {
           emits: ["update:modelValue"],
           template:
             "<input :value='modelValue' @input='$emit(\"update:modelValue\", $event.target.value)' />"
+        },
+        VSwitch: {
+          props: ["modelValue", "disabled"],
+          emits: ["update:modelValue"],
+          template:
+            "<input type='checkbox' :checked='modelValue' :disabled='disabled' @change='$emit(\"update:modelValue\", $event.target.checked)' />"
         },
         VBtn: {
           props: { disabled: Boolean },

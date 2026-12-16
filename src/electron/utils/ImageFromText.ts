@@ -1,13 +1,15 @@
 import { app, BrowserWindow } from "electron";
 import { layoutTextImage } from "@/common/textImageLayout";
-import type { TextImageSize } from "@/common/textImageLayout";
+import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 
 export async function createImageFromText(
   text: string,
-  size: TextImageSize = { width: 512, height: 512 }
+  size: TextImageSize = { width: 512, height: 512 },
+  mode: TextImageMode = "single-line"
 ): Promise<Buffer> {
   if (typeof text !== "string" || !text.trim()) throw new Error("Введите текст для картинки");
   if (text.length > 10000) throw new Error("Слишком длинный текст (максимум 10000 символов)");
+  if (mode !== "single-line" && mode !== "wrap") throw new Error("Некорректный режим переноса");
   if (
     !size ||
     !Number.isFinite(size.width) ||
@@ -36,8 +38,9 @@ export async function createImageFromText(
 
   try {
     await win.loadURL("data:text/html;charset=utf-8,<html><body></body></html>");
-    const dataUrl = (await win.webContents.executeJavaScript(
+    const result = (await win.webContents.executeJavaScript(
       `(() => {
+        try {
         const canvas = document.createElement("canvas");
         canvas.width = ${width};
         canvas.height = ${height};
@@ -50,7 +53,7 @@ export async function createImageFromText(
             setFont(size);
             const metrics = ctx.measureText(text);
             return Math.max(metrics.width, metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight);
-          }
+          }, ${JSON.stringify(mode)}
         );
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -62,10 +65,14 @@ export async function createImageFromText(
         layout.lines.forEach((line, index) =>
           ctx.fillText(line, canvas.width / 2, startY + index * layout.lineHeight)
         );
-        return canvas.toDataURL("image/png");
+        return { dataUrl: canvas.toDataURL("image/png") };
+        } catch (error) {
+          return { error: error.message };
+        }
       })()`
-    )) as string;
-    const match = dataUrl.match(/^data:image\/png;base64,(.+)$/);
+    )) as { dataUrl: string } | { error: string };
+    if ("error" in result) throw new Error(result.error);
+    const match = result.dataUrl.match(/^data:image\/png;base64,(.+)$/);
     if (!match) throw new Error("Не удалось создать PNG из текста");
     return Buffer.from(match[1], "base64");
   } finally {

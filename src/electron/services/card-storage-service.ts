@@ -30,7 +30,7 @@ import { tts } from "@/frontend/utils/TTSServer";
 import { get } from "https";
 import delay from "delay";
 import { createImageFromText } from "@/electron/utils/ImageFromText";
-import type { TextImageSize } from "@/common/textImageLayout";
+import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 import { HOME_DIR } from "../../common/constants";
 import { renameSync } from "original-fs";
 import axios from "axios";
@@ -233,9 +233,10 @@ export class CardsStorage extends ICloudStorage {
   async createImageFromText(
     path: string,
     text: string,
-    size?: TextImageSize
+    size?: TextImageSize,
+    mode?: TextImageMode
   ): Promise<string | null> {
-    const buffer = await createImageFromText(text, size);
+    const buffer = await createImageFromText(text, size, mode);
 
     return this.addBuffer(path, buffer, "png");
   }
