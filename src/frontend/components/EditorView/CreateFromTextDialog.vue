@@ -28,7 +28,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 import InputDialog from "@/frontend/components/InputDialog.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
@@ -45,7 +45,20 @@ const ui_disabled = computed(() => store.state.ui.disabled);
 const showError = ref(false);
 const errorMessage = ref("");
 const lastText = ref("");
+const preferenceKey = "linka.textImage.wrap";
 const wrapText = ref(false);
+try {
+  wrapText.value = localStorage.getItem(preferenceKey) === "true";
+} catch {
+  // Storage may be unavailable in a restricted session.
+}
+watch(wrapText, (enabled) => {
+  try {
+    localStorage.setItem(preferenceKey, String(enabled));
+  } catch {
+    // The selection still applies to this dialog.
+  }
+});
 const lastMode = ref<TextImageMode>("single-line");
 
 async function create(text: string, mode: TextImageMode = wrapText.value ? "wrap" : "single-line") {
