@@ -1,6 +1,6 @@
 // require modules
 import fs from "fs";
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 import { assertZipPath, openLinkaZip } from "@/common/utils/linkaZip";
 import { basename, dirname, join } from "path";
 import { tmpdir } from "os";
@@ -15,7 +15,7 @@ export async function appendZip(source: string, file: string, biff: Buffer) {
       openLinkaZip(source).extractAllTo(tempDir);
     }
     await fsp.writeFile(join(tempDir, file), biff);
-    const archive = archiver("zip", { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
     const output = fs.createWriteStream(tempArchive);
 
     const outputClosed = new Promise<void>((resolve, reject) => {
