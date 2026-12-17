@@ -69,6 +69,10 @@
               label="Переключать на следующий вопрос при любом ответе"
             />
             <v-checkbox v-model="editor_quizReadQuestion" label="Зачитывать вопрос" />
+            <v-checkbox
+              v-model="requireAllAnswers"
+              label="Засчитывать страницу, только когда найдены все правильные ответы"
+            />
           </section>
 
           <v-card-subtitle> Настройки набора </v-card-subtitle>
@@ -177,6 +181,15 @@ const question = computed({
   },
   set(value: string) {
     currentPage.value = { ...currentPage.value, question: value };
+  }
+});
+
+const requireAllAnswers = computed({
+  get(): boolean {
+    return !!currentPage.value.requireAllAnswers;
+  },
+  set(value: boolean) {
+    currentPage.value = { ...currentPage.value, requireAllAnswers: value || undefined };
   }
 });
 

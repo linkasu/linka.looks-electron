@@ -90,6 +90,41 @@ it("keeps visible wrong-answer feedback and allows retry even when speech fails"
   wrapper.unmount();
 });
 
+it("waits for every correct answer on an all-answers quiz page", async () => {
+  const second: Card = {
+    id: "second",
+    cardType: CardType.AudioCard,
+    title: "Тоже да",
+    answer: true
+  };
+  const { wrapper, store } = await mountSet({
+    version: "3.0",
+    withoutSpace: false,
+    quizAutoNext: true,
+    pages: [0, 1].map((index) => ({
+      id: `page-${index}`,
+      mode: "quiz",
+      rows: 1,
+      columns: 3,
+      requireAllAnswers: true,
+      cards: [wrong, right, second]
+    }))
+  });
+  const grid = wrapper.getComponent(SetGrid);
+  grid.vm.$emit("card", right, 1);
+  await flushPromises();
+  expect(store.state.explorer.page).toBe(0);
+  expect(grid.props("matchedCardIds")).toEqual(["right"]);
+  expect(wrapper.getComponent(QuizOutputLine).props("feedback")).toBe(
+    "Верно. Найдите остальные правильные ответы"
+  );
+  grid.vm.$emit("card", second, 2);
+  await flushPromises();
+  expect(store.state.explorer.page).toBe(1);
+  expect(wrapper.getComponent(SetGrid).props("matchedCardIds")).toEqual([]);
+  wrapper.unmount();
+});
+
 it("marks only direct user speech, not exercise feedback, as an utterance", async () => {
   const { wrapper, store } = await mountSet({
     version: "3.0",

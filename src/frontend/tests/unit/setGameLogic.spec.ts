@@ -2,6 +2,7 @@ import chai from "chai";
 import { Card, CardType } from "@/common/interfaces/ConfigFile";
 import {
   advanceQuizPage,
+  getRequiredQuizAnswerIds,
   getSolvedMatchPairCount,
   getSolvedMatchPairs,
   getTotalMatchPairs,
@@ -94,6 +95,80 @@ describe("setGameLogic", () => {
     expect(wrong.feedbackText).to.equal("Неправильный ответ");
     expect(ignored.ignored).to.equal(true);
     expect(ignored.errors).to.equal(2);
+  });
+
+  it("requires every correct answer when the page asks for all answers", () => {
+    const state = {
+      errors: 0,
+      page: 0,
+      quizFinished: false,
+      totalPages: 2,
+      waitingForNext: false,
+      requiredAnswerIds: ["a", "b"]
+    };
+    const first = handleQuizCard(
+      { id: "a", cardType: CardType.AudioCard, answer: true },
+      state,
+      true
+    );
+    const repeated = handleQuizCard(
+      { id: "a", cardType: CardType.AudioCard, answer: true },
+      first,
+      true
+    );
+    const wrong = handleQuizCard({ id: "c", cardType: CardType.AudioCard }, first, false);
+    const last = handleQuizCard(
+      { id: "b", cardType: CardType.AudioCard, answer: true },
+      wrong,
+      false
+    );
+
+    expect(first.ignored).to.equal(false);
+    expect(first.page).to.equal(0);
+    expect(first.waitingForNext).to.equal(false);
+    expect(first.foundAnswerIds).to.deep.equal(["a"]);
+    expect(repeated.ignored).to.equal(true);
+    expect(repeated.errors).to.equal(0);
+    expect(wrong.errors).to.equal(1);
+    expect(wrong.foundAnswerIds).to.deep.equal(["a"]);
+    expect(last.foundAnswerIds).to.deep.equal(["a", "b"]);
+    expect(last.waitingForNext).to.equal(true);
+  });
+
+  it("advances an all-answers page with auto next only after the last answer", () => {
+    const result = handleQuizCard(
+      { id: "b", cardType: CardType.AudioCard, answer: true },
+      {
+        errors: 0,
+        page: 0,
+        quizFinished: false,
+        totalPages: 2,
+        waitingForNext: false,
+        foundAnswerIds: ["a"],
+        requiredAnswerIds: ["a", "b"]
+      },
+      true
+    );
+
+    expect(result.page).to.equal(1);
+  });
+
+  it("lists required quiz answers only for all-answers quiz pages", () => {
+    const cards = [
+      { id: "a", cardType: CardType.AudioCard, answer: true as const },
+      { id: "b", cardType: CardType.AudioCard },
+      { id: "c", cardType: CardType.AudioCard, answer: true as const }
+    ];
+    const page = { id: "p", mode: "quiz" as const, columns: 3, rows: 1, cards };
+
+    expect(getRequiredQuizAnswerIds(page)).to.equal(undefined);
+    expect(getRequiredQuizAnswerIds({ ...page, requireAllAnswers: true })).to.deep.equal([
+      "a",
+      "c"
+    ]);
+    expect(
+      getRequiredQuizAnswerIds({ ...page, mode: "standard", requireAllAnswers: true })
+    ).to.equal(undefined);
   });
 
   it("counts total and solved match pairs", () => {
