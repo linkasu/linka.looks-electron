@@ -1,0 +1,6 @@
+<Project>
+  <!-- Build output under dist/ so the product's prettier/eslint/git ignores already skip it. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)dist/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
