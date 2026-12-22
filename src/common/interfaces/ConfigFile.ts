@@ -7,7 +7,7 @@ export enum CardType {
   NewCard = 3
 }
 
-export type PageMode = "standard" | "quiz" | "match";
+export type PageMode = "standard" | "quiz" | "match" | "sequence" | "categories";
 
 export interface Card {
   id: string;
@@ -22,6 +22,9 @@ export interface Card {
   answer?: true;
   matchId?: string;
   matchLane?: "top" | "bottom";
+  sequenceOrder?: number;
+  categoryId?: string;
+  categoryHeader?: true;
 }
 
 export interface SetPage {
@@ -67,7 +70,13 @@ export const DEFAULT_ROWS = 3;
 export const DEFAULT_PAGE_MODE: PageMode = "standard";
 
 export function isPageMode(value?: string): value is PageMode {
-  return value === "standard" || value === "quiz" || value === "match";
+  return (
+    value === "standard" ||
+    value === "quiz" ||
+    value === "match" ||
+    value === "sequence" ||
+    value === "categories"
+  );
 }
 
 export function clampPageDimension(value?: number, fallback = DEFAULT_COLUMNS): number {
@@ -214,6 +223,13 @@ function normalizeCard(
   if (mode !== "quiz") {
     delete normalized.answer;
   }
+  if (mode !== "sequence") {
+    delete normalized.sequenceOrder;
+  }
+  if (mode !== "categories") {
+    delete normalized.categoryId;
+    delete normalized.categoryHeader;
+  }
   return normalized;
 }
 
@@ -239,7 +255,8 @@ export function normalizePage(page: Partial<SetPage>, fallback?: Partial<SetPage
       ? (topColumns ?? DEFAULT_COLUMNS) + (bottomColumns ?? DEFAULT_COLUMNS)
       : Math.max(1, rows * columns);
   const sourceCards = (page.cards ?? []).filter(Boolean);
-  const normalizedCards = mode === "match" ? [...sourceCards] : sourceCards.slice(0, size);
+  const normalizedCards =
+    mode === "standard" || mode === "quiz" ? sourceCards.slice(0, size) : [...sourceCards];
   while (
     normalizedCards.length > size &&
     normalizedCards[normalizedCards.length - 1].cardType === CardType.NewCard

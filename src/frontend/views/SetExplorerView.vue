@@ -6,7 +6,7 @@
     :class="{
       root_settings: isSettingsOpened,
       root_bottom: showStandardOutput && store.state.ui.outputPosition === 'bottom',
-      root_hide: !showStandardOutput && !isQuiz && !isMatch && !isSettingsOpened
+      root_hide: !showStandardOutput && !isAnswerTask && !isMatch && !isSettingsOpened
     }"
   >
     <layout-settings-panel />
@@ -19,10 +19,10 @@
     />
 
     <quiz-output-line
-      v-if="isQuiz && !isSettingsOpened"
+      v-if="isAnswerTask && isValidAnswerTask && !isSettingsOpened"
       :config="config"
       :page="quizFinished ? totalPages : page"
-      :errors="quizErrors"
+      :errors="answerErrors"
       :waiting-for-next="waitingForNext"
       :feedback="quizFeedback"
       :busy="interactionBusy"
@@ -39,12 +39,25 @@
       :total-pairs="totalPairs"
     />
 
+    <category-grid
+      v-if="isCategories && categoryAttempt"
+      :attempt="categoryAttempt"
+      :file="filename"
+      :columns="currentPage.columns"
+      :rows="currentPage.rows"
+      :placed-item-ids="foundAnswerIds"
+      :selected-card-id="selectedCardId"
+      :interaction-blocked="interactionBlocked"
+      :navigation-blocked="interactionBusy || quizDialogOpen || isSettingsOpened"
+      @card="(card: Card) => addCard(card, 0)"
+    />
     <set-grid
-      v-if="!isMatch || isValidMatch"
+      v-else-if="!isCategories && (!isMatch || isValidMatch) && isValidAnswerTask"
       :config="config"
       :file="filename"
       :page="page"
-      :matched-card-ids="isQuiz ? foundAnswerIds : matchedCardIds"
+      :matched-card-ids="isAnswerTask ? foundAnswerIds : matchedCardIds"
+      :sequence-cards="sequenceAttempt?.cards"
       :selected-card-id="selectedCardId"
       :interaction-blocked="interactionBlocked"
       :answer-card-id="answerCardId"
@@ -54,8 +67,24 @@
     />
     <div v-else class="set-state" role="alert">
       <v-icon size="48" color="warning">mdi-link-off</v-icon>
-      <h2>В этом задании пока нет доступных пар</h2>
-      <p>Помощник может проверить связи между карточками в редакторе.</p>
+      <template v-if="isCategories">
+        <h2>Распределение недоступно</h2>
+        <p>
+          У каждой категории должен быть один заголовок и хотя бы один предмет. Проверьте непустые
+          ссылки на категории и отсутствие дубликатов карточек.
+        </p>
+      </template>
+      <template v-else-if="isSequence">
+        <h2>Последовательность недоступна</h2>
+        <p>
+          Нужны от 2 до 24 карточек, помещающихся в сетку, с уникальным положительным целым порядком
+          для каждой. Помощник может проверить задание в редакторе.
+        </p>
+      </template>
+      <template v-else>
+        <h2>В этом задании пока нет доступных пар</h2>
+        <p>Помощник может проверить связи между карточками в редакторе.</p>
+      </template>
     </div>
   </v-layout>
   <div v-else class="set-state" :role="loadError ? 'alert' : 'status'">
@@ -87,6 +116,7 @@ import OutputLine from "@/frontend/components/OutputLine.vue";
 import QuizOutputLine from "@/frontend/components/QuizOutputLine.vue";
 import MatchOutputLine from "@/frontend/components/MatchOutputLine.vue";
 import SetGrid from "@/frontend/components/SetGrid.vue";
+import CategoryGrid from "@/frontend/components/CategoryGrid.vue";
 import { normalizePage, type Card } from "@/common/interfaces/ConfigFile";
 import { TTS } from "@/frontend/utils/TTS";
 import EyeButton from "@/frontend/components/EyeButton.vue";
@@ -94,12 +124,18 @@ import { Telemetry } from "@/frontend/utils/Telemetry";
 import LayoutSettingsPanel from "../components/LayoutSettingsPanel.vue";
 import {
   advanceQuizPage,
+  createCategoryAttempt,
+  createSequenceAttempt,
   getRequiredQuizAnswerIds,
   getSolvedMatchPairCount,
   getTotalMatchPairs,
   isPlayableMatchPage,
   handleMatchCard,
   handleQuizCard,
+  handleCategoryCard,
+  handleSequenceCard,
+  type SequenceAttempt,
+  type CategoryAttempt,
   shouldAddCardToStandardOutput
 } from "@/frontend/utils/setGameLogic";
 
@@ -109,6 +145,8 @@ const route = useRoute();
 const filename: Ref<string | null> = ref(null);
 const cards: Ref<Card[]> = ref([]);
 const quizErrors = ref(0);
+const sequenceErrors = ref(0);
+const categoryErrors = ref(0);
 const waitingForNext = ref(false);
 const quizFinished = ref(false);
 const quizDialogOpen = ref(false);
@@ -116,6 +154,8 @@ const quizFeedback = ref("");
 const answerCardId = ref<string | null>(null);
 const answerCorrect = ref(false);
 const foundAnswerIds = ref<string[]>([]);
+const sequenceAttempt = ref<SequenceAttempt | null>(null);
+const categoryAttempt = ref<CategoryAttempt | null>(null);
 const interactionBusy = ref(false);
 let interactionRevision = 0;
 let advanceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -164,6 +204,21 @@ const currentPage = computed(() => {
 
 const interfaceOutputLine = computed(() => store.state.ui.outputLine);
 const isQuiz = computed(() => currentPage.value.mode === "quiz");
+const isSequence = computed(() => currentPage.value.mode === "sequence");
+const isCategories = computed(() => currentPage.value.mode === "categories");
+const isAnswerTask = computed(() => isQuiz.value || isSequence.value || isCategories.value);
+const isValidAnswerTask = computed(
+  () =>
+    (!isSequence.value || !!sequenceAttempt.value) &&
+    (!isCategories.value || !!categoryAttempt.value)
+);
+const answerErrors = computed(() =>
+  isCategories.value
+    ? categoryErrors.value
+    : isSequence.value
+      ? sequenceErrors.value
+      : quizErrors.value
+);
 const isMatch = computed(() => currentPage.value.mode === "match");
 const matchTopColumns = computed(() => currentPage.value.topColumns ?? currentPage.value.columns);
 const matchBottomColumns = computed(
@@ -177,13 +232,16 @@ const isValidMatch = computed(
 const quizAutoNext = computed(() => config.value?.quizAutoNext);
 
 const showStandardOutput = computed(() => {
-  return interfaceOutputLine.value && !isQuiz.value && !isMatch.value && !isSettingsOpened.value;
+  return (
+    interfaceOutputLine.value && !isAnswerTask.value && !isMatch.value && !isSettingsOpened.value
+  );
 });
 
 const interactionBlocked = computed(
   () =>
     interactionBusy.value ||
-    (isQuiz.value && (quizDialogOpen.value || waitingForNext.value || quizFinished.value))
+    (isAnswerTask.value && (quizDialogOpen.value || waitingForNext.value || quizFinished.value)) ||
+    !isValidAnswerTask.value
 );
 watch(interactionBlocked, (blocked) => store.commit("explorer_interactionBlocked", blocked), {
   immediate: true,
@@ -200,8 +258,17 @@ const totalPairs = computed(() => {
 
 const solvedPairs = computed(() => getSolvedMatchPairCount(solvedMatchPairIds.value));
 
-watch(page, resetInteractivePageState);
-watch(currentPage, resetInteractivePageState);
+watch(
+  () => {
+    const source = store.state.explorer.config?.pages?.[page.value];
+    // Layout previews and an unchanged settings save are not a new task attempt.
+    return source?.mode === "sequence" || source?.mode === "categories"
+      ? JSON.stringify([page.value, source])
+      : currentPage.value;
+  },
+  resetInteractivePageState,
+  { flush: "sync" }
+);
 watch(
   () => route.params.path,
   async (value) => {
@@ -223,6 +290,13 @@ function resetInteractivePageState() {
   quizFeedback.value = "";
   answerCardId.value = null;
   foundAnswerIds.value = [];
+  sequenceErrors.value = 0;
+  categoryErrors.value = 0;
+  const source = store.state.explorer.config?.pages?.[page.value];
+  sequenceAttempt.value =
+    source?.mode === "sequence" ? createSequenceAttempt(normalizePage(source)) : null;
+  categoryAttempt.value =
+    source?.mode === "categories" ? createCategoryAttempt(normalizePage(source)) : null;
   waitingForNext.value = false;
   quizFinished.value = false;
   selectedCardId.value = null;
@@ -241,8 +315,8 @@ onUnmounted(() => {
 });
 
 function restartQuiz() {
-  resetInteractivePageState();
-  page.value = 0;
+  if (page.value === 0) resetInteractivePageState();
+  else page.value = 0;
   quizErrors.value = 0;
 }
 
@@ -278,7 +352,7 @@ async function loadSet(nextFilename: string) {
 
 function advancePage() {
   const result = advanceQuizPage({
-    errors: quizErrors.value,
+    errors: answerErrors.value,
     page: page.value,
     quizFinished: quizFinished.value,
     totalPages: totalPages.value,
@@ -296,10 +370,18 @@ function advanceQuiz() {
 }
 
 async function addCard(card: Card, index: number) {
-  if (interactionBusy.value || (isQuiz.value && (quizDialogOpen.value || quizFinished.value)))
+  if (
+    interactionBlocked.value ||
+    ((isSequence.value || isCategories.value) && isSettingsOpened.value)
+  ) {
     return;
+  }
   Telemetry.product("cardClick");
-  if (isQuiz.value) {
+  if (isCategories.value) {
+    await onCategoryCard(card);
+    return;
+  }
+  if (isAnswerTask.value) {
     await onQuizCard(card);
     return;
   }
@@ -317,16 +399,19 @@ async function addCard(card: Card, index: number) {
 }
 
 async function onQuizCard(card: Card) {
-  const result = handleQuizCard(
+  const handleAnswer = isSequence.value ? handleSequenceCard : handleQuizCard;
+  const result = handleAnswer(
     card,
     {
-      errors: quizErrors.value,
+      errors: isSequence.value ? sequenceErrors.value : quizErrors.value,
       page: page.value,
       quizFinished: quizFinished.value,
       totalPages: totalPages.value,
       waitingForNext: waitingForNext.value,
       foundAnswerIds: foundAnswerIds.value,
-      requiredAnswerIds: getRequiredQuizAnswerIds(currentPage.value)
+      requiredAnswerIds: isSequence.value
+        ? sequenceAttempt.value?.requiredAnswerIds
+        : getRequiredQuizAnswerIds(currentPage.value)
     },
     quizAutoNext.value
   );
@@ -334,19 +419,71 @@ async function onQuizCard(card: Card) {
   const revision = interactionRevision;
   interactionBusy.value = true;
   answerCardId.value = card.id;
-  answerCorrect.value = !!card.answer;
-  const answerPending = !!card.answer && !result.waitingForNext && result.page === page.value;
+  answerCorrect.value = isSequence.value
+    ? !!result.foundAnswerIds?.includes(card.id)
+    : !!card.answer;
+  const answerPending = answerCorrect.value && !result.waitingForNext && result.page === page.value;
   foundAnswerIds.value = result.foundAnswerIds ?? [];
-  quizFeedback.value = card.answer
+  quizFeedback.value = answerCorrect.value
     ? answerPending && !result.quizFinished
-      ? "Верно. Найдите остальные правильные ответы"
+      ? isSequence.value
+        ? "Верно. Выберите следующий шаг"
+        : "Верно. Найдите остальные правильные ответы"
       : "Верно. Можно продолжить"
-    : quizAutoNext.value
+    : result.page !== page.value || result.quizFinished
       ? "Неверный ответ. Переходим дальше"
       : "Попробуйте ещё раз";
-  quizErrors.value = result.errors;
+  if (isSequence.value) sequenceErrors.value = result.errors;
+  else quizErrors.value = result.errors;
   waitingForNext.value = result.waitingForNext;
   try {
+    if (result.feedbackText) await TTS.instance.forcePlayText(result.feedbackText);
+  } catch {
+    if (revision === interactionRevision) quizFeedback.value += ". Озвучка недоступна";
+  } finally {
+    if (revision === interactionRevision) {
+      page.value = result.page;
+      quizFinished.value = result.quizFinished;
+      interactionBusy.value = false;
+    }
+  }
+}
+
+async function onCategoryCard(card: Card) {
+  const attempt = categoryAttempt.value;
+  if (!attempt || !filename.value) return;
+  const result = handleCategoryCard(
+    card,
+    {
+      errors: categoryErrors.value,
+      page: page.value,
+      totalPages: totalPages.value,
+      quizFinished: quizFinished.value,
+      waitingForNext: waitingForNext.value,
+      foundAnswerIds: foundAnswerIds.value,
+      selectedCardId: selectedCardId.value
+    },
+    attempt,
+    quizAutoNext.value
+  );
+  if (result.ignored) return;
+  const revision = interactionRevision;
+  interactionBusy.value = true;
+  categoryErrors.value = result.errors;
+  selectedCardId.value = result.selectedCardId;
+  foundAnswerIds.value = result.foundAnswerIds ?? [];
+  waitingForNext.value = result.waitingForNext;
+  quizFeedback.value =
+    result.correct === undefined
+      ? "Выберите категорию"
+      : result.correct
+        ? foundAnswerIds.value.length === attempt.items.length
+          ? "Все предметы распределены. Можно продолжить"
+          : "Верно. Выберите следующий предмет"
+        : "Неверная категория. Выберите предмет ещё раз";
+  try {
+    await TTS.instance.playCards(filename.value, [card], true);
+    if (revision !== interactionRevision) return;
     if (result.feedbackText) await TTS.instance.forcePlayText(result.feedbackText);
   } catch {
     if (revision === interactionRevision) quizFeedback.value += ". Озвучка недоступна";

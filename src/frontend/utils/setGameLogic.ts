@@ -15,6 +15,184 @@ export interface QuizResult extends QuizState {
   ignored: boolean;
 }
 
+export interface SequenceAttempt {
+  cards: Card[];
+  requiredAnswerIds: string[];
+}
+
+function shuffleCards(cards: Card[], random: () => number): Card[] {
+  const shuffled = [...cards];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
+  }
+  return shuffled;
+}
+
+export interface CategoryAttempt {
+  headers: Card[];
+  items: Card[];
+}
+
+export interface CategoryState extends QuizState {
+  selectedCardId: string | null;
+}
+
+export interface CategoryResult extends CategoryState {
+  ignored: boolean;
+  correct?: boolean;
+  feedbackText?: string;
+}
+
+export function createCategoryAttempt(
+  page: SetPage,
+  random: () => number = Math.random
+): CategoryAttempt | null {
+  if (page.mode !== "categories") return null;
+  const headers = new Map<string, Card>();
+  const items: Card[] = [];
+  const ids = new Set<string>();
+  for (const card of page.cards) {
+    if (card.cardType !== CardType.AudioCard) continue;
+    if (
+      !card.id ||
+      ids.has(card.id) ||
+      typeof card.categoryId !== "string" ||
+      !card.categoryId.trim()
+    ) {
+      return null;
+    }
+    ids.add(card.id);
+    if (card.categoryHeader === true) {
+      if (headers.has(card.categoryId)) return null;
+      headers.set(card.categoryId, card);
+    } else {
+      items.push(card);
+    }
+  }
+  const usedGroups = new Set(items.map((card) => card.categoryId));
+  if (
+    !items.length ||
+    usedGroups.size !== headers.size ||
+    items.some((card) => !headers.has(card.categoryId!))
+  ) {
+    return null;
+  }
+  return { headers: [...headers.values()], items: shuffleCards(items, random) };
+}
+
+export function getCategoryPortion(cards: Card[], page: number, capacity = 9) {
+  const size = Math.min(9, Math.max(1, Math.floor(capacity) || 9));
+  const totalPages = Math.max(1, Math.ceil(cards.length / size));
+  const current = Math.max(0, Math.min(totalPages - 1, Math.floor(page) || 0));
+  return { cards: cards.slice(current * size, (current + 1) * size), page: current, totalPages };
+}
+
+export function handleCategoryCard(
+  card: Card,
+  state: CategoryState,
+  attempt: CategoryAttempt,
+  quizAutoNext?: boolean
+): CategoryResult {
+  const found = state.foundAnswerIds ?? [];
+  if (
+    state.waitingForNext ||
+    state.quizFinished ||
+    card.cardType !== CardType.AudioCard ||
+    found.includes(card.id)
+  ) {
+    return { ...state, ignored: true };
+  }
+  const item = attempt.items.find((item) => item.id === card.id);
+  if (item) {
+    return card.id === state.selectedCardId
+      ? { ...state, ignored: true }
+      : { ...state, selectedCardId: item.id, ignored: false };
+  }
+  const header = attempt.headers.find((header) => header.id === card.id);
+  const selected = attempt.items.find((item) => item.id === state.selectedCardId);
+  if (!header || !selected) return { ...state, ignored: true };
+  const correct = header.categoryId === selected.categoryId;
+  const foundAnswerIds = correct ? [...found, selected.id] : found;
+  const next = {
+    ...state,
+    errors: state.errors + (correct ? 0 : 1),
+    selectedCardId: null,
+    foundAnswerIds
+  };
+  const complete = correct && foundAnswerIds.length === attempt.items.length;
+  return {
+    ...(complete
+      ? quizAutoNext
+        ? advanceQuizPage(next)
+        : { ...next, waitingForNext: true }
+      : next),
+    selectedCardId: null,
+    correct,
+    feedbackText: correct ? "Правильно" : "Неправильно",
+    ignored: false
+  };
+}
+
+export function createSequenceAttempt(
+  page: SetPage,
+  random: () => number = Math.random
+): SequenceAttempt | null {
+  const playable = page.cards.filter((card) => card.cardType === CardType.AudioCard);
+  if (
+    page.mode !== "sequence" ||
+    page.cards.length > page.rows * page.columns ||
+    playable.length < 2 ||
+    playable.length > 24 ||
+    new Set(playable.map((card) => card.id)).size !== playable.length ||
+    new Set(playable.map((card) => card.sequenceOrder)).size !== playable.length ||
+    playable.some(
+      (card) =>
+        !card.id || !Number.isSafeInteger(card.sequenceOrder) || (card.sequenceOrder ?? 0) <= 0
+    )
+  ) {
+    return null;
+  }
+  const requiredAnswerIds = [...playable]
+    .sort((a, b) => a.sequenceOrder! - b.sequenceOrder!)
+    .map((card) => card.id);
+  const shuffled = shuffleCards(playable, random);
+  if (shuffled.every((card, index) => card.id === requiredAnswerIds[index])) {
+    [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+  }
+  let index = 0;
+  return {
+    cards: page.cards.map((card) =>
+      card.cardType === CardType.AudioCard ? shuffled[index++] : card
+    ),
+    requiredAnswerIds
+  };
+}
+
+export function handleSequenceCard(
+  card: Card,
+  state: QuizState,
+  quizAutoNext?: boolean
+): QuizResult {
+  const required = state.requiredAnswerIds;
+  const found = state.foundAnswerIds ?? [];
+  if (
+    state.quizFinished ||
+    !required ||
+    required.length < 2 ||
+    card.cardType !== CardType.AudioCard ||
+    !required.includes(card.id) ||
+    found.includes(card.id)
+  ) {
+    return { ...state, ignored: true };
+  }
+  return handleQuizCard(
+    { ...card, answer: card.id === required[found.length] ? true : undefined },
+    state,
+    quizAutoNext
+  );
+}
+
 export interface MatchState {
   cards: Card[];
   columns: number;
@@ -108,7 +286,7 @@ export function handleQuizCard(card: Card, state: QuizState, quizAutoNext?: bool
     errors: state.errors + 1
   };
   return {
-    ...(quizAutoNext ? advanceQuizPage(next) : next),
+    ...(quizAutoNext && !state.requiredAnswerIds ? advanceQuizPage(next) : next),
     feedbackText: "Неправильный ответ",
     ignored: false
   };

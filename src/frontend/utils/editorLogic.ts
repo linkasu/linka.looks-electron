@@ -624,7 +624,10 @@ export function serializeEditorConfig(config: ConfigFile): string {
         audioVoice: card.audioVoice ?? "",
         answer: !!card.answer,
         matchId: card.matchId ?? "",
-        matchLane: card.matchLane ?? ""
+        matchLane: card.matchLane ?? "",
+        sequenceOrder: card.sequenceOrder ?? null,
+        categoryId: card.categoryId ?? "",
+        categoryHeader: !!card.categoryHeader
       }))
     }))
   });

@@ -14,6 +14,65 @@ import {
 const expect = chai.expect;
 
 describe("config file normalization", () => {
+  it("preserves category cards, header media and overflow for in-task paging", () => {
+    const page = normalizePage({
+      mode: "categories",
+      columns: 1,
+      rows: 1,
+      cards: [
+        {
+          id: "forest",
+          cardType: CardType.AudioCard,
+          categoryId: "forest",
+          categoryHeader: true,
+          imagePath: "forest.png",
+          audioPath: "forest.wav"
+        },
+        { id: "bear", cardType: CardType.AudioCard, categoryId: "forest" }
+      ]
+    });
+    expect(page.mode).to.equal("categories");
+    expect(page.cards).to.have.length(2);
+    expect(page.cards[0]).to.include({
+      categoryId: "forest",
+      categoryHeader: true,
+      imagePath: "forest.png",
+      audioPath: "forest.wav"
+    });
+    const standard = normalizePage({ ...page, mode: "standard" });
+    expect(standard.cards[0]).not.to.have.property("categoryId");
+    expect(standard.cards[0]).not.to.have.property("categoryHeader");
+  });
+
+  it("preserves sequence order metadata and overflow without making it a standard page", () => {
+    const cards = [3, 1, 2].map((sequenceOrder) => ({
+      id: `step${sequenceOrder}`,
+      cardType: CardType.AudioCard,
+      sequenceOrder,
+      imagePath: `step${sequenceOrder}.png`,
+      audioPath: `step${sequenceOrder}.wav`
+    }));
+    const page = normalizePage({ mode: "sequence", rows: 1, columns: 2, cards });
+    expect(page.mode).to.equal("sequence");
+    expect(page.cards.map((card) => card.sequenceOrder)).to.deep.equal([3, 1, 2]);
+    expect(normalizePage({ ...page, mode: "standard" }).cards[0]).not.to.have.property(
+      "sequenceOrder"
+    );
+    const config = normalizeConfigFile({
+      version: "3.0",
+      withoutSpace: false,
+      pages: [{ ...page, columns: 3 }]
+    });
+    expect(config?.pages?.[0].mode).to.equal("sequence");
+    expect(config?.pages?.[0].cards[0].imagePath).to.equal("step3.png");
+    expect(config?.pages?.[0].cards[0].audioPath).to.equal("step3.wav");
+    expect(config?.pages?.[0].cards.map((card) => card.id)).to.deep.equal([
+      "step3",
+      "step1",
+      "step2"
+    ]);
+  });
+
   it("migrates legacy quiz config to page-based format", () => {
     const config = normalizeConfigFile({
       version: "2.0",
