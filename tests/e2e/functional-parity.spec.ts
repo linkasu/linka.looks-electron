@@ -33,7 +33,6 @@ test("functional parity: offline boot uses bundled icons without requesting a CD
     });
     await page.reload();
     await expect(page.locator(".folder-grid")).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
     expect(externalStyles).toBe(0);
     await expect(page.locator('link[rel="stylesheet"][href^="https://"]')).toHaveCount(0);
     await expect(page.locator(".mdi").first()).toBeVisible();
@@ -43,13 +42,21 @@ test("functional parity: offline boot uses bundled icons without requesting a CD
         .first()
         .evaluate((element) => getComputedStyle(element, "::before").fontFamily)
     ).toContain("Material Design Icons");
+    const loadedFonts = await page.evaluate(async () => {
+      const fonts = await document.fonts.load('24px "Material Design Icons"');
+      return fonts.length;
+    });
+    expect(loadedFonts).toBeGreaterThan(0);
     const fontSources = await page.evaluate(() =>
       performance
         .getEntriesByType("resource")
         .map((entry) => entry.name)
         .filter((name) => name.includes("materialdesignicons-webfont"))
     );
-    expect(fontSources.some((url) => url.startsWith(devServerUrl))).toBe(true);
+    expect(
+      fontSources.some((url) => url.startsWith(devServerUrl)),
+      JSON.stringify(fontSources)
+    ).toBe(true);
   } finally {
     await app.close();
     cleanupE2EContext(context);
