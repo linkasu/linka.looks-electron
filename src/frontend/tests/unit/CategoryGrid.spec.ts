@@ -109,9 +109,9 @@ it("pages headers and pool independently through the real gaze/button input path
     expect(placed.text()).toContain("Категория 0");
     expect(placed.findAllComponents(SetGridButton)).toHaveLength(9);
     expect(placed.findAll("button.eye")).toHaveLength(1);
-    expect(
-      placed.findAllComponents(SetGridButton).every((button) => button.props("disabled"))
-    ).toBe(true);
+    for (const button of placed.findAllComponents(SetGridButton)) {
+      expect(button.props("disabled")).toBe(true);
+    }
     const nextPlaced = wrapper.get('[aria-label="Следующие распределённые предметы"]');
     watcher.enterWatch(nextPlaced.element as HTMLElement);
     watcher.clickWatch(nextPlaced.element as HTMLElement, true);
