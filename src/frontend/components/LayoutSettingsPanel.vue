@@ -173,6 +173,12 @@ async function closeSettings() {
 }
 
 async function save() {
+  if (
+    (currentPage.value.mode === "sequence" || currentPage.value.mode === "categories") &&
+    !store.getters.editor_hasChanges
+  ) {
+    return;
+  }
   await store.dispatch("editor_save");
   if (store.state.editor.current) {
     await store.dispatch("open_file", store.state.editor.current);

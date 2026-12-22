@@ -2,7 +2,8 @@
   <div
     class="grid"
     :class="{
-      'grid--no-controls': !showPagination
+      'grid--no-controls': !showPagination,
+      'grid--sequence': currentPage.mode === 'sequence'
     }"
   >
     <div class="left-grid">
@@ -30,6 +31,11 @@
         v-for="placement in visiblePlacements"
         :key="placement.card.id"
         :card="placement.card"
+        :step-number="
+          currentPage.mode === 'sequence' && matchedCardIds.includes(placement.card.id)
+            ? matchedCardIds.indexOf(placement.card.id) + 1
+            : undefined
+        "
         :file="file"
         :disabled="interactionBlocked || isCardDisabled(placement.card)"
         :aria-pressed="selectedCardId === placement.card.id"
@@ -88,6 +94,7 @@ interface ISetGridProps {
   interactionBlocked?: boolean;
   answerCardId?: string | null;
   answerCorrect?: boolean;
+  sequenceCards?: Card[];
 }
 
 const store = useStore();
@@ -109,7 +116,7 @@ const currentPageIndex = computed(() => {
 });
 
 const currentPage = computed<SetPage>(() => {
-  return normalizePage(
+  const page = normalizePage(
     props.config.pages?.[currentPageIndex.value] ?? {
       mode: "standard",
       columns: 3,
@@ -117,6 +124,9 @@ const currentPage = computed<SetPage>(() => {
       cards: []
     }
   );
+  return page.mode === "sequence" && props.sequenceCards
+    ? { ...page, cards: props.sequenceCards }
+    : page;
 });
 
 const placements = computed(() => getCardGridPlacements(currentPage.value));
@@ -151,6 +161,7 @@ const showPagination = computed(() => {
   return (
     store.state.button.pageTurnMode !== "hidden" &&
     currentPage.value.mode !== "quiz" &&
+    currentPage.value.mode !== "sequence" &&
     totalPages.value > 1
   );
 });
@@ -193,6 +204,7 @@ function cardPosition(index: number) {
 function isCardDisabled(card: Card): boolean {
   return (
     matchedCardIds.value.includes(card.id) ||
+    (currentPage.value.mode === "sequence" && card.cardType !== CardType.AudioCard) ||
     card.cardType === CardType.EmptyCard ||
     card.cardType === CardType.NewCard
   );
@@ -264,6 +276,9 @@ function isCardDisabled(card: Card): boolean {
 }
 .matched {
   background: rgb(var(--v-theme-accent));
+}
+.grid--sequence .matched::after {
+  content: none;
 }
 .matched::after {
   content: "✓";

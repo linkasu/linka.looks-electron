@@ -10,6 +10,87 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
   );
   afterAll(() => Reflect.deleteProperty(navigator, "getGamepads"));
 
+  it("uses the real gaze and button path for sequence cards and retains solved step numbers", async () => {
+    const store = createStore({
+      state: {
+        button: {
+          pageTurnMode: "mouseAndEyes",
+          enabled: true,
+          eyeSelect: true,
+          eyeActivation: true,
+          keyboardActivation: true,
+          joystickActivation: true,
+          clickSound: false,
+          timeout: 1000,
+          borders: 1
+        },
+        layoutSettings: { fontSize: 24, fontBold: false },
+        explorer: { page: 0 }
+      },
+      mutations: {
+        explorer_page(state, page: number) {
+          state.explorer.page = page;
+        }
+      }
+    });
+    const cards = [2, 1].map((sequenceOrder) => ({
+      id: `step${sequenceOrder}`,
+      title: `Шаг ${sequenceOrder}`,
+      cardType: CardType.AudioCard,
+      sequenceOrder
+    }));
+    const wrapper = mount(SetGrid, {
+      attachTo: document.body,
+      props: {
+        config: {
+          version: "3.0",
+          withoutSpace: false,
+          pages: [
+            {
+              id: "sequence",
+              mode: "sequence",
+              columns: 3,
+              rows: 1,
+              cards: [...cards, { id: "space", cardType: CardType.SpaceCard }]
+            }
+          ]
+        },
+        sequenceCards: [...cards, { id: "space", cardType: CardType.SpaceCard }],
+        file: "fixture.linka",
+        page: 0,
+        matchedCardIds: ["step1"]
+      },
+      global: { plugins: [store], stubs: { VIcon: true } }
+    });
+    const watcher = new PageWatcher({
+      getSettings: () => store.state.button,
+      ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
+    });
+    try {
+      expect(wrapper.findAll("button.lock")).toHaveLength(0);
+      expect(wrapper.get(".sequence-step").text()).toBe("1");
+      expect(wrapper.get('[aria-label="Шаг 1. Шаг 1"]').attributes("disabled")).toBeDefined();
+      expect(wrapper.get('[aria-label="Пробел"]').attributes("disabled")).toBeDefined();
+      expect(wrapper.findAll(".eye")).toHaveLength(1);
+      const step = wrapper.get('[aria-label="Шаг 2"]');
+      watcher.enterWatch(step.element as HTMLElement);
+      watcher.clickWatch(step.element as HTMLElement, true);
+      await wrapper.vm.$nextTick();
+      expect(wrapper.emitted("card")).toEqual([[cards[0], 0]]);
+      await step.trigger("click");
+      expect(wrapper.emitted("card")).toEqual([
+        [cards[0], 0],
+        [cards[0], 0]
+      ]);
+      await wrapper.setProps({ matchedCardIds: ["step1", "step2"] });
+      expect(wrapper.findAll(".sequence-step").map((badge) => badge.text())).toEqual(["2", "1"]);
+      expect(wrapper.findAll(".eye")).toHaveLength(0);
+    } finally {
+      watcher.destroy();
+      wrapper.unmount();
+    }
+  });
+
   for (const mode of ["hidden", "mouseOnly", "mouseAndEyes"]) {
     for (const enabled of [true, false]) {
       for (const interactionBlocked of [true, false]) {
