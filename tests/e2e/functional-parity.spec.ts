@@ -31,6 +31,8 @@ test("functional parity: offline boot uses bundled icons without requesting a CD
       externalStyles++;
       await route.abort();
     });
+    // Vite's module graph can fill the default 250-entry buffer before fonts load.
+    await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
     await page.reload();
     await expect(page.locator(".folder-grid")).toBeVisible();
     expect(externalStyles).toBe(0);
