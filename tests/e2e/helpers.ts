@@ -143,7 +143,7 @@ export async function launchTestElectron(
       NO_PROXY: [process.env.NO_PROXY, "localhost", "127.0.0.1", "::1"].filter(Boolean).join(","),
       TEST_USER_DATA_DIR: context.userDataDir,
       TOBIIFREE_SERVICE_SOCKET: join(context.root, "tracker.sock"),
-      TOBIIFREE_HELPER_COMMAND: realTracker ? undefined : process.execPath,
+      TOBIIFREE_HELPER_COMMAND: realTracker ? "" : process.execPath,
       VITE_DEV_SERVER_URL: executablePath ? "" : devServerUrl
     }
   });

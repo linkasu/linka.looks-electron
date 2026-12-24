@@ -76,6 +76,16 @@ export function regularBytes(file, maximum = 1024 * MiB, allowEmpty = false) {
   }
 }
 
+export function verifyCalibration(profile, expected) {
+  return Object.fromEntries(
+    Object.entries(expected).map(([name, before]) => {
+      const after = digest(regularBytes(path.join(profile, name), MiB));
+      assert.equal(after, before, `calibration bytes changed: ${name}`);
+      return [name, after];
+    })
+  );
+}
+
 export function verifyBaseline(file, arch) {
   const pin = pins.find((item) => item.name === `linka.looks-3.3.1-mac-${arch}.zip`);
   assert(pin, "published baseline architecture required");
@@ -565,6 +575,7 @@ export function newReport(version = null, arch = null) {
       fixtureVisible: false,
       mediaVisible: false,
       noAutospeech: false,
+      calibrationPreserved: false,
       dataPreserved: false,
       cleanup: false
     },
@@ -574,6 +585,7 @@ export function newReport(version = null, arch = null) {
       installedAsar: null,
       fixture: null,
       media: null,
+      calibration: { before: null, afterHandoff: null, afterClose: null },
       configBefore: null,
       configAfter: null
     },
@@ -721,6 +733,31 @@ export async function runSmoke(options, report) {
         fs.constants.O_NOFOLLOW,
       mode: 0o600
     });
+    // Synthetic v2 software calibration; no real gaze samples or display coordinates.
+    const rect = { x: 0, y: 0, width: 1000, height: 800 };
+    const calibration = {
+      "tobiifree-calibration.bin": Buffer.from("synthetic Tobii calibration\0\x01\xff", "latin1"),
+      "tobiifree-software-calibration.json": Buffer.from(
+        JSON.stringify({
+          version: 2,
+          x: { a: 1, b: 0 },
+          y: { a: 1, b: 0 },
+          samples: [
+            { raw: { x: 0.25, y: 0.25 }, target: { x: 0.25, y: 0.25 } },
+            { raw: { x: 0.75, y: 0.75 }, target: { x: 0.75, y: 0.75 } }
+          ],
+          context: {
+            display: { bounds: rect, workArea: rect, scaleFactor: 1 },
+            screenRect: rect
+          }
+        })
+      )
+    };
+    for (const [name, bytes] of Object.entries(calibration))
+      fs.writeFileSync(path.join(discovered.profile, name), bytes, { flag: "wx", mode: 0o600 });
+    report.digests.calibration.before = Object.fromEntries(
+      Object.entries(calibration).map(([name, bytes]) => [name, digest(bytes)])
+    );
     const media = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
       "base64"
@@ -819,6 +856,10 @@ export async function runSmoke(options, report) {
     assert(feed.served.has(`linka.looks-${report.version}-mac-${arch}.zip`));
     report.tests.loopbackFeed = true;
     stopInstalled(installed, environment, executable);
+    report.digests.calibration.afterHandoff = verifyCalibration(
+      discovered.profile,
+      report.digests.calibration.before
+    );
     application = await electron.launch({
       executablePath: executable,
       env: environment,
@@ -942,6 +983,11 @@ export async function runSmoke(options, report) {
     const config = JSON.parse(regularBytes(configFile));
     for (const [key, value] of Object.entries(settings)) assert.deepEqual(config[key], value);
     report.digests.configAfter = digest(regularBytes(configFile));
+    report.digests.calibration.afterClose = verifyCalibration(
+      discovered.profile,
+      report.digests.calibration.before
+    );
+    report.tests.calibrationPreserved = true;
     report.tests.dataPreserved = true;
   } catch (error) {
     failure = error;

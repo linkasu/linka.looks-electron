@@ -99,6 +99,12 @@ Temporary IPC probes, fault-injection branches and `[DEBUG-ll-image]` code were
 removed. The ten-pass native CI loop remains only for post-hardening validation;
 restore one pass before final qualification.
 
+Pre-signing review found an invalid Python indentation in the candidate DMG
+verification block. A contract test now decodes the YAML and parses that exact
+heredoc without executing it: RED before the indentation fix, then 8/8 candidate
+contracts passed. DMG signature, Gatekeeper, mounted payload and detach checks
+remain mandatory. This does not claim that signing or notarization has run.
+
 ## Upgrade diagnostic prepared, not yet executed
 
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
@@ -108,6 +114,13 @@ is seeded before even the discovery launch. Neither baseline nor candidate code
 is patched; only the initial baseline installation is copied. Squirrel must
 replace it at the same path and preserve the synthetic legacy archive, media,
 unknown settings and consent.
+
+The diagnostic also seeds both legacy Tobii calibration files with synthetic
+bytes in its exclusively claimed profile. It compares each file's SHA-256 after
+the updater handoff and after final application close. The pure regression
+rejects changing or deleting either file; the focused upgrade suite passed 15/15.
+Real calibration preservation through Squirrel remains unqualified until the
+hosted native diagnostic succeeds.
 
 The pinned ARM64 and Intel baseline ZIPs both pass the bounded archive parser.
 Pure tests cover unsafe archives, local feed paths/ranges, deadlines and local

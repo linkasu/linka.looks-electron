@@ -16,6 +16,7 @@ import {
   regularBytes,
   validateAppArchive,
   verifyBaseline,
+  verifyCalibration,
   verifyCandidate,
   waitForChange
 } from "./macos-upgrade-smoke.mjs";
@@ -184,6 +185,32 @@ test("default profile comes from baseline ASAR package metadata, never a guessed
     assert.throws(() => baselineDefaultProfile({ ...metadata, productName }, "/Users/runner"));
   assert.throws(() => baselineDefaultProfile({ ...metadata, version: "4.5.0" }, "/Users/runner"));
   assert.throws(() => baselineDefaultProfile(metadata, "relative"));
+});
+
+test("calibration preservation checks each file and rejects changed or missing bytes", (t) => {
+  const profile = temporary(t);
+  const files = {
+    "tobiifree-calibration.bin": Buffer.from([0, 1, 2, 255]),
+    "tobiifree-software-calibration.json": Buffer.from('{"version":2}\n')
+  };
+  const expected = Object.fromEntries(
+    Object.entries(files).map(([name, bytes]) => [name, digest(bytes)])
+  );
+  for (const [name, bytes] of Object.entries(files))
+    fs.writeFileSync(path.join(profile, name), bytes);
+  fs.writeFileSync(path.join(profile, "unrelated-cache"), "not calibration");
+  assert.deepEqual(verifyCalibration(profile, expected), expected);
+  for (const [name, bytes] of Object.entries(files)) {
+    const file = path.join(profile, name);
+    const changed = Buffer.from(bytes);
+    changed[0] ^= 1;
+    fs.writeFileSync(file, changed);
+    assert.throws(() => verifyCalibration(profile, expected), /calibration bytes changed/);
+    fs.unlinkSync(file);
+    assert.throws(() => verifyCalibration(profile, expected), { code: "ENOENT" });
+    fs.writeFileSync(file, bytes);
+    assert.deepEqual(verifyCalibration(profile, expected), expected);
+  }
 });
 
 test("candidate bytes are bound locally; JSON does not grant production qualification", (t) => {

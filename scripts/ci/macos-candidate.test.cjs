@@ -17,6 +17,20 @@ const workflow = fs.readFileSync(
   path.join(__dirname, "../../.github/workflows/macos-candidate.yml"),
   "utf8"
 );
+test("the native payload verification script is valid Python after YAML decoding", () => {
+  const { execFileSync } = require("node:child_process");
+  const { parse } = require("yaml");
+  const step = parse(workflow).jobs.candidate.steps.find((entry) =>
+    entry.name?.startsWith("Verify signing, notarization")
+  );
+  const source = /python3 <<'PY'\n([\s\S]*?)\nPY(?:\n|$)/.exec(step.run);
+  assert(source, "payload verification heredoc required");
+  execFileSync(
+    process.platform === "win32" ? "python" : "python3",
+    ["-c", "import ast, sys; ast.parse(sys.stdin.read())"],
+    { input: source[1], timeout: 10000 }
+  );
+});
 test("candidate is manual own-main build only, not a publisher", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(
