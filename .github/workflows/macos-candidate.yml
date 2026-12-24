@@ -169,11 +169,13 @@ jobs:
           const config = `
           const {execFileSync} = require("node:child_process");
           const path = require("node:path");
+          const assert = require("node:assert/strict");
           const original = require(${JSON.stringify(path.join(tooling, "scripts/ci/macos-single-build.cjs"))});
           module.exports = {...original,
             dmg: { ...original.dmg, sign: true },
             artifactBuildCompleted: require(${JSON.stringify(path.join(tooling, "scripts/ci/macos-dmg-notarize.cjs"))}),
             afterPack: async (context) => {
+            assert.equal(context.arch, { arm64: 3, x64: 1 }[process.env.EXPECTED_ARCH], "CANDIDATE_ARCH_MISMATCH");
             const resources = path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app", "Contents/Resources");
             execFileSync(process.execPath, [${JSON.stringify(path.join(tooling, "scripts/ci/verify-predictor-resources.cjs"))},
               resources, "darwin", process.env.EXPECTED_ARCH, process.env.TRUSTED_RUNTIME_DIR + "/trusted-approval.json"], {stdio:"pipe"});
@@ -199,7 +201,8 @@ jobs:
             test -n "${!key}" || { echo "Required signing/notarization configuration missing"; exit 1; }
           done
           node_modules/.bin/vite build
-          node_modules/.bin/electron-builder --mac --"$EXPECTED_ARCH" --publish never --config "$RUNNER_TEMP/macos-candidate-config.cjs"
+          # Explicit targets prevent config target.arch from expanding this native job.
+          node_modules/.bin/electron-builder --mac dmg zip --"$EXPECTED_ARCH" --publish never --config "$RUNNER_TEMP/macos-candidate-config.cjs"
       - name: Verify signing, notarization, native architecture and unchanged ZIP payload
         run: |
           set -euo pipefail
