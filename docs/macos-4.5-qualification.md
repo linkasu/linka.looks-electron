@@ -4,6 +4,12 @@ This is an evidence ledger, not release approval. Public delivery remains Window
 4.5.0 / macOS 3.3.1 until signed candidates, genuine upgrade and publication gates
 succeed. Target application release: 4.5.1.
 
+The source version temporarily remains 4.5.0 to produce a signed, build-only
+Bubble upgrade baseline from the new code and Tobii 0.2.20. No release or tag is
+created for that baseline; the existing public v4.5.0 remains immutable. After
+capturing that baseline's exact origin and bytes, the final source version must
+be advanced to 4.5.1 before final candidate qualification and publication.
+
 ## Confirmed on 24 December 2026
 
 - Public Latest is `v4.5.0`, release ID `492837035`; its `latest-mac.yml` still
