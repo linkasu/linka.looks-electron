@@ -494,6 +494,72 @@ test("real subprocess failure exposes its exit status but never stderr or argume
   assert(!JSON.stringify(failureDiagnostic("stop-relaunched", error)).includes(secret));
 });
 
+test("Python cleanup diagnostics expose only fixed exception names and bounded errno", () => {
+  const secret = "PRIVATE_PYTHON_PATH_AND_MESSAGE";
+  for (const [exception, errno] of [
+    ["PermissionError", 1],
+    ["FileNotFoundError", 2],
+    ["ProcessLookupError", 3],
+    ["InterruptedError", 4],
+    ["OSError", 22],
+    ["OSError", 255]
+  ]) {
+    const diagnostic = failureDiagnostic("stop-relaunched", {
+      operation: "owned-process-cleanup",
+      status: 1,
+      stderr: `Traceback: ${secret}\n${exception}: [Errno ${errno}] ${secret}\n`
+    });
+    assert.deepEqual(diagnostic.python, { exception, errno, assertion: null });
+    assert(!JSON.stringify(diagnostic).includes(secret));
+  }
+  for (const errno of [0, -1, 256, 999, "1.5", secret]) {
+    const diagnostic = failureDiagnostic("cleanup", {
+      operation: "owned-process-cleanup",
+      stderr: `OSError: [Errno ${errno}] ${secret}`
+    });
+    assert.deepEqual(diagnostic.python, { exception: "OSError", errno: null, assertion: null });
+    assert(!JSON.stringify(diagnostic).includes(secret));
+  }
+});
+
+test("Python cleanup diagnostics reject unknown output and redact assertion text", () => {
+  const secret = "PRIVATE_PYTHON_OUTPUT";
+  for (const stderr of [
+    secret,
+    `UnknownError: ${secret}`,
+    `${secret} PermissionError: [Errno 1] ${secret}`,
+    `PermissionError: [Errno 1] ${secret}\n${secret}`,
+    "PermissionError: " + secret.repeat(100000),
+    Buffer.from(`PermissionError: [Errno 1] ${secret}`)
+  ]) {
+    const diagnostic = failureDiagnostic("cleanup", {
+      operation: "owned-process-cleanup",
+      stderr
+    });
+    assert.equal(diagnostic.python, undefined);
+    assert(!JSON.stringify(diagnostic).includes(secret));
+  }
+  assert.equal(
+    failureDiagnostic("cleanup", {
+      operation: "bubble-control",
+      stderr: `PermissionError: [Errno 1] ${secret}`
+    }).python,
+    undefined
+  );
+  for (const assertion of ["owned process exit deadline", "owned processes survived", secret]) {
+    const diagnostic = failureDiagnostic("cleanup", {
+      operation: "owned-process-cleanup",
+      stderr: `AssertionError: ${assertion}\r\n`
+    });
+    assert.deepEqual(diagnostic.python, {
+      exception: "AssertionError",
+      errno: null,
+      assertion: assertion === secret ? null : assertion
+    });
+    assert(!JSON.stringify(diagnostic).includes(secret));
+  }
+});
+
 test(
   "owned-process cleanup terminates only its native fixture",
   {
