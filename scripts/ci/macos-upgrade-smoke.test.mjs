@@ -7,8 +7,10 @@ import { test } from "node:test";
 import AdmZip from "adm-zip";
 import {
   baselineDefaultProfile,
+  command,
   createFeedServer,
   digest,
+  failureDiagnostic,
   guardRunner,
   main,
   newReport,
@@ -405,6 +407,90 @@ test("event-driven wait has success, finite timeout and immediate predicate fail
   );
 });
 
+test("failure diagnostic retains only fixed phase, operation, code, status and signal", () => {
+  const error = Object.assign(new Error("private message"), {
+    code: "ERR_ASSERTION",
+    operation: "bubble-control",
+    status: 2,
+    signal: "SIGTERM",
+    stderr: "private stderr",
+    stack: "private stack",
+    path: "/private/profile",
+    spawnargs: ["--token", "private token"]
+  });
+  assert.deepEqual(failureDiagnostic("stop-relaunched", error), {
+    phase: "stop-relaunched",
+    operation: "bubble-control",
+    code: "ERR_ASSERTION",
+    exitCode: 2,
+    signal: "SIGTERM"
+  });
+  assert.deepEqual(
+    failureDiagnostic("cleanup", {
+      operation: "owned-process-cleanup",
+      code: "ETIMEDOUT",
+      status: null,
+      signal: "SIGKILL"
+    }),
+    {
+      phase: "cleanup",
+      operation: "owned-process-cleanup",
+      code: "ETIMEDOUT",
+      exitCode: null,
+      signal: "SIGKILL"
+    }
+  );
+});
+
+test("failure diagnostic cannot expose unknown values or raw subprocess output", () => {
+  const secret = "PRIVATE_DO_NOT_EMIT";
+  for (const status of [-1, 256, 1.5, NaN, secret, null, undefined]) {
+    const error = {
+      code: secret,
+      operation: secret,
+      status,
+      signal: secret,
+      message: secret,
+      stdout: secret,
+      stderr: secret,
+      stack: secret
+    };
+    const diagnostic = failureDiagnostic(secret, error);
+    assert.deepEqual(diagnostic, {
+      phase: "unknown",
+      operation: null,
+      code: "UNKNOWN",
+      exitCode: null,
+      signal: null
+    });
+    assert(!JSON.stringify(diagnostic).includes(secret));
+  }
+  assert.equal(
+    failureDiagnostic("verify-calibration-handoff", {}).phase,
+    "verify-calibration-handoff"
+  );
+  assert.equal(failureDiagnostic("verify-calibration-handoff", {}).code, "UNKNOWN");
+});
+
+test("real subprocess failure exposes its exit status but never stderr or arguments", () => {
+  const secret = "PRIVATE_CHILD_OUTPUT";
+  let error;
+  try {
+    command(process.execPath, ["-e", `process.stderr.write("${secret}"); process.exit(2);`]);
+  } catch (caught) {
+    error = caught;
+  }
+  assert(error);
+  assert.deepEqual(failureDiagnostic("stop-relaunched", error), {
+    phase: "stop-relaunched",
+    operation: "platform-command",
+    code: "UNKNOWN",
+    exitCode: 2,
+    signal: null
+  });
+  assert(!JSON.stringify(failureDiagnostic("stop-relaunched", error)).includes(secret));
+});
+
 test("refusal writes fixed secret-free failure receipt without launching native integration", async (t) => {
   const root = temporary(t);
   // Missing baseline prevents any native launch even if these unit tests run on hosted macOS.
@@ -412,6 +498,9 @@ test("refusal writes fixed secret-free failure receipt without launching native 
   assert.equal(report.status, "FAIL");
   assert.equal(report.productionQualified, false);
   assert.equal(report.tests.inputs, false);
+  assert.equal(report.diagnostics.length, 1);
+  assert.equal(report.diagnostics[0].phase, report.phase);
+  assert.equal(report.diagnostics[0].operation, null);
   const text = fs.readFileSync(path.join(root, "report.json"), "utf8");
   assert(!text.includes(root));
   assert.deepEqual(JSON.parse(text), report);

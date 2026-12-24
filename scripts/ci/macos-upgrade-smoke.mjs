@@ -19,6 +19,59 @@ const asar = builderRequire("@electron/asar");
 const MiB = 1024 ** 2;
 const appName = "LINKa. смотри.app";
 const unsafePathText = /[\\:]|\p{Cc}/u;
+const diagnosticPhases = new Set([
+  "validate-arguments",
+  "validate-runner",
+  "verify-inputs",
+  "verify-bundles",
+  "discover-profile",
+  "stop-baseline-discovery",
+  "prepare-fixtures",
+  "update-handoff",
+  "verify-replacement",
+  "wait-relaunch",
+  "stop-relaunched",
+  "verify-calibration-handoff",
+  "launch-candidate",
+  "verify-candidate-ipc",
+  "verify-preserved-media",
+  "stop-candidate",
+  "verify-preserved-data",
+  "cleanup",
+  "complete"
+]);
+const diagnosticCodes = new Set([
+  "ERR_ASSERTION",
+  "DEADLINE",
+  "ETIMEDOUT",
+  "ENOENT",
+  "ENOTDIR",
+  "EACCES",
+  "EPERM",
+  "EIO",
+  "ECONNREFUSED",
+  "ENOTEMPTY",
+  "ENOMEM",
+  "ABORT_ERR"
+]);
+export function failureDiagnostic(phase, error) {
+  return {
+    phase: diagnosticPhases.has(phase) ? phase : "unknown",
+    operation: ["bubble-control", "owned-process-cleanup", "platform-command"].includes(
+      error?.operation
+    )
+      ? error.operation
+      : null,
+    code: diagnosticCodes.has(error?.code) ? error.code : "UNKNOWN",
+    exitCode:
+      Number.isInteger(error?.status) && error.status >= 0 && error.status <= 255
+        ? error.status
+        : null,
+    signal: ["SIGTERM", "SIGKILL", "SIGABRT", "SIGSEGV", "SIGBUS"].includes(error?.signal)
+      ? error.signal
+      : null
+  };
+}
 export const digest = (bytes, algorithm = "sha256", encoding = "hex") =>
   createHash(algorithm).update(bytes).digest(encoding);
 
@@ -408,14 +461,24 @@ export function waitForChange(directory, predicate, milliseconds) {
   });
 }
 
-function command(file, args, options = {}) {
-  return execFileSync(file, args, {
-    encoding: "utf8",
-    timeout: 30000,
-    maxBuffer: MiB,
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options
-  });
+export function command(file, args, options = {}) {
+  try {
+    return execFileSync(file, args, {
+      encoding: "utf8",
+      timeout: 30000,
+      maxBuffer: MiB,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...options
+    });
+  } catch (error) {
+    error.operation =
+      args[0] === "--bubble-control"
+        ? "bubble-control"
+        : file === "/usr/bin/python3" && args[1] === stopProcessesPython
+          ? "owned-process-cleanup"
+          : "platform-command";
+    throw error;
+  }
 }
 
 function installedProcesses(bundle) {
@@ -556,6 +619,8 @@ export function newReport(version = null, arch = null) {
     productionQualified: false,
     version,
     arch,
+    phase: "validate-arguments",
+    diagnostics: [],
     candidate: { zipSha256: null, provenanceSha256: null },
     fromTo: { from: "3.3.1", to: version },
     tests: {
@@ -595,6 +660,7 @@ export function newReport(version = null, arch = null) {
 
 export async function runSmoke(options, report) {
   const arch = options["--arch"];
+  report.phase = "validate-runner";
   guardRunner(process.env, process.platform, process.arch, arch);
   report.tests.hostedRunner = true;
   // hw.optional.arm64 remains 1 under Rosetta, unlike uname/process.arch.
@@ -603,6 +669,7 @@ export async function runSmoke(options, report) {
   const armHardware = armFlag === "1";
   assert.equal(armHardware, arch === "arm64", "Intel must run on Intel, not under Rosetta");
   report.tests.nativeArchitecture = true;
+  report.phase = "verify-inputs";
   const baseline = verifyBaseline(options["--baseline-zip"], arch);
   const candidate = verifyCandidate(options["--candidate-dir"], report.version, arch);
   validateAppArchive(baseline.bytes);
@@ -640,11 +707,13 @@ export async function runSmoke(options, report) {
     };
     installed = extract(baseline.bytes, "baseline.zip", path.join(root, "Applications"));
     const reference = extract(candidate.zip, "candidate.zip", path.join(root, "candidate"));
+    report.phase = "verify-bundles";
     const old = verifyBundle(installed, "3.3.1", arch);
     const expected = verifyBundle(reference, report.version, arch);
     executable = path.join(installed, path.relative(reference, expected.executable));
     report.tests.signedBundles = true;
     report.digests.candidateAsar = expected.asar;
+    report.phase = "discover-profile";
     const packageJson = JSON.parse(
       asar.extractFile(path.join(installed, "Contents/Resources/app.asar"), "package.json")
     );
@@ -705,9 +774,11 @@ export async function runSmoke(options, report) {
     assert.equal(discoveryConsent, "disabled");
     assert.equal(digest(regularBytes(preferenceFile)), seededPreference);
     report.tests.telemetryDisabled = true;
+    report.phase = "stop-baseline-discovery";
     await bounded(application.close(), 20000);
     application = undefined;
     stopInstalled(installed, environment);
+    report.phase = "prepare-fixtures";
     // CardsStorage uses os.homedir()/Documents/LINKa, not Electron's localized documents path.
     const sets = path.join(discovered.home, "Documents/LINKa");
     assert(fs.lstatSync(sets).isDirectory());
@@ -801,6 +872,7 @@ export async function runSmoke(options, report) {
     const log = path.join(root, "updater.log");
     fs.writeFileSync(log, "", { flag: "wx" });
     environment.UPDATE_LOG_PATH = log;
+    report.phase = "update-handoff";
     feed.enable();
     child = spawn(old.executable, [], { env: environment, stdio: "ignore" });
     let launchError;
@@ -828,6 +900,7 @@ export async function runSmoke(options, report) {
     );
     await exitOwned(child);
     report.tests.oldExited = true;
+    report.phase = "verify-replacement";
     await waitForChange(
       path.dirname(installed),
       () => {
@@ -847,6 +920,7 @@ export async function runSmoke(options, report) {
     );
     candidateInstalled = true;
     report.tests.samePathReplacement = true;
+    report.phase = "wait-relaunch";
     await waitForChange(
       discovered.profile,
       () => installedProcesses(installed).some((item) => item.executable === executable),
@@ -855,11 +929,14 @@ export async function runSmoke(options, report) {
     assert(feed.served.has("latest-mac.yml"));
     assert(feed.served.has(`linka.looks-${report.version}-mac-${arch}.zip`));
     report.tests.loopbackFeed = true;
+    report.phase = "stop-relaunched";
     stopInstalled(installed, environment, executable);
+    report.phase = "verify-calibration-handoff";
     report.digests.calibration.afterHandoff = verifyCalibration(
       discovered.profile,
       report.digests.calibration.before
     );
+    report.phase = "launch-candidate";
     application = await electron.launch({
       executablePath: executable,
       env: environment,
@@ -867,6 +944,7 @@ export async function runSmoke(options, report) {
     });
     const page = await application.firstWindow({ timeout: 45000 });
     page.setDefaultTimeout(30000);
+    report.phase = "verify-candidate-ipc";
     const identity = await bounded(
       page.evaluate(() => globalThis.require("electron").ipcRenderer.invoke("app_version")),
       30000
@@ -887,6 +965,7 @@ export async function runSmoke(options, report) {
       page.evaluate(() => globalThis.require("electron").ipcRenderer.invoke("bubble:getState")),
       30000
     );
+    report.phase = "verify-preserved-media";
     await bounded(
       page.evaluate(() => {
         const activity = { count: 0 };
@@ -971,12 +1050,14 @@ export async function runSmoke(options, report) {
       0
     );
     report.tests.noAutospeech = true;
+    report.phase = "stop-candidate";
     try {
       await bounded(application.close(), 20000);
     } finally {
       application = undefined;
     }
     stopInstalled(installed, environment, executable);
+    report.phase = "verify-preserved-data";
     assert.equal(digest(regularBytes(setFile)), originalSet, "original set bytes changed");
     assert.equal(digest(new AdmZip(setFile).readFile("media/cat.png")), digest(media));
     assert.equal(digest(regularBytes(preferenceFile)), originalPreference);
@@ -991,7 +1072,9 @@ export async function runSmoke(options, report) {
     report.tests.dataPreserved = true;
   } catch (error) {
     failure = error;
+    report.diagnostics.push(failureDiagnostic(report.phase, error));
   }
+  report.phase = "cleanup";
   try {
     let cleanupError;
     try {
@@ -1050,6 +1133,7 @@ export async function runSmoke(options, report) {
     report.tests.cleanup = !cleanupError;
     if (cleanupError) throw cleanupError;
   } catch (error) {
+    report.diagnostics.push(failureDiagnostic("cleanup", error));
     failure = failure ? new AggregateError([failure, error], "Upgrade and cleanup failed") : error;
   }
   if (failure) throw failure;
@@ -1064,8 +1148,11 @@ export async function main(args) {
     fd = fs.openSync(options["--report"], "wx", 0o600);
     await runSmoke(options, report);
     assert(Object.values(report.tests).every((value) => value === true));
+    report.phase = "complete";
     report.status = "PASS";
   } catch (error) {
+    if (report.diagnostics.length === 0)
+      report.diagnostics.push(failureDiagnostic(report.phase, error));
     report.failure = error.code === "DEADLINE" ? "DEADLINE" : "VALIDATION_OR_EXECUTION_FAILED";
   } finally {
     if (fd !== undefined) {
@@ -1082,7 +1169,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     JSON.stringify({
       status: report.status,
       productionQualified: false,
-      failure: report.failure
+      failure: report.failure,
+      diagnostics: report.diagnostics
     })
   );
   if (report.status !== "PASS") process.exitCode = 1;

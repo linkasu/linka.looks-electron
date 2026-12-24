@@ -229,13 +229,30 @@ archives, staged members and `verified-baseline.json` were also retained locally
 under the session's temporary directory. Do not rebuild or overwrite this baseline
 when advancing the application version.
 
-## Upgrade diagnostic in progress
+## Upgrade diagnostic: handoff confirmed, preservation pending
 
 Manual read-only run `51667764887`, attempt 1, was dispatched from trusted main
 `3043bdacb7bdc33352c912ecb3d77c60d961dc67` with app SHA `0d8eb25` and exact
 candidate run `51646493220`. It exercises the published 3.3.1 to this signed 4.5.0
-baseline on fresh native Intel/ARM64 GitHub-hosted Macs. Its result is pending;
-even a PASS would not qualify the final 4.5.1 bytes or an active-Bubble upgrade.
+baseline on fresh native Intel/ARM64 GitHub-hosted Macs.
+
+Both reports failed after confirming the genuine updater sequence: update
+available, download, quitAndInstall, old-process exit, exact candidate app.asar
+at the same installation path and a relaunched process. The loopback feed served
+both metadata and the native ZIP. Neither report reached packaged IPC or
+preservation acceptance; `calibration.afterHandoff` was null and cleanup failed.
+This does not establish that the calibration files changed or that candidate
+startup failed. The fixed generic failure receipt did not identify the failing
+operation, so the root cause is not yet confirmed.
+
+The harness now records allowlisted phases, operation kinds, error codes, exit
+statuses and signals, with original and cleanup failures kept separate. It never
+copies error messages, stacks, command arguments, paths or stdout/stderr into the
+receipt. A real failing subprocess and adversarial diagnostic values are covered
+by pure tests; smoke/workflow suites passed 28/28. Local execution remains
+forbidden, every existing PASS gate remains required, and this instrumentation
+does not fix or waive the native failure. A new trusted-main diagnostic against
+the same signed bytes is required before extending the Bubble upgrade scenario.
 
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
 relaunch without test-profile environment variables, so only a fresh native
