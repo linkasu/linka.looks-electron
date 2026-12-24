@@ -1,0 +1,293 @@
+name: Signed macOS build-only candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_sha:
+        description: "Full app commit SHA in main history; no release or hardware qualification"
+        required: true
+        type: string
+      runtime_run_id:
+        description: "Exact successful manual macOS predictor runtime run for app_sha"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  candidate:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'linkasu/linka.looks-electron' &&
+      github.ref == 'refs/heads/main'
+    name: candidate-${{ matrix.arch }}
+    environment: release-production
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            directory: mac-arm64
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            arch: x64
+            directory: mac
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      APP_SHA: ${{ inputs.app_sha }}
+      RUNTIME_RUN_ID: ${{ inputs.runtime_run_id }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      RUNTIME_TARGET: ${{ matrix.target }}
+      APP_DIRECTORY: ${{ matrix.directory }}
+      MACOS_EVIDENCE_ROOT: ${{ runner.temp }}/macos-evidence
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - name: Validate immutable tooling, inputs and main ancestry
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          assert(/^[a-f0-9]{40}$/.test(process.env.APP_SHA), "full app SHA required");
+          assert(/^[1-9]\d{0,15}$/.test(process.env.RUNTIME_RUN_ID));
+          assert(Number.isSafeInteger(Number(process.env.RUNTIME_RUN_ID)));
+          assert.equal(process.platform, "darwin");
+          assert.equal(process.arch, process.env.EXPECTED_ARCH);
+          NODE
+          git merge-base --is-ancestor "$APP_SHA" "$GITHUB_SHA"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.app_sha }}
+          path: app
+          persist-credentials: false
+      - name: Verify selected app and both package-lock version contracts
+        run: |
+          set -euo pipefail
+          test "$(git -C app rev-parse HEAD)" = "$APP_SHA"
+          node <<'NODE'
+          const fs = require("node:fs"), assert = require("node:assert/strict");
+          for (const root of [".", "app"]) {
+            const pkg = JSON.parse(fs.readFileSync(`${root}/package.json`));
+            const lock = JSON.parse(fs.readFileSync(`${root}/package-lock.json`));
+            assert(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version));
+            assert.equal(pkg.version, lock.version);
+            assert.equal(pkg.version, lock.packages[""].version);
+            assert.equal(pkg.build.mac.hardenedRuntime, true);
+            assert.notEqual(pkg.build.mac.notarize, false);
+          }
+          NODE
+      - name: Install trusted validation dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Fetch exact runtime metadata, never latest artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/runtime-input"
+          base="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$base/runs/$RUNTIME_RUN_ID" > "$RUNNER_TEMP/runtime-input/run.json"
+          gh api --paginate --slurp "$base/runs/$RUNTIME_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/runtime-input/artifact-pages.json"
+          gh api --paginate --slurp "$base/runs/$RUNTIME_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/runtime-input/job-pages.json"
+          node <<'NODE'
+          const fs = require("node:fs"), assert = require("node:assert/strict");
+          const root = process.env.RUNNER_TEMP + "/runtime-input";
+          for (const [file, key] of [["artifact", "artifacts"], ["job", "jobs"]]) {
+            const pages = JSON.parse(fs.readFileSync(`${root}/${file}-pages.json`));
+            assert(pages.length > 0 && pages.length <= 10);
+            const count = pages[0].total_count;
+            assert(Number.isSafeInteger(count) && count > 0 && count <= 1000);
+            assert(pages.every((page) => page.total_count === count));
+            const listing = { total_count: count, [key]: pages.flatMap((page) => page[key]) };
+            assert.equal(listing[key].length, count);
+            fs.writeFileSync(`${root}/${key}.json`, JSON.stringify(listing), { flag: "wx" });
+          }
+          const run = JSON.parse(fs.readFileSync(`${root}/run.json`));
+          const artifacts = JSON.parse(fs.readFileSync(`${root}/artifacts.json`));
+          const name = `macos-predictor-${process.env.RUNTIME_TARGET}-${process.env.RUNTIME_RUN_ID}-${run.run_attempt}`;
+          const matches = artifacts.artifacts.filter((item) => item.name === name);
+          assert.equal(matches.length, 1, "one exact current-attempt artifact required");
+          assert(Number.isSafeInteger(matches[0].id) && matches[0].id > 0);
+          fs.writeFileSync(`${root}/selected-id`, String(matches[0].id), { flag: "wx" });
+          NODE
+          artifact_id="$(cat "$RUNNER_TEMP/runtime-input/selected-id")"
+          gh api "$base/artifacts/$artifact_id" > "$RUNNER_TEMP/runtime-input/artifact.json"
+          args=(--run "$RUNNER_TEMP/runtime-input/run.json" --artifact "$RUNNER_TEMP/runtime-input/artifact.json"
+            --artifacts "$RUNNER_TEMP/runtime-input/artifacts.json" --jobs "$RUNNER_TEMP/runtime-input/jobs.json"
+            --app-sha "$APP_SHA" --arch "$EXPECTED_ARCH" --repository "$GITHUB_REPOSITORY" --run-id "$RUNTIME_RUN_ID")
+          validated_id="$(node scripts/ci/macos-runtime-input.cjs "${args[@]}" --origin-only true)"
+          test "$artifact_id" = "$validated_id"
+          gh api "$base/artifacts/$validated_id/zip" > "$RUNNER_TEMP/runtime-input/runtime.zip"
+          runtime_dir="$(node scripts/ci/macos-runtime-input.cjs "${args[@]}" --zip "$RUNNER_TEMP/runtime-input/runtime.zip" --output-parent "$RUNNER_TEMP")"
+          echo "TRUSTED_RUNTIME_DIR=$runtime_dir" >> "$GITHUB_ENV"
+      - name: Focused trust-boundary tests
+        env:
+          MACOS_RUNTIME_FIXTURE_DIR: ${{ env.TRUSTED_RUNTIME_DIR }}
+        run: node --test scripts/ci/macos-runtime-input.test.cjs scripts/ci/macos-candidate.test.cjs
+      - name: Install app dependencies and replay only required dependency lifecycles
+        working-directory: app
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm --prefix node_modules/pictures.bank-api run postinstall
+          node node_modules/esbuild/install.js
+          node node_modules/electron/install.js
+          node scripts/ci/provision-eyelog.cjs
+      - name: Stage verified Darwin resources without changing app sources
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const path = require("node:path");
+          require("./scripts/ci/stage-approved-predictor.cjs").stage(
+            path.resolve("app"), process.env.TRUSTED_RUNTIME_DIR + "/trusted-approval.json",
+            `darwin-${process.env.EXPECTED_ARCH}`, process.env.TRUSTED_RUNTIME_DIR + "/lp-electron"
+          ).catch(() => { console.error("Explicit Darwin staging failed"); process.exitCode = 1; });
+          NODE
+          node scripts/ci/verify-predictor-resources.cjs app darwin "$EXPECTED_ARCH" "$TRUSTED_RUNTIME_DIR/trusted-approval.json"
+          mkdir "$MACOS_EVIDENCE_ROOT"
+          node <<'NODE'
+          const fs = require("node:fs"), path = require("node:path");
+          // Hooks live outside the immutable app checkout; original package build options remain intact.
+          const tooling = process.cwd();
+          const config = `
+          const {execFileSync} = require("node:child_process");
+          const path = require("node:path");
+          const original = require(${JSON.stringify(path.join(tooling, "scripts/ci/macos-single-build.cjs"))});
+          module.exports = {...original, afterPack: async (context) => {
+            const resources = path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app", "Contents/Resources");
+            execFileSync(process.execPath, [${JSON.stringify(path.join(tooling, "scripts/ci/verify-predictor-resources.cjs"))},
+              resources, "darwin", process.env.EXPECTED_ARCH, process.env.TRUSTED_RUNTIME_DIR + "/trusted-approval.json"], {stdio:"pipe"});
+            execFileSync(process.execPath, [path.join(context.packager.projectDir, "scripts/ci/packaged-resources-smoke.js")], {stdio:"pipe"});
+            await original.afterPack(context);
+          }};`;
+          fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "macos-candidate-config.cjs"), config, { flag: "wx" });
+          NODE
+      - name: Build once with signing and notarization
+        working-directory: app
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
+        run: |
+          set -euo pipefail
+          for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            test -n "${!key}" || { echo "Required signing/notarization configuration missing"; exit 1; }
+          done
+          node_modules/.bin/vite build
+          node_modules/.bin/electron-builder --mac --"$EXPECTED_ARCH" --publish never --config "$RUNNER_TEMP/macos-candidate-config.cjs"
+      - name: Verify signing, notarization, native architecture and unchanged ZIP payload
+        run: |
+          set -euo pipefail
+          app="app/dist/$APP_DIRECTORY/LINKa. смотри.app"
+          codesign --verify --deep --strict --all-architectures "$app"
+          spctl --assess --type execute "$app"
+          xcrun stapler validate "$app"
+          python3 <<'PY'
+          import importlib.util, json, os, re, subprocess
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("payload", "scripts/ci/verify-macos-payload.py")
+          payload = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(payload)
+          arch = os.environ["EXPECTED_ARCH"]
+          name = "LINKa. смотри.app"
+          root = Path(os.environ["MACOS_EVIDENCE_ROOT"])
+          before = root / "apps/unsigned-before" / arch / name
+          after = root / "apps/signed-rebuild" / arch / name
+          current = Path("app/dist") / os.environ["APP_DIRECTORY"] / name
+          payload.require(before.is_dir() and after.is_dir() and current.is_dir())
+          payload.identity(current)
+          signature = subprocess.run(["codesign", "--display", "--verbose=4", str(current)], check=True, capture_output=True).stderr
+          flags = re.search(rb"^CodeDirectory .* flags=0x([0-9a-f]+)", signature, re.M)
+          payload.require(flags is not None and int(flags[1], 16) & 0x10000)
+          expected = b"arm64" if arch == "arm64" else b"x86_64"
+          actual = subprocess.check_output(["lipo", "-archs", str(current / "Contents/MacOS/LINKa. смотри")])
+          payload.require(actual.strip() == expected)
+          payload.resources(before, current, signing=True)
+          payload.resources(after, current)
+          version = json.loads(Path("app/package.json").read_text())["version"]
+          dist = Path("app/dist")
+          zipfile = dist / f"linka.looks-{version}-mac-{arch}.zip"
+          dmg = dist / f"linka.looks-{version}-mac-{arch}.dmg"
+          payload.require(zipfile.is_file() and dmg.is_file())
+          payload.require((dist / "latest-mac.yml").is_file())
+          destination = root / "unpacked"
+          destination.mkdir()
+          subprocess.run(["ditto", "-x", "-k", str(zipfile), str(destination)], check=True)
+          unpacked = destination / name
+          payload.bundle_equal(current, unpacked)
+          payload.identity(unpacked)
+          for bundle in (current, unpacked):
+              subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)], check=True, capture_output=True)
+              subprocess.run(["xcrun", "stapler", "validate", str(bundle)], check=True, capture_output=True)
+              subprocess.run(["spctl", "--assess", "--type", "execute", str(bundle)], check=True, capture_output=True)
+          subprocess.run(["xcrun", "stapler", "validate", str(dmg)], check=True, capture_output=True)
+          subprocess.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", str(dmg)], check=True, capture_output=True)
+          PY
+          node app/scripts/ci/packaged-resources-smoke.js
+          test -z "$(git -C app status --porcelain --untracked-files=no)"
+      - name: Prepare bounded candidate digest evidence
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+          const assert = require("node:assert/strict");
+          const dist = "app/dist";
+          const output = path.join(process.env.RUNNER_TEMP, "candidate-output");
+          fs.mkdirSync(output);
+          const version = JSON.parse(fs.readFileSync("app/package.json")).version;
+          const stem = `linka.looks-${version}-mac-${process.env.EXPECTED_ARCH}`;
+          const names = [`${stem}.zip`, `${stem}.dmg`, `${stem}.zip.blockmap`, `${stem}.dmg.blockmap`, "latest-mac.yml"];
+          const files = [];
+          for (const name of names) {
+            const source = path.join(dist, name);
+            if (!fs.existsSync(source) && name.endsWith(".zip.blockmap")) continue;
+            const stat = fs.lstatSync(source);
+            assert(stat.isFile() && stat.size > 0);
+            const bytes = fs.readFileSync(source);
+            files.push({ name, bytes: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex") });
+            fs.copyFileSync(source, path.join(output, name), fs.constants.COPYFILE_EXCL);
+          }
+          const origin = JSON.parse(fs.readFileSync(process.env.TRUSTED_RUNTIME_DIR + "/verified-origin.json"));
+          const report = { ...origin, toolingSha: process.env.GITHUB_SHA, candidateRunId: process.env.GITHUB_RUN_ID,
+            candidateRunAttempt: process.env.GITHUB_RUN_ATTEMPT, version, files,
+            genuineUpgradeQualified: false, hardwareQualified: false, published: false };
+          fs.writeFileSync(path.join(output, "candidate-provenance.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+          NODE
+      - name: Upload signed build-only candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-candidate-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-output/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record secret-free failure receipt
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/candidate-failure"
+          node -e 'require("node:fs").writeFileSync(process.env.RUNNER_TEMP + "/candidate-failure/failure.json", JSON.stringify({arch:process.env.EXPECTED_ARCH,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,status:"failed",published:false})+"\n")'
+      - name: Upload failure receipt only, never raw signing logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-candidate-failure-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-failure/failure.json
+          if-no-files-found: error
+          retention-days: 7

@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   runtime:
+    name: runtime-${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
@@ -123,6 +124,12 @@ jobs:
             ))
           }, null, 2) + "\n");
           NODE
+      - name: Exercise archive validation with the actual public model and notices
+        env:
+          MACOS_RUNTIME_FIXTURE_DIR: evidence
+        run: |
+          npm ci --ignore-scripts
+          node --test scripts/ci/macos-runtime-input.test.cjs scripts/ci/macos-candidate.test.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: macos-predictor-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
