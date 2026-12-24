@@ -70,17 +70,34 @@ GitHub could not allocate ARM macOS 15 runners for runs `51571752828` and
 Their Intel runtime jobs passed, including the 12.0 deployment-target check.
 The ARM workflows now select the documented standard native `macos-26` image
 instead; Intel remains `macos-15-intel`. This is a runner-pool change, not Rosetta,
-a paid larger runner or a relaxed architecture/OS-floor gate. ARM capacity and
-the new image still need a successful run.
+a paid larger runner or a relaxed architecture/OS-floor gate. PR run `51582343310`
+subsequently obtained an ARM runner: both native runtime jobs passed, including
+the 12.0 deployment-target check. Production
+resources still require the separate successful own-main manual workflow;
+these PR artifacts do not grant approval.
 
 Windows CI `51576551186` passed static/unit checks but failed the existing packaged
 editor save assertion: the archive still referenced `old.png`. Ten runs of the
 unchanged scenario against the Mac production bundle passed; this does not
 reproduce or dismiss the Windows failure. The original Windows trace lacked DOM
-and IPC evidence. A temporary ten-pass native CI loop now captures Electron
-traces and sanitized image/save boundaries under `[DEBUG-ll-image]`; remove that
-instrumentation and restore one pass after diagnosis, before final qualification.
+and IPC evidence. Diagnostic run `51582343205` passed 20 native Windows tests;
+all ten pre-save snapshots and all twenty save calls had zero pending images,
+with no old-image save or IPC error. That does not establish the original cause.
 The dedicated Windows stand could not be reached by MCP or its DNS name.
+
+A separate deterministic reproduction exposed a test-helper bug: a hidden
+image-rendering window could receive Bubble IPC instead of the main window and
+mask the primary failure during cleanup. The focused test failed before the
+helper fix; both Bubble lifecycle tests passed afterward. Packaged tests now
+require an initial image, wait for the generation control to become enabled,
+use the direct Save button and require the success message, retaining every
+archive/media assertion. The stateful dialog unit suite passed 8/8 and the
+hardened Mac production-bundle editor loop passed 10/10. Production code was not
+changed for this hardening.
+
+Temporary IPC probes, fault-injection branches and `[DEBUG-ll-image]` code were
+removed. The ten-pass native CI loop remains only for post-hardening validation;
+restore one pass before final qualification.
 
 ## Upgrade diagnostic prepared, not yet executed
 
@@ -113,6 +130,10 @@ Windows-only success, even for a prerelease, cannot silently carry forward 3.3.1
 - [ ] Native Intel/ARM signed DMG and ZIP, notarization, Gatekeeper, native
       resource architecture and unchanged ZIP payload verification.
 - [ ] Genuine 3.3.1-to-final-candidate update preserving legacy sets, media and settings.
+- [ ] Include both legacy Tobii calibration files in that preservation check:
+      `tobiifree-calibration.bin` and `tobiifree-software-calibration.json` under
+      userData. The pinned 3.3.1 ARM ZIP contains Tobii 0.2.16 with these paths;
+      the current upgrade diagnostic has not yet qualified their preservation.
 - [ ] Update with an active Bubble agent from a signed lower-version test build.
 - [ ] Repeat actual ET5 acceptance on the final signed ARM64 application, including
       disconnect/reconnect, focus and click-through checks.

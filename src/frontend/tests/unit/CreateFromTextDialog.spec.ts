@@ -47,6 +47,27 @@ describe("CreateFromTextDialog", () => {
     expect(storageService.createImageFromText).not.toHaveBeenCalled();
   });
 
+  it("keeps the activator disabled until pending generation emits its image", async () => {
+    let resolveImage!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => {
+      resolveImage = resolve;
+    });
+    vi.mocked(storageService.createImageFromText).mockReturnValueOnce(pending);
+    const wrapper = mountDialog();
+    const activator = wrapper.get("button");
+    expect(activator.attributes("disabled")).toBeUndefined();
+    await wrapper.get("input").setValue("Кот");
+    await wrapper.get("form").trigger("submit");
+    expect(storageService.createImageFromText).toHaveBeenCalledTimes(1);
+    expect(activator.attributes("disabled")).toBeDefined();
+    expect(wrapper.emitted("image")).toBeUndefined();
+
+    resolveImage("ready.png");
+    await flushPromises();
+    expect(wrapper.emitted("image")).toEqual([["ready.png"]]);
+    expect(activator.attributes("disabled")).toBeUndefined();
+  });
+
   it("keeps the optional square default for callers without card dimensions", async () => {
     const wrapper = mountDialog();
     await wrapper.get("input").setValue("Кот");
@@ -116,7 +137,14 @@ function mountDialog(disabled = false) {
       plugins: [
         createStore({
           state: { ui: { disabled } },
-          actions: { disable_ui: vi.fn(), enable_ui: vi.fn() }
+          actions: {
+            disable_ui: ({ state }) => {
+              state.ui.disabled = true;
+            },
+            enable_ui: ({ state }) => {
+              state.ui.disabled = false;
+            }
+          }
         })
       ],
       stubs: {
