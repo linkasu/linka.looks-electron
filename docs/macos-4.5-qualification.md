@@ -124,7 +124,25 @@ Exact-head required CI remains pending.
 The trusted-main runtime run `51599698869` passed Intel in 4m12s, but its ARM job
 executed no steps and GitHub reported that no hosted runner was acquired due to
 capacity constraints. This is not ARM runtime evidence or a qualified candidate.
-No signing workflow has yet been dispatched.
+
+PR 201 then passed required CI `51605166461` and merged into `0d8eb25`; its
+exact-main CI `51607490172` passed too. The new trusted-main manual runtime run
+`51607513186`, attempt 1, succeeded on both native architectures for that app SHA:
+
+- ARM64 artifact `17777347038`, GitHub ZIP SHA-256:
+  `79aba91cf4133bdd4ed0889f74dc97e3b22b6bc2a0fc773862854c53c3bb52f3`.
+- Intel artifact `17777696367`, GitHub ZIP SHA-256:
+  `cb5c49be31fa9425587d342fae9918d4e5c2885dafb3d55d981650b7e2cd7798`.
+
+Build-only signing run `51609686993` used app SHA
+`0d8eb2502007182f3ad69f68b1c4ef666d6e293f` and that exact runtime run. The user
+approved `release-production`. Intel failed before signing: `usb` 2.17.0 requests
+C++14, while locked `node-addon-api` 8.9.2 uses C++17 type traits. ARM executed no
+steps because GitHub again could not acquire a hosted runner. No candidate was
+produced. The scoped fix sets `CXXFLAGS=-std=c++17` only in the build step, without
+patching dependency sources or changing pins. Its contract failed before the
+change and all nine candidate contracts passed afterward; native rebuild and
+signing with the fix remain unverified. Standard/free runners remain selected.
 
 Pre-signing review found an invalid Python indentation in the candidate DMG
 verification block. A contract test now decodes the YAML and parses that exact

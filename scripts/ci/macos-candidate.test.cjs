@@ -45,6 +45,14 @@ test("candidate is manual own-main build only, not a publisher", () => {
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(workflow, /persist-credentials: false/);
 });
+test("native rebuilds use C++17 only in the build step", () => {
+  const { parse } = require("yaml");
+  const job = parse(workflow).jobs.candidate;
+  const build = job.steps.find((step) => step.name === "Build once with signing and notarization");
+  assert.equal(build.env.CXXFLAGS, "-std=c++17");
+  assert.equal(job.env.CXXFLAGS, undefined);
+  assert.doesNotMatch(workflow, /sed .*binding\.gyp|writeFileSync\([^)]*binding\.gyp/);
+});
 test("one native build preserves original config and does not invoke Windows prehook", () => {
   assert.match(workflow, /runner: macos-26\n\s+arch: arm64/);
   assert.match(workflow, /runner: macos-15-intel\n\s+arch: x64/);
