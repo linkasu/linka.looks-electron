@@ -177,15 +177,82 @@ fix (both real CLI resolutions included two architectures; the callback accepted
 the foreign architecture). All fourteen candidate contracts passed afterward,
 using the pinned builder's real option normalizer and target resolver. The exact
 two-assets-per-architecture rule remains unchanged. Complete native candidates
-with this fix remain unverified. Standard/free runners remain selected.
+with this fix were still unverified at that point. Standard/free runners remain selected.
 
 Pre-signing review found an invalid Python indentation in the candidate DMG
 verification block. A contract test now decodes the YAML and parses that exact
 heredoc without executing it: RED before the indentation fix, then 8/8 candidate
 contracts passed. DMG signature, Gatekeeper, mounted payload and detach checks
-remain mandatory. This does not claim that signing or notarization has run.
+remain mandatory. Those pure checks did not claim signing or notarization evidence.
 
-## Upgrade diagnostic prepared, not yet executed
+## Frozen signed Bubble upgrade baseline
+
+Run `51646493220`, attempt **1**, succeeded on both standard native runners after
+PR 204 merged. App SHA is `0d8eb2502007182f3ad69f68b1c4ef666d6e293f`; tooling SHA
+is `3043bdacb7bdc33352c912ecb3d77c60d961dc67`. Both jobs used trusted runtime run
+`51607513186`, attempt 1. Intel completed in 16m56s; ARM64 in 11m7s.
+
+Both jobs passed app/ZIP/DMG signature, notarization, stapling, Gatekeeper,
+native-resource and unchanged-payload checks, strict updater metadata, packaged
+software smoke and the post-smoke source/bundle recheck. This is a signed **4.5.0
+test baseline**, not final 4.5.1 qualification, hardware acceptance or publication.
+No existing public v4.5.0 asset or tag was changed.
+
+The exact GitHub artifact ZIPs were downloaded by ID and verified offline through
+`macos-candidate-input.cjs`: current-attempt origin, API archive length/SHA-256,
+canonical provenance, every member's length/hash and native updater metadata.
+Run, jobs and artifact origin were re-fetched after both downloads; the pinned
+attempt, IDs and archive digests were unchanged. Downloaded applications were
+not executed during this offline check.
+
+```text
+GitHub artifact ZIP: architecture / artifact ID / bytes / SHA-256
+arm64 17801009667 321897365 08ce5198fed660e33f59d8734b7cd81b4e6cda3d7244e5329b8a6f9da90dccd9
+x64   17802140613 336462118 6e9bf1396848c7526e4f3136fbf378975ab808fd38505b3796a24d2c674a76ea
+
+Baseline members: name / bytes / SHA-256
+linka.looks-4.5.0-mac-arm64.zip 158307538 686efe5290194db3a014288a0a96cb0f07a6f060807c1678ac7c95bac4ff1466
+linka.looks-4.5.0-mac-arm64.dmg 164373029 ec952e4e7fe46b82dcc7f560a46db7fb08c133cd0769085ff466ff6a8b460b8a
+linka.looks-4.5.0-mac-arm64.dmg.blockmap 173542 77e8236f53d9b3c66900372e0f9455e9e614b4d6200842c508f2c84dddfa0d88
+linka.looks-4.5.0-mac-arm64.zip.blockmap 165014 587a88be79c387565800df7472dd664d06621d1bd87e380855930f09dc0e45ef
+latest-mac.yml (arm64) 548 19b28528036a6bf006952597438b0aa341818a37fb454c86ab76e04afe6c9923
+linka.looks-4.5.0-mac-x64.zip 165546091 6f062df4a9830a284f266eedb5d67147581fb5dbc885caeb7654204fc2d31af0
+linka.looks-4.5.0-mac-x64.dmg 171628379 fe2e150a8476315be689fbcd24b1b83a103e969c97de8f53f3a7891359199baf
+linka.looks-4.5.0-mac-x64.dmg.blockmap 179960 70cd13e81110e21424b8e5af646c8b2c1d13470547a11ccf43a9322c83a785d2
+linka.looks-4.5.0-mac-x64.zip.blockmap 173109 4a8e73661362d20c4cea31b80ba7c06443dd131e7117a1234e7758169ac6ff89
+latest-mac.yml (x64) 542 3ace605dd989b2e2bf5d69ed98399809b772e4734be77c4b96d9a5c0ae4e16c8
+```
+
+The two metadata files remain architecture-specific baseline evidence, not a
+combined public feed. GitHub artifacts expire on 31 December 2026; verified raw
+archives, staged members and `verified-baseline.json` were also retained locally
+under the session's temporary directory. Do not rebuild or overwrite this baseline
+when advancing the application version.
+
+## Upgrade diagnostic: handoff confirmed, preservation pending
+
+Manual read-only run `51667764887`, attempt 1, was dispatched from trusted main
+`3043bdacb7bdc33352c912ecb3d77c60d961dc67` with app SHA `0d8eb25` and exact
+candidate run `51646493220`. It exercises the published 3.3.1 to this signed 4.5.0
+baseline on fresh native Intel/ARM64 GitHub-hosted Macs.
+
+Both reports failed after confirming the genuine updater sequence: update
+available, download, quitAndInstall, old-process exit, exact candidate app.asar
+at the same installation path and a relaunched process. The loopback feed served
+both metadata and the native ZIP. Neither report reached packaged IPC or
+preservation acceptance; `calibration.afterHandoff` was null and cleanup failed.
+This does not establish that the calibration files changed or that candidate
+startup failed. The fixed generic failure receipt did not identify the failing
+operation, so the root cause is not yet confirmed.
+
+The harness now records allowlisted phases, operation kinds, error codes, exit
+statuses and signals, with original and cleanup failures kept separate. It never
+copies error messages, stacks, command arguments, paths or stdout/stderr into the
+receipt. A real failing subprocess and adversarial diagnostic values are covered
+by pure tests; smoke/workflow suites passed 28/28. Local execution remains
+forbidden, every existing PASS gate remains required, and this instrumentation
+does not fix or waive the native failure. A new trusted-main diagnostic against
+the same signed bytes is required before extending the Bubble upgrade scenario.
 
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
 relaunch without test-profile environment variables, so only a fresh native
