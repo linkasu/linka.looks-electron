@@ -6,16 +6,19 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import AdmZip from "adm-zip";
-import asar from "@electron/asar";
 import macArtifacts from "./macos-artifacts.cjs";
 import compatibility from "./release-artifacts-mac-compat.cjs";
 
 const { pins } = compatibility;
+const builderRequire = createRequire(import.meta.resolve("electron-builder"));
+const asar = builderRequire("@electron/asar");
 const MiB = 1024 ** 2;
 const appName = "LINKa. смотри.app";
+const unsafePathText = /[\\:]|\p{Cc}/u;
 export const digest = (bytes, algorithm = "sha256", encoding = "hex") =>
   createHash(algorithm).update(bytes).digest(encoding);
 
@@ -137,7 +140,8 @@ export function baselineDefaultProfile(packageJson, home) {
       name &&
       name !== "." &&
       name !== ".." &&
-      !/[\/\\:\u0000-\u001f\u007f]/u.test(name),
+      !name.includes("/") &&
+      !unsafePathText.test(name),
     "valid Electron application name required"
   );
   assert(path.isAbsolute(home));
@@ -161,7 +165,7 @@ export function validateAppArchive(bytes) {
   const entries = new Map();
   const intervals = [];
   const keyOf = (name) => name.normalize("NFD").toUpperCase().toLowerCase().normalize("NFD");
-  const allowedPath = /^[\x20-\x7e\u0306\u0308\u0401\u0410-\u044f\u0451]+$/u;
+  const allowedPath = /^(?:[\x20-\x7e\u0401\u0410-\u044f\u0451]|\u0306|\u0308)+$/u;
   const extra = (start, finish) => {
     while (start < finish) {
       assert(start + 4 <= finish);
@@ -193,7 +197,7 @@ export function validateAppArchive(bytes) {
     assert(expanded <= 4 * 1024 * MiB, "expanded ZIP exceeds bound");
     const rawName = bytes.subarray(offset + 46, offset + 46 + nameLength);
     const name = new TextDecoder("utf-8", { fatal: true }).decode(rawName);
-    assert(name && name.length <= 1024 && !/[\\:\u0000-\u001f\u007f]/u.test(name));
+    assert(name && name.length <= 1024 && !unsafePathText.test(name));
     assert(allowedPath.test(name), "unsupported ZIP path alphabet");
     assert(flags & 0x800 || rawName.every((byte) => byte < 128), "ambiguous ZIP filename encoding");
     const parts = name.replace(/\/$/, "").split("/");
@@ -262,7 +266,7 @@ export function validateAppArchive(bytes) {
       assert(!ancestor || ancestor.directory, "member beneath symlink/non-directory forbidden");
     }
     if (!entry.symlink) continue;
-    assert(entry.target && !/[\\:\u0000-\u001f\u007f]/u.test(entry.target));
+    assert(entry.target && !unsafePathText.test(entry.target));
     assert(allowedPath.test(entry.target), "unsupported symlink target alphabet");
     assert(!path.posix.isAbsolute(entry.target), "absolute symlink forbidden");
     let target = path.posix.normalize(
@@ -420,7 +424,7 @@ function verifyBundle(bundle, version, arch) {
   assert.equal(value("CFBundleIdentifier"), "su.linka.looks");
   assert.equal(value("CFBundleShortVersionString"), version);
   const name = value("CFBundleExecutable");
-  assert(name && !/[\/\\]/.test(name));
+  assert(name && !name.includes("/") && !name.includes("\\"));
   const executable = path.join(bundle, "Contents/MacOS", name);
   assert.equal(
     command("/usr/bin/lipo", ["-archs", executable]).trim(),
@@ -603,6 +607,7 @@ export async function runSmoke(options, report) {
   let executable;
   let feed;
   let candidateInstalled = false;
+  let failure;
   const environment = {};
   for (const name of ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL"])
     if (process.env[name]) environment[name] = process.env[name];
@@ -938,14 +943,15 @@ export async function runSmoke(options, report) {
     for (const [key, value] of Object.entries(settings)) assert.deepEqual(config[key], value);
     report.digests.configAfter = digest(regularBytes(configFile));
     report.tests.dataPreserved = true;
-  } finally {
+  } catch (error) {
+    failure = error;
+  }
+  try {
     let cleanupError;
     try {
       if (application) await bounded(application.close(), 20000);
     } catch (error) {
       cleanupError = error;
-    } finally {
-      application = undefined;
     }
     try {
       if (installed) {
@@ -997,7 +1003,10 @@ export async function runSmoke(options, report) {
     }
     report.tests.cleanup = !cleanupError;
     if (cleanupError) throw cleanupError;
+  } catch (error) {
+    failure = failure ? new AggregateError([failure, error], "Upgrade and cleanup failed") : error;
   }
+  if (failure) throw failure;
 }
 
 export async function main(args) {

@@ -267,6 +267,18 @@ test("app ZIP checks local/central names and allows contained framework symlinks
   assert.throws(() => validateAppArchive(mismatch));
 });
 
+test("path validation rejects control characters but retains decomposed Cyrillic filenames", () => {
+  const base = `${appName}/Contents`;
+  for (const code of [...Array(32).keys(), 0x7f, 0x85]) {
+    const text = `bad${String.fromCodePoint(code)}name`;
+    assert.throws(() => baselineDefaultProfile({ name: text, version: "3.3.1" }, "/Users/runner"));
+    assert.throws(() => validateAppArchive(appZip([[`${base}/${text}`, "x"]])));
+    assert.throws(() => validateAppArchive(appZip([[`${base}/link`, text, 0xa1ff]])));
+  }
+  for (const filename of ["И\u0306.txt", "Е\u0308.txt"])
+    assert.equal(validateAppArchive(appZip([[`${base}/${filename}`, "x"]])), appName);
+});
+
 test("app ZIP rejects traversal, symlink escapes/chains, aliases and foreign trees", () => {
   const base = `${appName}/Contents`;
   for (const entries of [

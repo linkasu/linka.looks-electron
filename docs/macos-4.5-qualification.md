@@ -27,6 +27,12 @@ be advanced to 4.5.1 before final candidate qualification and publication.
   The probe passed with Tobii integration 0.2.18 and again after installing the
   released 0.2.20 archive (1 passed, 6.1 seconds). Both use local development code;
   neither qualifies final signed release bytes.
+- The strengthened hardware test no longer prestarts a development helper:
+  BackWatch starts it through the application's normal resource resolver. That
+  real ET5 run passed too (2 tests, 7.2 seconds), including strict test-owned helper
+  cleanup by UID, complete executable path and exact arguments. The test now
+  accepts an explicitly selected packaged executable and checks its version and
+  native architecture; that signed-byte mode has not yet been executed.
 - Earlier hardware probes failed and were not accepted: a bundled dependency
   bypassed the test boundary and left a test-owned USB helper; a later probe
   connected without confirming fresh gaze. The test-owned helper was identified
