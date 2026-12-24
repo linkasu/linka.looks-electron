@@ -119,6 +119,7 @@ jobs:
           scripts/ci/macos-predictor-runtime.test.cjs
           scripts/ci/macos-runtime-input.test.cjs
           scripts/ci/macos-candidate.test.cjs
+          scripts/ci/macos-artifacts.test.cjs
           scripts/ci/candidate-eyelog-api.test.cjs
           scripts/ci/packaged-eyelog.test.cjs
           scripts/ci/build-bubble-backend.test.cjs
