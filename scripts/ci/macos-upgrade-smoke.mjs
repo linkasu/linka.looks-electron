@@ -54,7 +54,44 @@ const diagnosticCodes = new Set([
   "ENOMEM",
   "ABORT_ERR"
 ]);
+const pythonExceptions = new Set([
+  "AttributeError",
+  "TypeError",
+  "PermissionError",
+  "ProcessLookupError",
+  "FileNotFoundError",
+  "OSError",
+  "AssertionError",
+  "InterruptedError",
+  "TimeoutError",
+  "ChildProcessError",
+  "BlockingIOError",
+  "RuntimeError",
+  "ValueError",
+  "OverflowError",
+  "MemoryError"
+]);
 export function failureDiagnostic(phase, error) {
+  let python;
+  if (
+    error?.operation === "owned-process-cleanup" &&
+    typeof error.stderr === "string" &&
+    error.stderr.length <= MiB
+  ) {
+    const line = error.stderr.trimEnd().split(/\r?\n/).at(-1);
+    const exception = /^([A-Za-z]+Error):(?: |$)/.exec(line)?.[1];
+    if (pythonExceptions.has(exception)) {
+      const errno = Number(/^[A-Za-z]+Error: \[Errno ([1-9]\d{0,2})\](?: |$)/.exec(line)?.[1]);
+      python = {
+        exception,
+        errno: Number.isInteger(errno) && errno >= 1 && errno <= 255 ? errno : null,
+        assertion:
+          /^AssertionError: (owned process exit deadline|owned processes survived)$/.exec(
+            line
+          )?.[1] ?? null
+      };
+    }
+  }
   return {
     phase: diagnosticPhases.has(phase) ? phase : "unknown",
     operation: ["bubble-control", "owned-process-cleanup", "platform-command"].includes(
@@ -69,7 +106,8 @@ export function failureDiagnostic(phase, error) {
         : null,
     signal: ["SIGTERM", "SIGKILL", "SIGABRT", "SIGSEGV", "SIGBUS"].includes(error?.signal)
       ? error.signal
-      : null
+      : null,
+    ...(python ? { python } : {})
   };
 }
 export const digest = (bytes, algorithm = "sha256", encoding = "hex") =>

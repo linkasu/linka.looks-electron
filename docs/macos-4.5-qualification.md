@@ -269,7 +269,31 @@ fixtures, waits for explicit readiness, terminates only the selected installatio
 and verifies that the other process survives and repeated cleanup succeeds.
 It failed on the original Python body and passed with the fix. The workflow now
 runs that focused native regression before candidate download. A complete
-genuine updater PASS with this correction is still required.
+genuine updater PASS with this correction was still required at that point.
+
+Run `51679291463`, attempt 1, then passed the complete Intel diagnostic in 6m18s:
+genuine 3.3.1-to-signed-4.5.0 handoff, matching installed app.asar, packaged IPC,
+visible legacy set/media, no automatic speech, settings/consent preservation,
+both calibration files unchanged after handoff and final close, and cleanup.
+The successful artifact is `17805054509`; report SHA-256 is
+`81e67be461e06323d2fdd402d1a3cf2076ba55aec2874bc50809dd27e5232a8a`.
+Its origin receipt, report digest and exact candidate ZIP/provenance bindings
+were also checked locally. `productionQualified` remains false.
+
+ARM64 attempt 1 acquired no runner, with explicit capacity annotations. A
+targeted retry (attempt 2) passed the native cleanup regression and confirmed
+the same genuine replacement/relaunch, but the first `owned-process-cleanup`
+again exited 1. Its final cleanup succeeded. IPC/profile preservation on ARM64
+remain pending; this is not an Intel regression or proof of changed data.
+A separate isolated signed-ARM Electron RunAsNode probe passed cleanup locally;
+it exercised no updater, normal user profile or tracker.
+
+To distinguish the remaining failure, the diagnostic now extracts only a fixed
+Python exception name, errno 1..255 and either of two fixed cleanup assertion
+labels from the final captured stderr line. Unknown formats/classes and oversized
+output add no fields; messages, paths and raw output are never emitted. This
+changes diagnostics only, not process cleanup or updater behavior. Another native
+replay against the same signed baseline remains required.
 
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
 relaunch without test-profile environment variables, so only a fresh native
