@@ -36,10 +36,11 @@ function load(notarize, env = credentials) {
     return require(name);
   };
   restrictedRequire.resolve = require.resolve;
-  vm.runInNewContext(
-    readFileSync(path.join(__dirname, "macos-dmg-notarize.cjs"), "utf8"),
-    { module, require: restrictedRequire, process: { env } }
-  );
+  vm.runInNewContext(readFileSync(path.join(__dirname, "macos-dmg-notarize.cjs"), "utf8"), {
+    module,
+    require: restrictedRequire,
+    process: { env }
+  });
   return module.exports;
 }
 
@@ -111,7 +112,10 @@ for (const arch of ["arm64", "x64"]) {
       const bytes = await fs.readFile(`${file}.blockmap`);
       assert.notDeepEqual(bytes, oldMap);
       const map = JSON.parse(gunzipSync(bytes));
-      assert.equal(map.files[0].sizes.reduce((sum, size) => sum + size, 0), final.length);
+      assert.equal(
+        map.files[0].sizes.reduce((sum, size) => sum + size, 0),
+        final.length
+      );
       created = true;
     });
     await Promise.race([started, completed]);
