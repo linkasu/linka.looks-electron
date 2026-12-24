@@ -73,6 +73,15 @@ instead; Intel remains `macos-15-intel`. This is a runner-pool change, not Roset
 a paid larger runner or a relaxed architecture/OS-floor gate. ARM capacity and
 the new image still need a successful run.
 
+Windows CI `51576551186` passed static/unit checks but failed the existing packaged
+editor save assertion: the archive still referenced `old.png`. Ten runs of the
+unchanged scenario against the Mac production bundle passed; this does not
+reproduce or dismiss the Windows failure. The original Windows trace lacked DOM
+and IPC evidence. A temporary ten-pass native CI loop now captures Electron
+traces and sanitized image/save boundaries under `[DEBUG-ll-image]`; remove that
+instrumentation and restore one pass after diagnosis, before final qualification.
+The dedicated Windows stand could not be reached by MCP or its DNS name.
+
 ## Upgrade diagnostic prepared, not yet executed
 
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
