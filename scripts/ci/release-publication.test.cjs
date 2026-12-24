@@ -603,7 +603,10 @@ test("the write boundary also refuses a legacy sealed manifest for 4.5.1", (t) =
   f.manifest.version = "4.5.1";
   f.manifest.tag = "v4.5.1";
   fs.writeFileSync(path.join(f.directory, "publication.json"), JSON.stringify(f.manifest));
-  assert.throws(() => verifyPrepared(f.directory), /requires combined Windows\/macOS qualification/);
+  assert.throws(
+    () => verifyPrepared(f.directory),
+    /requires combined Windows\/macOS qualification/
+  );
 });
 for (const [name, change] of [
   ["cancelled actual producer", { run: { conclusion: "cancelled" } }],

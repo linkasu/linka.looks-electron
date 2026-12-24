@@ -35,8 +35,14 @@ test("upgrade evidence is own-main manual only with read-only permissions and no
   assert.deepEqual(workflow.permissions, { contents: "read", actions: "read" });
   assert.equal(job.permissions, undefined);
   assert.equal(job.environment, undefined);
-  assert.doesNotMatch(source, /secrets\.|contents: write|actions: write|gh release|gh api[^\n]*--method (?:POST|PATCH|PUT|DELETE)/);
-  assert.doesNotMatch(source, /pull_request:|workflow_run:|schedule:|skipSigning|sudo|xattr|continue-on-error/);
+  assert.doesNotMatch(
+    source,
+    /secrets\.|contents: write|actions: write|gh release|gh api[^\n]*--method (?:POST|PATCH|PUT|DELETE)/
+  );
+  assert.doesNotMatch(
+    source,
+    /pull_request:|workflow_run:|schedule:|skipSigning|sudo|xattr|continue-on-error/
+  );
   assert.doesNotMatch(source, /productionQualified:\s*true|hardwareQualified:\s*true/);
 });
 
@@ -46,15 +52,20 @@ test("matrix is native hosted arm64 and Intel with immutable trusted tooling che
   assert.equal(job["timeout-minutes"], 45);
   assert.equal(job.strategy["fail-fast"], false);
   assert.deepEqual(job.strategy.matrix.include, [
-    { runner: "macos-15", arch: "arm64" },
+    { runner: "macos-26", arch: "arm64" },
     { runner: "macos-15-intel", arch: "x64" }
   ]);
   const checkouts = steps.filter((entry) => entry.uses === "actions/checkout@v4");
   assert.equal(checkouts.length, 1);
   assert.deepEqual(checkouts[0].with, {
-    ref: "${{ github.sha }}", "fetch-depth": 0, "persist-credentials": false
+    ref: "${{ github.sha }}",
+    "fetch-depth": 0,
+    "persist-credentials": false
   });
-  assert.equal(steps.find((entry) => entry.uses === "actions/setup-node@v4").with["node-version"], "22.22.2");
+  assert.equal(
+    steps.find((entry) => entry.uses === "actions/setup-node@v4").with["node-version"],
+    "22.22.2"
+  );
   const validation = step("Validate trusted source, native runner and selected app version").run;
   assert.match(validation, /git rev-parse HEAD/);
   assert.match(validation, /process\.arch, process\.env\.EXPECTED_ARCH/);
@@ -90,21 +101,38 @@ test("complete metadata pagination is bounded, duplicate-free and selects the ex
   assert.match(fetcher, /items\.length === count/);
   assert.match(fetcher, /new Set\(items\.map\(\(item\) => String\(item\.id\)\)\)\.size, count/);
   assert.match(fetcher, /filter=latest&/);
-  assert.match(fetcher, /macos-candidate-\$\{process\.env\.EXPECTED_ARCH\}-\$\{process\.env\.CANDIDATE_RUN_ID\}-\$\{run\.run_attempt\}/);
+  assert.match(
+    fetcher,
+    /macos-candidate-\$\{process\.env\.EXPECTED_ARCH\}-\$\{process\.env\.CANDIDATE_RUN_ID\}-\$\{run\.run_attempt\}/
+  );
   assert.match(fetcher, /matches\.length, 1/);
-  assert.match(fetcher, /save\("artifact\.json", read\(`\$\{base\}\/artifacts\/\$\{artifactId\}`\)\)/);
+  assert.match(
+    fetcher,
+    /save\("artifact\.json", read\(`\$\{base\}\/artifacts\/\$\{artifactId\}`\)\)/
+  );
   assert.match(fetcher, /"GET"/);
   assert.match(fetcher, /flag: "wx"/);
 });
 
 test("the shared origin verifier and tooling ancestry run before any artifact ZIP download", () => {
-  const fetch = step("Verify candidate origin before binary download and stage exact API bytes").run;
+  const fetch = step(
+    "Verify candidate origin before binary download and stage exact API bytes"
+  ).run;
   assert.match(fetch, /fetch-metadata\.cjs" "\$UPGRADE_ROOT\/initial"/);
   assert.match(fetch, /git merge-base --is-ancestor "\$candidate_tooling_sha" "\$GITHUB_SHA"/);
   for (const flag of [
-    "--run", "--artifact", "--artifacts", "--jobs", "--app-sha", "--tooling-sha",
-    "--version", "--arch", "--repository", "--run-id"
-  ]) assert(fetch.includes(flag), `missing origin argument ${flag}`);
+    "--run",
+    "--artifact",
+    "--artifacts",
+    "--jobs",
+    "--app-sha",
+    "--tooling-sha",
+    "--version",
+    "--arch",
+    "--repository",
+    "--run-id"
+  ])
+    assert(fetch.includes(flag), `missing origin argument ${flag}`);
   assert.match(fetch, /macos-candidate-input\.cjs "\$\{args\[@\]\}" --origin-only true/);
   const origin = fetch.indexOf("--origin-only true");
   const download = fetch.indexOf('"$base/artifacts/$validated_id/zip"');
@@ -120,19 +148,34 @@ test("the shared origin verifier and tooling ancestry run before any artifact ZI
 test("only pinned published baseline and the guarded native MJS exercise the genuine updater", () => {
   const baseline = step("Download exact published historical baseline").run;
   assert.match(baseline, /curl --fail --location/);
-  assert.match(baseline, /https:\/\/github\.com\/linkasu\/linka\.looks-electron\/releases\/download\/v3\.3\.1\/linka\.looks-3\.3\.1-mac-\$EXPECTED_ARCH\.zip/);
+  assert.match(
+    baseline,
+    /https:\/\/github\.com\/linkasu\/linka\.looks-electron\/releases\/download\/v3\.3\.1\/linka\.looks-3\.3\.1-mac-\$EXPECTED_ARCH\.zip/
+  );
   const smoke = step("Exercise genuine updater on fresh hosted default profile").run;
   assert.match(smoke, /node scripts\/ci\/macos-upgrade-smoke\.mjs/);
-  for (const flag of ["--baseline-zip", "--candidate-dir", "--expected-version", "--arch", "--report"])
+  for (const flag of [
+    "--baseline-zip",
+    "--candidate-dir",
+    "--expected-version",
+    "--arch",
+    "--report"
+  ])
     assert(smoke.includes(flag));
   assert.match(smoke, /"\$UPGRADE_ROOT\/evidence\/upgrade-report\.json"/);
-  assert.doesNotMatch(source, /IS_TEST|TEST_USER_DATA_DIR|LINKA_HOME_DIR|--local|--skip|quarantine/);
+  assert.doesNotMatch(
+    source,
+    /IS_TEST|TEST_USER_DATA_DIR|LINKA_HOME_DIR|--local|--skip|quarantine/
+  );
 });
 
 test("post-PASS origin is re-fetched into new files and every rerun-sensitive field is compared", () => {
   const recheck = step("Recheck current attempt after PASS and write diagnostic origin receipt");
   assert.equal(recheck.if, "success()");
-  assert(steps.indexOf(recheck) > steps.indexOf(step("Exercise genuine updater on fresh hosted default profile")));
+  assert(
+    steps.indexOf(recheck) >
+      steps.indexOf(step("Exercise genuine updater on fresh hosted default profile"))
+  );
   assert.match(recheck.run, /fetch-metadata\.cjs" "\$UPGRADE_ROOT\/rechecked"/);
   assert.match(recheck.run, /--run "\$UPGRADE_ROOT\/rechecked\/run\.json"/);
   assert.match(recheck.run, /--artifacts "\$UPGRADE_ROOT\/rechecked\/artifacts\.json"/);
@@ -140,24 +183,47 @@ test("post-PASS origin is re-fetched into new files and every rerun-sensitive fi
   assert.match(recheck.run, /--origin-only true/);
   assert.match(recheck.run, /test "\$rechecked_id" = "\$CANDIDATE_ARTIFACT_ID"/);
   assert.match(recheck.run, /assert\.deepEqual\(snapshot\("rechecked"\), initial/);
-  for (const field of ["run.id", "run.head_sha", "run.run_attempt", "artifact.id", "artifact.digest", "artifact.size_in_bytes"])
+  for (const field of [
+    "run.id",
+    "run.head_sha",
+    "run.run_attempt",
+    "artifact.id",
+    "artifact.digest",
+    "artifact.size_in_bytes"
+  ])
     assert(recheck.run.includes(field), `uncompared API field ${field}`);
   assert.doesNotMatch(recheck.run, /\/zip|\/initial\/[^"\s]+["\s]*>/);
 });
 
 test("receipt binds PASS, all boolean tests and byte digests but makes no production/hardware claim", () => {
-  const receipt = step("Recheck current attempt after PASS and write diagnostic origin receipt").run;
+  const receipt = step(
+    "Recheck current attempt after PASS and write diagnostic origin receipt"
+  ).run;
   assert.match(receipt, /report\.status, "PASS"/);
   assert.match(receipt, /report\.productionQualified, false/);
-  assert.match(receipt, /Object\.values\(report\.tests\)\.every\(\(value\) => typeof value === "boolean" && value === true\)/);
+  assert.match(
+    receipt,
+    /Object\.values\(report\.tests\)\.every\(\(value\) => typeof value === "boolean" && value === true\)/
+  );
   assert.match(receipt, /report\.tests\.nativeArchitecture, true/);
   assert.match(receipt, /schema: "linka-macos-upgrade-evidence-v1"/);
   assert.match(receipt, /productionQualified: false, hardwareQualified: false/);
   for (const field of [
-    "appSha", "version", "arch", "harnessSha", "runId", "runAttempt", "candidateRunId",
-    "candidateAttempt", "candidateToolingSha", "candidateArtifactId", "digest",
-    "provenanceSha256", "upgradeReportSha256"
-  ]) assert(receipt.includes(field), `missing receipt field ${field}`);
+    "appSha",
+    "version",
+    "arch",
+    "harnessSha",
+    "runId",
+    "runAttempt",
+    "candidateRunId",
+    "candidateAttempt",
+    "candidateToolingSha",
+    "candidateArtifactId",
+    "digest",
+    "provenanceSha256",
+    "upgradeReportSha256"
+  ])
+    assert(receipt.includes(field), `missing receipt field ${field}`);
   assert.match(receipt, /report\.candidate\.provenanceSha256, provenanceSha256/);
   assert.match(receipt, /upgradeReportSha256: sha256\(reportBytes\)/);
   const literal = receipt.match(/const receipt = \{([\s\S]*?)\n\};/)[1];
@@ -166,12 +232,28 @@ test("receipt binds PASS, all boolean tests and byte digests but makes no produc
   // The only shorthand is a locally computed digest, never API/profile object spreading.
   assert.match(literal, /, provenanceSha256,/);
   fields.push("provenanceSha256");
-  assert.deepEqual(fields.sort(), [
-    "schema", "productionQualified", "hardwareQualified", "baselineVersion", "appSha", "version",
-    "arch", "harnessSha", "runId", "runAttempt", "candidateRunId", "candidateAttempt",
-    "candidateToolingSha", "candidateArtifactId", "digest", "provenanceSha256",
-    "upgradeReportSha256"
-  ].sort());
+  assert.deepEqual(
+    fields.sort(),
+    [
+      "schema",
+      "productionQualified",
+      "hardwareQualified",
+      "baselineVersion",
+      "appSha",
+      "version",
+      "arch",
+      "harnessSha",
+      "runId",
+      "runAttempt",
+      "candidateRunId",
+      "candidateAttempt",
+      "candidateToolingSha",
+      "candidateArtifactId",
+      "digest",
+      "provenanceSha256",
+      "upgradeReportSha256"
+    ].sort()
+  );
 });
 
 test("embedded Node programs parse without running metadata fetches or native applications", () => {
@@ -190,14 +272,20 @@ test("success and failure uploads cannot publish raw logs, API metadata or mixed
   assert.equal(uploads.length, 2);
   const [success, failure] = uploads;
   assert.equal(success.if, "success()");
-  assert.equal(success.with.name, "macos-upgrade-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}");
+  assert.equal(
+    success.with.name,
+    "macos-upgrade-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
+  );
   assert.deepEqual(success.with.path.trim().split("\n"), [
     "${{ runner.temp }}/macos-upgrade/evidence/upgrade-report.json",
     "${{ runner.temp }}/macos-upgrade/evidence/upgrade-origin.json"
   ]);
   assert.equal(success.with["if-no-files-found"], "error");
   assert.equal(failure.if, "failure()");
-  assert.equal(failure.with.name, "macos-upgrade-failed-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}");
+  assert.equal(
+    failure.with.name,
+    "macos-upgrade-failed-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
+  );
   assert.equal(failure.with.path, "${{ runner.temp }}/macos-upgrade/evidence/upgrade-report.json");
   assert.equal(failure.with["if-no-files-found"], "warn");
   for (const upload of uploads) {

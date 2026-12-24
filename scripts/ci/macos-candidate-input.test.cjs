@@ -36,14 +36,16 @@ function fixture(arch = "arm64", optional = false) {
       sha512: digest(payload[url], "sha512", "base64")
     };
   });
-  payload["latest-mac.yml"] = Buffer.from(yaml.stringify({
-    version: expected.version,
-    files,
-    path: files[0].url,
-    sha512: files[0].sha512,
-    minimumSystemVersion: "12.0",
-    releaseDate: "2026-12-24T11:00:00.000Z"
-  }));
+  payload["latest-mac.yml"] = Buffer.from(
+    yaml.stringify({
+      version: expected.version,
+      files,
+      path: files[0].url,
+      sha512: files[0].sha512,
+      minimumSystemVersion: "12.0",
+      releaseDate: "2026-12-24T11:00:00.000Z"
+    })
+  );
   const provenance = {
     appSha: expected.appSha,
     target: `darwin-${arch}`,
@@ -100,7 +102,9 @@ function fixture(arch = "arm64", optional = false) {
     const bytesByName = { ...payload };
     const receipt = structuredClone(provenance);
     receipt.files = Object.entries(bytesByName).map(([name, data]) => ({
-      name, bytes: data.length, sha256: digest(data)
+      name,
+      bytes: data.length,
+      sha256: digest(data)
     }));
     change(bytesByName, receipt);
     const zip = new Zip();
@@ -117,7 +121,9 @@ function fixture(arch = "arm64", optional = false) {
   return f;
 }
 function parentDirectory(t) {
-  const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "mac-candidate-input-test-"));
+  const directory = fs.mkdtempSync(
+    path.join(fs.realpathSync(os.tmpdir()), "mac-candidate-input-test-")
+  );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
 }
@@ -135,47 +141,236 @@ for (const arch of ["arm64", "x64"]) {
   }
 }
 for (const [label, change] of [
-  ["PR", (f) => { f.metadata.run.event = "pull_request"; }],
-  ["fork", (f) => { f.metadata.run.head_repository.full_name = "fork/repo"; }],
-  ["foreign repository", (f) => { f.metadata.run.repository.full_name = "foreign/repo"; }],
-  ["wrong expected repository", (f) => { f.expected.repository = "foreign/repo"; }],
-  ["branch", (f) => { f.metadata.run.head_branch = "feature"; }],
-  ["workflow", (f) => { f.metadata.run.path += "@main"; }],
-  ["tooling SHA", (f) => { f.metadata.run.head_sha = f.expected.appSha; }],
-  ["run ID", (f) => { f.metadata.run.id++; }],
-  ["cancelled", (f) => { f.metadata.run.conclusion = "cancelled"; }],
-  ["nonterminal", (f) => { f.metadata.run.status = "in_progress"; }],
-  ["zero attempt", (f) => { f.metadata.run.run_attempt = 0; }],
-  ["stale attempt", (f) => { f.metadata.jobs.jobs[0].run_attempt--; }],
-  ["failed other architecture", (f) => { f.metadata.jobs.jobs[1].conclusion = "failure"; }],
-  ["job run", (f) => { f.metadata.jobs.jobs[0].run_id++; }],
-  ["job SHA", (f) => { f.metadata.jobs.jobs[0].head_sha = f.expected.appSha; }],
-  ["missing job", (f) => { f.metadata.jobs.jobs.pop(); f.metadata.jobs.total_count--; }],
-  ["duplicate job name", (f) => { f.metadata.jobs.jobs[1].name = "candidate-arm64"; }],
-  ["incomplete jobs", (f) => { f.metadata.jobs.total_count++; }],
-  ["duplicate listing ID", (f) => { f.metadata.jobs.jobs[1].id = 10; }],
-  ["expired", (f) => { f.metadata.artifact.expired = true; }],
-  ["artifact workflow run", (f) => { f.metadata.artifact.workflow_run.id++; }],
-  ["artifact workflow SHA", (f) => { f.metadata.artifact.workflow_run.head_sha = f.expected.appSha; }],
-  ["artifact architecture", (f) => { f.metadata.artifact.name = "macos-candidate-x64-123-2"; }],
-  ["artifact stale attempt", (f) => { f.metadata.artifact.name = "macos-candidate-arm64-123-1"; }],
-  ["missing membership", (f) => { f.metadata.artifacts.artifacts[0].id++; }],
-  ["incomplete artifacts", (f) => { f.metadata.artifacts.total_count++; }],
-  ["duplicate artifact name", (f) => {
-    f.metadata.artifacts.artifacts.push({ ...f.metadata.artifact, id: 457 });
-    f.metadata.artifacts.total_count++;
-  }],
-  ["oversized listing", (f) => { f.metadata.artifacts.total_count = 1001; }],
-  ["unsafe ID", (f) => { f.expected.runId = "123/zip"; }],
-  ["unsafe numeric ID", (f) => { f.metadata.artifact.id = Number.MAX_SAFE_INTEGER + 1; }],
-  ["oversized API archive", (f) => { f.metadata.artifact.size_in_bytes = 1024 * MiB + 1; }],
-  ["invalid API digest", (f) => { f.metadata.artifact.digest = "sha256:bad"; }],
-  ["unstable version", (f) => { f.expected.version = "4.5.1-beta.1"; }],
-  ["legacy version", (f) => { f.expected.version = "3.3.1"; }],
-  ["unsupported architecture", (f) => { f.expected.arch = "universal"; }],
-  ["short app SHA", (f) => { f.expected.appSha = "abc"; }],
-  ["short tooling SHA", (f) => { f.expected.toolingSha = "abc"; }],
-  ["oversized flat filename", (f) => { f.expected.version = `${"9".repeat(90)}.1.1`; }]
+  [
+    "PR",
+    (f) => {
+      f.metadata.run.event = "pull_request";
+    }
+  ],
+  [
+    "fork",
+    (f) => {
+      f.metadata.run.head_repository.full_name = "fork/repo";
+    }
+  ],
+  [
+    "foreign repository",
+    (f) => {
+      f.metadata.run.repository.full_name = "foreign/repo";
+    }
+  ],
+  [
+    "wrong expected repository",
+    (f) => {
+      f.expected.repository = "foreign/repo";
+    }
+  ],
+  [
+    "branch",
+    (f) => {
+      f.metadata.run.head_branch = "feature";
+    }
+  ],
+  [
+    "workflow",
+    (f) => {
+      f.metadata.run.path += "@main";
+    }
+  ],
+  [
+    "tooling SHA",
+    (f) => {
+      f.metadata.run.head_sha = f.expected.appSha;
+    }
+  ],
+  [
+    "run ID",
+    (f) => {
+      f.metadata.run.id++;
+    }
+  ],
+  [
+    "cancelled",
+    (f) => {
+      f.metadata.run.conclusion = "cancelled";
+    }
+  ],
+  [
+    "nonterminal",
+    (f) => {
+      f.metadata.run.status = "in_progress";
+    }
+  ],
+  [
+    "zero attempt",
+    (f) => {
+      f.metadata.run.run_attempt = 0;
+    }
+  ],
+  [
+    "stale attempt",
+    (f) => {
+      f.metadata.jobs.jobs[0].run_attempt--;
+    }
+  ],
+  [
+    "failed other architecture",
+    (f) => {
+      f.metadata.jobs.jobs[1].conclusion = "failure";
+    }
+  ],
+  [
+    "job run",
+    (f) => {
+      f.metadata.jobs.jobs[0].run_id++;
+    }
+  ],
+  [
+    "job SHA",
+    (f) => {
+      f.metadata.jobs.jobs[0].head_sha = f.expected.appSha;
+    }
+  ],
+  [
+    "missing job",
+    (f) => {
+      f.metadata.jobs.jobs.pop();
+      f.metadata.jobs.total_count--;
+    }
+  ],
+  [
+    "duplicate job name",
+    (f) => {
+      f.metadata.jobs.jobs[1].name = "candidate-arm64";
+    }
+  ],
+  [
+    "incomplete jobs",
+    (f) => {
+      f.metadata.jobs.total_count++;
+    }
+  ],
+  [
+    "duplicate listing ID",
+    (f) => {
+      f.metadata.jobs.jobs[1].id = 10;
+    }
+  ],
+  [
+    "expired",
+    (f) => {
+      f.metadata.artifact.expired = true;
+    }
+  ],
+  [
+    "artifact workflow run",
+    (f) => {
+      f.metadata.artifact.workflow_run.id++;
+    }
+  ],
+  [
+    "artifact workflow SHA",
+    (f) => {
+      f.metadata.artifact.workflow_run.head_sha = f.expected.appSha;
+    }
+  ],
+  [
+    "artifact architecture",
+    (f) => {
+      f.metadata.artifact.name = "macos-candidate-x64-123-2";
+    }
+  ],
+  [
+    "artifact stale attempt",
+    (f) => {
+      f.metadata.artifact.name = "macos-candidate-arm64-123-1";
+    }
+  ],
+  [
+    "missing membership",
+    (f) => {
+      f.metadata.artifacts.artifacts[0].id++;
+    }
+  ],
+  [
+    "incomplete artifacts",
+    (f) => {
+      f.metadata.artifacts.total_count++;
+    }
+  ],
+  [
+    "duplicate artifact name",
+    (f) => {
+      f.metadata.artifacts.artifacts.push({ ...f.metadata.artifact, id: 457 });
+      f.metadata.artifacts.total_count++;
+    }
+  ],
+  [
+    "oversized listing",
+    (f) => {
+      f.metadata.artifacts.total_count = 1001;
+    }
+  ],
+  [
+    "unsafe ID",
+    (f) => {
+      f.expected.runId = "123/zip";
+    }
+  ],
+  [
+    "unsafe numeric ID",
+    (f) => {
+      f.metadata.artifact.id = Number.MAX_SAFE_INTEGER + 1;
+    }
+  ],
+  [
+    "oversized API archive",
+    (f) => {
+      f.metadata.artifact.size_in_bytes = 1024 * MiB + 1;
+    }
+  ],
+  [
+    "invalid API digest",
+    (f) => {
+      f.metadata.artifact.digest = "sha256:bad";
+    }
+  ],
+  [
+    "unstable version",
+    (f) => {
+      f.expected.version = "4.5.1-beta.1";
+    }
+  ],
+  [
+    "legacy version",
+    (f) => {
+      f.expected.version = "3.3.1";
+    }
+  ],
+  [
+    "unsupported architecture",
+    (f) => {
+      f.expected.arch = "universal";
+    }
+  ],
+  [
+    "short app SHA",
+    (f) => {
+      f.expected.appSha = "abc";
+    }
+  ],
+  [
+    "short tooling SHA",
+    (f) => {
+      f.expected.toolingSha = "abc";
+    }
+  ],
+  [
+    "oversized flat filename",
+    (f) => {
+      f.expected.version = `${"9".repeat(90)}.1.1`;
+    }
+  ]
 ]) {
   test(`origin rejects ${label} before archive validation`, () => {
     const f = fixture();
@@ -188,40 +383,173 @@ for (const [label, change] of [
       originError = error;
     }
     assert(originError);
-    assert.throws(() => validateArchive(Buffer.from("not a ZIP"), {
-      ...f.metadata, arch: f.expected.arch
-    }, f.expected), (error) => error.message === originError.message);
+    assert.throws(
+      () =>
+        validateArchive(
+          Buffer.from("not a ZIP"),
+          {
+            ...f.metadata,
+            arch: f.expected.arch
+          },
+          f.expected
+        ),
+      (error) => error.message === originError.message
+    );
   });
 }
 for (const [label, change] of [
-  ["app SHA", (_, p) => { p.appSha = "e".repeat(40); }],
-  ["tooling SHA", (_, p) => { p.toolingSha = p.appSha; }],
-  ["run ID", (_, p) => { p.candidateRunId = "124"; }],
-  ["attempt", (_, p) => { p.candidateRunAttempt = "1"; }],
-  ["numeric attempt", (_, p) => { p.candidateRunAttempt = 2; }],
-  ["target", (_, p) => { p.target = "darwin-x64"; }],
-  ["version", (_, p) => { p.version = "4.5.0"; }],
-  ["source", (_, p) => { p.sourceSha = "e".repeat(40); }],
-  ["model", (_, p) => { p.modelSha256 = "e".repeat(64); }],
-  ["runtime hash", (_, p) => { p.runtimeSha256 = "E".repeat(64); }],
-  ["runtime ID", (_, p) => { p.runtimeRunId = "0"; }],
-  ["runtime attempt", (_, p) => { p.runtimeRunAttempt = 0; }],
-  ["runtime artifact ID", (_, p) => { p.artifactId = "../99"; }],
-  ["runtime artifact digest", (_, p) => { p.artifactDigest = "bad"; }],
-  ["file hash", (_, p) => { p.files[0].sha256 = "e".repeat(64); }],
-  ["file size", (_, p) => { p.files[0].bytes++; }],
-  ["binary size", (_, p) => { p.files[0].bytes = 512 * MiB + 1; }],
-  ["expanded total", (_, p) => { p.files[0].bytes = 512 * MiB; p.files[1].bytes = 512 * MiB; }],
-  ["duplicate file", (_, p) => { p.files[1] = { ...p.files[0] }; }],
-  ["path", (_, p) => { p.files[0].name = "../app.zip"; }],
-  ["foreign architecture", (_, p) => { p.files[0].name = p.files[0].name.replace("arm64", "x64"); }],
-  ["extra receipt key", (_, p) => { p.files[0].url = p.files[0].name; }],
-  ["missing qualification flag", (_, p) => { delete p.productionQualified; }],
-  ["missing mandatory map", (files, p) => {
-    delete files[p.files[2].name];
-    p.files.splice(2, 1);
-  }],
-  ["unknown ZIP extra", (files) => { files["unknown.txt"] = Buffer.from("extra"); }]
+  [
+    "app SHA",
+    (_, p) => {
+      p.appSha = "e".repeat(40);
+    }
+  ],
+  [
+    "tooling SHA",
+    (_, p) => {
+      p.toolingSha = p.appSha;
+    }
+  ],
+  [
+    "run ID",
+    (_, p) => {
+      p.candidateRunId = "124";
+    }
+  ],
+  [
+    "attempt",
+    (_, p) => {
+      p.candidateRunAttempt = "1";
+    }
+  ],
+  [
+    "numeric attempt",
+    (_, p) => {
+      p.candidateRunAttempt = 2;
+    }
+  ],
+  [
+    "target",
+    (_, p) => {
+      p.target = "darwin-x64";
+    }
+  ],
+  [
+    "version",
+    (_, p) => {
+      p.version = "4.5.0";
+    }
+  ],
+  [
+    "source",
+    (_, p) => {
+      p.sourceSha = "e".repeat(40);
+    }
+  ],
+  [
+    "model",
+    (_, p) => {
+      p.modelSha256 = "e".repeat(64);
+    }
+  ],
+  [
+    "runtime hash",
+    (_, p) => {
+      p.runtimeSha256 = "E".repeat(64);
+    }
+  ],
+  [
+    "runtime ID",
+    (_, p) => {
+      p.runtimeRunId = "0";
+    }
+  ],
+  [
+    "runtime attempt",
+    (_, p) => {
+      p.runtimeRunAttempt = 0;
+    }
+  ],
+  [
+    "runtime artifact ID",
+    (_, p) => {
+      p.artifactId = "../99";
+    }
+  ],
+  [
+    "runtime artifact digest",
+    (_, p) => {
+      p.artifactDigest = "bad";
+    }
+  ],
+  [
+    "file hash",
+    (_, p) => {
+      p.files[0].sha256 = "e".repeat(64);
+    }
+  ],
+  [
+    "file size",
+    (_, p) => {
+      p.files[0].bytes++;
+    }
+  ],
+  [
+    "binary size",
+    (_, p) => {
+      p.files[0].bytes = 512 * MiB + 1;
+    }
+  ],
+  [
+    "expanded total",
+    (_, p) => {
+      p.files[0].bytes = 512 * MiB;
+      p.files[1].bytes = 512 * MiB;
+    }
+  ],
+  [
+    "duplicate file",
+    (_, p) => {
+      p.files[1] = { ...p.files[0] };
+    }
+  ],
+  [
+    "path",
+    (_, p) => {
+      p.files[0].name = "../app.zip";
+    }
+  ],
+  [
+    "foreign architecture",
+    (_, p) => {
+      p.files[0].name = p.files[0].name.replace("arm64", "x64");
+    }
+  ],
+  [
+    "extra receipt key",
+    (_, p) => {
+      p.files[0].url = p.files[0].name;
+    }
+  ],
+  [
+    "missing qualification flag",
+    (_, p) => {
+      delete p.productionQualified;
+    }
+  ],
+  [
+    "missing mandatory map",
+    (files, p) => {
+      delete files[p.files[2].name];
+      p.files.splice(2, 1);
+    }
+  ],
+  [
+    "unknown ZIP extra",
+    (files) => {
+      files["unknown.txt"] = Buffer.from("extra");
+    }
+  ]
 ]) {
   test(`archive rejects ${label}`, () => {
     const f = fixture();
@@ -230,11 +558,16 @@ for (const [label, change] of [
   });
 }
 for (const flag of [
-  "productionQualified", "genuineUpgradeQualified", "hardwareQualified", "published"
+  "productionQualified",
+  "genuineUpgradeQualified",
+  "hardwareQualified",
+  "published"
 ]) {
   test(`rejects receipt claim ${flag}`, () => {
     const f = fixture();
-    const { bytes, origin } = f.archive((_, receipt) => { receipt[flag] = true; });
+    const { bytes, origin } = f.archive((_, receipt) => {
+      receipt[flag] = true;
+    });
     assert.throws(() => validateArchive(bytes, origin, f.expected));
   });
 }
@@ -248,7 +581,8 @@ test("rejects API byte/digest disagreement and noncanonical JSON", () => {
   for (const serialize of [
     (p) => JSON.stringify(p),
     (p) => "\ufeff" + JSON.stringify(p, null, 2) + "\n",
-    (p) => JSON.stringify(p, null, 2).replace('"appSha":', '"published": false,\n  "appSha":') + "\n",
+    (p) =>
+      JSON.stringify(p, null, 2).replace('"appSha":', '"published": false,\n  "appSha":') + "\n",
     (p) => JSON.stringify({ ...p, padding: "x".repeat(65536) }, null, 2) + "\n"
   ]) {
     const invalid = f.archive(() => {}, serialize);
@@ -259,12 +593,24 @@ test("rejects unsafe ZIP headers and symlinks without payload inflation", () => 
   const f = fixture();
   const good = f.archive();
   for (const change of [
-    (zip) => { zip.getEntry("candidate-provenance.json").attr = (0xa1ff << 16) >>> 0; },
-    (zip) => { zip.getEntry(`${f.stem}.zip`).attr = (0xa1ff << 16) >>> 0; },
-    (zip) => { zip.getEntry(`${f.stem}.zip`).entryName = "x/application.zip"; },
-    (zip) => { zip.getEntry(`${f.stem}.zip`).entryName = "latest-mac.yml"; },
-    (zip) => { zip.getEntry(`${f.stem}.zip`).entryName = "candidate-provenance.json"; },
-    (zip) => { zip.getEntry(`${f.stem}.zip`).comment = "not a CI member"; }
+    (zip) => {
+      zip.getEntry("candidate-provenance.json").attr = (0xa1ff << 16) >>> 0;
+    },
+    (zip) => {
+      zip.getEntry(`${f.stem}.zip`).attr = (0xa1ff << 16) >>> 0;
+    },
+    (zip) => {
+      zip.getEntry(`${f.stem}.zip`).entryName = "x/application.zip";
+    },
+    (zip) => {
+      zip.getEntry(`${f.stem}.zip`).entryName = "latest-mac.yml";
+    },
+    (zip) => {
+      zip.getEntry(`${f.stem}.zip`).entryName = "candidate-provenance.json";
+    },
+    (zip) => {
+      zip.getEntry(`${f.stem}.zip`).comment = "not a CI member";
+    }
   ]) {
     const zip = new Zip(good.bytes);
     change(zip);
@@ -272,10 +618,18 @@ test("rejects unsafe ZIP headers and symlinks without payload inflation", () => 
     assert.throws(() => validateArchive(invalid.bytes, invalid.origin, f.expected));
   }
   for (const mutate of [
-    (bytes) => { bytes.writeUInt16LE(1, bytes.length - 18); },
-    (bytes) => { bytes.writeUInt16LE(0xffff, bytes.length - 12); },
-    (bytes) => { bytes.writeUInt32LE(65536, bytes.length - 10); },
-    (bytes) => { bytes.writeUInt16LE(1, bytes.length - 2); },
+    (bytes) => {
+      bytes.writeUInt16LE(1, bytes.length - 18);
+    },
+    (bytes) => {
+      bytes.writeUInt16LE(0xffff, bytes.length - 12);
+    },
+    (bytes) => {
+      bytes.writeUInt32LE(65536, bytes.length - 10);
+    },
+    (bytes) => {
+      bytes.writeUInt16LE(1, bytes.length - 2);
+    },
     (bytes) => {
       const central = bytes.readUInt32LE(bytes.length - 6);
       bytes.writeUInt32LE(512 * MiB + 1, central + 24);
@@ -320,18 +674,28 @@ test("stages exclusively with mode 600 and never unpacks the application", (t) =
     assert(fs.lstatSync(path.join(first.directory, name)).isFile());
     assert.equal(fs.statSync(path.join(first.directory, name)).mode & 0o777, 0o600);
   }
-  assert.deepEqual(fs.readFileSync(path.join(first.directory, `${f.stem}.zip`)),
-    f.payload[`${f.stem}.zip`]);
+  assert.deepEqual(
+    fs.readFileSync(path.join(first.directory, `${f.stem}.zip`)),
+    f.payload[`${f.stem}.zip`]
+  );
 });
 test("bad feed cleans only the newly owned directory; untrusted parent is rejected", (t) => {
   const parent = parentDirectory(t);
   fs.writeFileSync(path.join(parent, "preserve.txt"), "user bytes");
   const f = fixture();
   for (const change of [
-    (feed) => { feed.files[0].sha512 = "bad"; },
-    (feed) => { feed.files[0].url = feed.files[0].url.replace("arm64", "x64"); },
-    (feed) => { feed.version = "4.5.0"; },
-    (feed) => { feed.minimumSystemVersion = "11.0"; }
+    (feed) => {
+      feed.files[0].sha512 = "bad";
+    },
+    (feed) => {
+      feed.files[0].url = feed.files[0].url.replace("arm64", "x64");
+    },
+    (feed) => {
+      feed.version = "4.5.0";
+    },
+    (feed) => {
+      feed.minimumSystemVersion = "11.0";
+    }
   ]) {
     const invalid = f.archive((files, receipt) => {
       const feed = yaml.parse(files["latest-mac.yml"].toString());
@@ -363,10 +727,14 @@ test("CLI has explicit bounded file inputs and secret-free output", (t) => {
     args.push(`--${key}`, file);
   }
   for (const [key, value] of [
-    ["app-sha", f.expected.appSha], ["tooling-sha", f.expected.toolingSha],
-    ["version", f.expected.version], ["arch", f.expected.arch],
-    ["repository", f.expected.repository], ["run-id", f.expected.runId]
-  ]) args.push(`--${key}`, value);
+    ["app-sha", f.expected.appSha],
+    ["tooling-sha", f.expected.toolingSha],
+    ["version", f.expected.version],
+    ["arch", f.expected.arch],
+    ["repository", f.expected.repository],
+    ["run-id", f.expected.runId]
+  ])
+    args.push(`--${key}`, value);
   const script = path.join(__dirname, "macos-candidate-input.cjs");
   const run = (extra, base = args) =>
     spawnSync(process.execPath, [script, ...base, ...extra], { encoding: "utf8" });

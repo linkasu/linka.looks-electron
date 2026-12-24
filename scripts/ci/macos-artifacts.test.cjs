@@ -8,14 +8,14 @@ const yaml = require("yaml");
 const { verifyMacMetadata, mergeMacMetadata } = require("./macos-artifacts.cjs");
 
 const version = "4.5.1";
-const name = (arch, extension) => `linka.looks-${version}-mac-${arch}.${extension}`;
+const assetName = (arch, extension) => `linka.looks-${version}-mac-${arch}.${extension}`;
 function fixture(t, arches = ["arm64"]) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "macos-artifacts-test-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const files = [];
   for (const arch of arches) {
     for (const extension of ["zip", "dmg"]) {
-      const url = name(arch, extension);
+      const url = assetName(arch, extension);
       const bytes = Buffer.from(`signed fixture ${url}`);
       fs.writeFileSync(path.join(directory, url), bytes);
       files.push({
@@ -25,7 +25,7 @@ function fixture(t, arches = ["arm64"]) {
         blockMapSize: 2
       });
     }
-    fs.writeFileSync(path.join(directory, name(arch, "dmg.blockmap")), "map");
+    fs.writeFileSync(path.join(directory, assetName(arch, "dmg.blockmap")), "map");
   }
   const primary = files[0];
   const metadata = {
@@ -57,13 +57,13 @@ test("optional ZIP blockmap is accepted only when present and never required by 
       asset.name.endsWith(".zip.blockmap")
     )
   );
-  fs.writeFileSync(path.join(f.directory, name("arm64", "zip.blockmap")), "zip map");
+  fs.writeFileSync(path.join(f.directory, assetName("arm64", "zip.blockmap")), "zip map");
   assert(
     verifyMacMetadata(f.directory, version, ["arm64"]).assets.some((asset) =>
       asset.name.endsWith(".zip.blockmap")
     )
   );
-  f.metadata.files[0].blockMapFile = name("arm64", "zip.blockmap");
+  f.metadata.files[0].blockMapFile = assetName("arm64", "zip.blockmap");
   f.save();
   assert.throws(() => verifyMacMetadata(f.directory, version, ["arm64"]));
 });
@@ -77,7 +77,7 @@ for (const [label, change] of [
   [
     "wrong architecture",
     (f) => {
-      f.metadata.files[0].url = name("x64", "zip");
+      f.metadata.files[0].url = assetName("x64", "zip");
     }
   ],
   [
@@ -137,7 +137,7 @@ for (const [label, change] of [
   [
     "DMG primary",
     (f) => {
-      f.metadata.path = name("arm64", "dmg");
+      f.metadata.path = assetName("arm64", "dmg");
     }
   ],
   [
@@ -181,14 +181,14 @@ for (const [label, change] of [
 for (const extension of ["zip", "dmg", "dmg.blockmap"]) {
   test(`rejects missing ${extension}`, (t) => {
     const f = fixture(t);
-    fs.unlinkSync(path.join(f.directory, name("arm64", extension)));
+    fs.unlinkSync(path.join(f.directory, assetName("arm64", extension)));
     assert.throws(() => verifyMacMetadata(f.directory, version, ["arm64"]));
   });
 }
 test("rejects foreign, Windows and legacy assets even if metadata omits them", (t) => {
   const f = fixture(t);
   for (const extra of [
-    name("x64", "zip"),
+    assetName("x64", "zip"),
     "linka.looks-3.3.1-mac-arm64.zip",
     "linka.looks-4.5.1-win-x64.exe",
     "latest.yml"
@@ -200,7 +200,7 @@ test("rejects foreign, Windows and legacy assets even if metadata omits them", (
 });
 test("rejects symlinks, oversized assets, oversized YAML and duplicate YAML keys", (t) => {
   const f = fixture(t);
-  const binary = path.join(f.directory, name("arm64", "zip"));
+  const binary = path.join(f.directory, assetName("arm64", "zip"));
   fs.renameSync(binary, binary + ".original");
   fs.symlinkSync(binary + ".original", binary);
   assert.throws(() => verifyMacMetadata(f.directory, version, ["arm64"]));
@@ -235,7 +235,7 @@ test("merges only metadata, preserves block maps and uses x64 ZIP legacy fallbac
   assert.deepEqual(fs.readdirSync(output), ["latest-mac.yml"]);
   const bytes = fs.readFileSync(path.join(output, "latest-mac.yml"));
   const metadata = yaml.parse(bytes.toString());
-  assert.equal(metadata.path, name("x64", "zip"));
+  assert.equal(metadata.path, assetName("x64", "zip"));
   assert.equal(metadata.sha512, intel.metadata.files[0].sha512);
   assert.equal(metadata.size, intel.metadata.files[0].size);
   assert.equal(metadata.minimumSystemVersion, "12.0");

@@ -6,15 +6,32 @@ import path from "node:path";
 import { test } from "node:test";
 import AdmZip from "adm-zip";
 import {
-  baselineDefaultProfile, createFeedServer, digest, guardRunner, main, newReport, parseArguments,
-  regularBytes, validateAppArchive, verifyBaseline, verifyCandidate, waitForChange
+  baselineDefaultProfile,
+  createFeedServer,
+  digest,
+  guardRunner,
+  main,
+  newReport,
+  parseArguments,
+  regularBytes,
+  validateAppArchive,
+  verifyBaseline,
+  verifyCandidate,
+  waitForChange
 } from "./macos-upgrade-smoke.mjs";
 
 const appName = "LINKa. смотри.app";
 const args = (root) => [
-  "--baseline-zip", path.join(root, "baseline.zip"),
-  "--candidate-dir", path.join(root, "candidate"),
-  "--expected-version", "4.5.1", "--arch", "arm64", "--report", path.join(root, "report.json")
+  "--baseline-zip",
+  path.join(root, "baseline.zip"),
+  "--candidate-dir",
+  path.join(root, "candidate"),
+  "--expected-version",
+  "4.5.1",
+  "--arch",
+  "arm64",
+  "--report",
+  path.join(root, "report.json")
 ];
 function temporary(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "linka-upgrade-unit-"));
@@ -34,7 +51,8 @@ function candidate(t, transform = (value) => value) {
   const root = temporary(t);
   const stem = "linka.looks-4.5.1-mac-arm64";
   const files = new Map([
-    [`${stem}.zip`, appZip()], [`${stem}.dmg`, Buffer.from("synthetic DMG")],
+    [`${stem}.zip`, appZip()],
+    [`${stem}.dmg`, Buffer.from("synthetic DMG")],
     [`${stem}.dmg.blockmap`, Buffer.from("synthetic blockmap")]
   ]);
   const feed = {
@@ -43,15 +61,24 @@ function candidate(t, transform = (value) => value) {
     releaseDate: "2026-12-24T10:00:00.000Z",
     files: [".zip", ".dmg"].map((extension) => {
       const name = stem + extension;
-      return { url: name, size: files.get(name).length, sha512: digest(files.get(name), "sha512", "base64") };
+      return {
+        url: name,
+        size: files.get(name).length,
+        sha512: digest(files.get(name), "sha512", "base64")
+      };
     }),
-    path: `${stem}.zip`, sha512: digest(files.get(`${stem}.zip`), "sha512", "base64"),
+    path: `${stem}.zip`,
+    sha512: digest(files.get(`${stem}.zip`), "sha512", "base64"),
     size: files.get(`${stem}.zip`).length
   };
   files.set("latest-mac.yml", Buffer.from(JSON.stringify(feed)));
   const provenance = transform({
-    version: "4.5.1", target: "darwin-arm64", productionQualified: false,
-    genuineUpgradeQualified: false, hardwareQualified: false, published: false,
+    version: "4.5.1",
+    target: "darwin-arm64",
+    productionQualified: false,
+    genuineUpgradeQualified: false,
+    hardwareQualified: false,
+    published: false,
     files: [...files].map(([name, bytes]) => ({ name, bytes: bytes.length, sha256: digest(bytes) }))
   });
   for (const [name, bytes] of files) fs.writeFileSync(path.join(root, name), bytes);
@@ -67,16 +94,27 @@ function rewriteFeed({ root, feed, provenance }) {
 }
 function request(server, target, headers = {}, method = "GET") {
   return new Promise((resolve, reject) => {
-    const req = http.request({
-      host: "127.0.0.1", port: server.address().port, path: target, method, headers
-    }, (response) => {
-      const chunks = [];
-      response.on("data", (chunk) => chunks.push(chunk));
-      response.on("error", reject);
-      response.on("end", () => resolve({
-        status: response.statusCode, headers: response.headers, bytes: Buffer.concat(chunks)
-      }));
-    });
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port: server.address().port,
+        path: target,
+        method,
+        headers
+      },
+      (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("error", reject);
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode,
+            headers: response.headers,
+            bytes: Buffer.concat(chunks)
+          })
+        );
+      }
+    );
     req.on("error", reject);
     req.end();
   });
@@ -84,13 +122,20 @@ function request(server, target, headers = {}, method = "GET") {
 
 test("native integration refuses an ordinary Mac; no local override argument exists", () => {
   assert.throws(() => guardRunner({}, "darwin", "arm64", "arm64"), /local execution forbidden/);
-  const env = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted", ImageOS: "macos15-arm64" };
+  const env = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "github-hosted",
+    ImageOS: "macos15-arm64"
+  };
   assert.doesNotThrow(() => guardRunner(env, "darwin", "arm64", "arm64"));
   assert.doesNotThrow(() => guardRunner({ ...env, ImageOS: "macos15" }, "darwin", "x64", "x64"));
   for (const invalid of [
-    { ...env, GITHUB_ACTIONS: "false" }, { ...env, RUNNER_ENVIRONMENT: "self-hosted" },
-    { ...env, ImageOS: "ubuntu24" }, { ...env, ImageOS: "macos15-arm64-extra" }
-  ]) assert.throws(() => guardRunner(invalid, "darwin", "arm64", "arm64"));
+    { ...env, GITHUB_ACTIONS: "false" },
+    { ...env, RUNNER_ENVIRONMENT: "self-hosted" },
+    { ...env, ImageOS: "ubuntu24" },
+    { ...env, ImageOS: "macos15-arm64-extra" }
+  ])
+    assert.throws(() => guardRunner(invalid, "darwin", "arm64", "arm64"));
   assert.throws(() => guardRunner(env, "darwin", "x64", "arm64"));
   assert.throws(() => guardRunner(env, "linux", "arm64", "arm64"));
 });
@@ -99,12 +144,16 @@ test("CLI requires every unique explicit absolute input and exact version/archit
   const valid = args("/absolute");
   assert.equal(parseArguments(valid)["--arch"], "arm64");
   for (const invalid of [
-    [], valid.slice(2), [...valid, "--local", "1"], [...valid, "--arch", "x64"],
-    valid.map((value) => value === "/absolute/baseline.zip" ? "relative.zip" : value),
-    valid.map((value) => value === "arm64" ? "universal" : value),
-    valid.map((value) => value === "4.5.1" ? "3.3.1" : value),
-    valid.map((value) => value === "4.5.1" ? "4.5.1-beta.1" : value)
-  ]) assert.throws(() => parseArguments(invalid));
+    [],
+    valid.slice(2),
+    [...valid, "--local", "1"],
+    [...valid, "--arch", "x64"],
+    valid.map((value) => (value === "/absolute/baseline.zip" ? "relative.zip" : value)),
+    valid.map((value) => (value === "arm64" ? "universal" : value)),
+    valid.map((value) => (value === "4.5.1" ? "3.3.1" : value)),
+    valid.map((value) => (value === "4.5.1" ? "4.5.1-beta.1" : value))
+  ])
+    assert.throws(() => parseArguments(invalid));
 });
 
 test("regular input rejects symlinks, directories, missing and oversized files", (t) => {
@@ -148,13 +197,26 @@ test("candidate bytes are bound locally; JSON does not grant production qualific
 
 test("candidate rejects missing files, digest mismatch, mixed arch and unpinned extras", (t) => {
   for (const mutate of [
-    (value) => { value.target = "darwin-x64"; },
-    (value) => { value.files[0].sha256 = "0".repeat(64); },
-    (value) => { value.files[0].name = "linka.looks-4.5.1-mac-x64.zip"; },
-    (value) => { value.productionQualified = true; },
-    (value) => { value.files.push(value.files[0]); }
+    (value) => {
+      value.target = "darwin-x64";
+    },
+    (value) => {
+      value.files[0].sha256 = "0".repeat(64);
+    },
+    (value) => {
+      value.files[0].name = "linka.looks-4.5.1-mac-x64.zip";
+    },
+    (value) => {
+      value.productionQualified = true;
+    },
+    (value) => {
+      value.files.push(value.files[0]);
+    }
   ]) {
-    const { root } = candidate(t, (value) => { mutate(value); return value; });
+    const { root } = candidate(t, (value) => {
+      mutate(value);
+      return value;
+    });
     assert.throws(() => verifyCandidate(root, "4.5.1", "arm64"));
   }
   const missing = candidate(t);
@@ -177,7 +239,10 @@ test("candidate feed requires minimum macOS 12.0 and verifies optional primary Z
     const item = candidate(t);
     item.feed.minimumSystemVersion = minimum;
     rewriteFeed(item);
-    assert.throws(() => verifyCandidate(item.root, "4.5.1", "arm64"), /Mac updater OS floor mismatch/);
+    assert.throws(
+      () => verifyCandidate(item.root, "4.5.1", "arm64"),
+      /Mac updater OS floor mismatch/
+    );
   }
   const wrongSize = candidate(t);
   wrongSize.feed.size++;
@@ -211,12 +276,25 @@ test("app ZIP rejects traversal, symlink escapes/chains, aliases and foreign tre
     [[`${base}/link`, "/tmp/outside", 0xa1ff]],
     [[`${base}/link`, "../../../outside", 0xa1ff]],
     [[`${base}/link`, ".\u200c./outside", 0xa1ff]],
-    [[`${base}/a`, "b", 0xa1ff], [`${base}/b`, "../../outside", 0xa1ff]],
-    [[`${base}/a`, "b", 0xa1ff], [`${base}/b`, "a", 0xa1ff]],
-    [[`${base}/a`, "target", 0xa1ff], [`${base}/a/file`, "x"]],
-    [[`${base}/File`, "x"], [`${base}/file`, "y"]],
+    [
+      [`${base}/a`, "b", 0xa1ff],
+      [`${base}/b`, "../../outside", 0xa1ff]
+    ],
+    [
+      [`${base}/a`, "b", 0xa1ff],
+      [`${base}/b`, "a", 0xa1ff]
+    ],
+    [
+      [`${base}/a`, "target", 0xa1ff],
+      [`${base}/a/file`, "x"]
+    ],
+    [
+      [`${base}/File`, "x"],
+      [`${base}/file`, "y"]
+    ],
     [[`${base}/socket`, "x", 0xc1ff]]
-  ]) assert.throws(() => validateAppArchive(appZip(entries)), JSON.stringify(entries));
+  ])
+    assert.throws(() => validateAppArchive(appZip(entries)), JSON.stringify(entries));
   const oversized = Buffer.from(appZip());
   const directory = oversized.readUInt32LE(oversized.length - 6);
   oversized.writeUInt32LE(512 * 1024 ** 2, directory + 24);
@@ -234,15 +312,32 @@ test("loopback feed serves exact bytes with bounded ranges, never traversal or a
   assert.equal((await request(feed.server, "/asset.zip")).status, 404);
   feed.enable();
   assert.equal((await request(feed.server, "/asset.zip?noCache=1")).bytes.toString(), "0123456789");
-  for (const [range, expected] of [["bytes=2-4", "234"], ["bytes=8-", "89"], ["bytes=-3", "789"]]) {
+  for (const [range, expected] of [
+    ["bytes=2-4", "234"],
+    ["bytes=8-", "89"],
+    ["bytes=-3", "789"]
+  ]) {
     const response = await request(feed.server, "/asset.zip", { Range: range });
     assert.equal(response.status, 206);
     assert.equal(response.bytes.toString(), expected);
   }
-  for (const range of ["bytes=10-", "bytes=-0", "bytes=4-2", "bytes=1-2,4-5", "bytes=-", "bytes=-999999999999999999"]) {
+  for (const range of [
+    "bytes=10-",
+    "bytes=-0",
+    "bytes=4-2",
+    "bytes=1-2,4-5",
+    "bytes=-",
+    "bytes=-999999999999999999"
+  ]) {
     assert.equal((await request(feed.server, "/asset.zip", { Range: range })).status, 416);
   }
-  for (const target of ["/../asset.zip", "/%2e%2e/asset.zip", "/%61sset.zip", "//asset.zip", "/etc/passwd"]) {
+  for (const target of [
+    "/../asset.zip",
+    "/%2e%2e/asset.zip",
+    "/%61sset.zip",
+    "//asset.zip",
+    "/etc/passwd"
+  ]) {
     assert.equal((await request(feed.server, target)).status, 404);
   }
   assert.equal((await request(feed.server, "/asset.zip", {}, "POST")).status, 404);
@@ -255,8 +350,20 @@ test("event-driven wait has success, finite timeout and immediate predicate fail
   const waiting = waitForChange(root, () => fs.existsSync(file), 1000);
   fs.writeFileSync(file, "done");
   assert.equal(await waiting, true);
-  await assert.rejects(waitForChange(root, () => false, 20), { code: "DEADLINE" });
-  await assert.rejects(waitForChange(root, () => { throw new Error("predicate"); }, 1000), /predicate/);
+  await assert.rejects(
+    waitForChange(root, () => false, 20),
+    { code: "DEADLINE" }
+  );
+  await assert.rejects(
+    waitForChange(
+      root,
+      () => {
+        throw new Error("predicate");
+      },
+      1000
+    ),
+    /predicate/
+  );
 });
 
 test("refusal writes fixed secret-free failure receipt without launching native integration", async (t) => {

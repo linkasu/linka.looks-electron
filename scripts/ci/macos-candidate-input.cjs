@@ -17,7 +17,8 @@ const hex = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
 function id(value) {
   assert(
     (typeof value === "string" || typeof value === "number") &&
-      /^[1-9]\d{0,15}$/.test(String(value)) && Number.isSafeInteger(Number(value)),
+      /^[1-9]\d{0,15}$/.test(String(value)) &&
+      Number.isSafeInteger(Number(value)),
     "positive safe numeric ID required"
   );
   return String(value);
@@ -25,8 +26,10 @@ function id(value) {
 function expectations(expected) {
   assert.equal(expected.repository, REPOSITORY, "only own repository trusted");
   assert(
-    typeof expected.appSha === "string" && /^[a-f0-9]{40}$/.test(expected.appSha) &&
-      typeof expected.toolingSha === "string" && /^[a-f0-9]{40}$/.test(expected.toolingSha),
+    typeof expected.appSha === "string" &&
+      /^[a-f0-9]{40}$/.test(expected.appSha) &&
+      typeof expected.toolingSha === "string" &&
+      /^[a-f0-9]{40}$/.test(expected.toolingSha),
     "full app and tooling SHAs required"
   );
   assert(
@@ -45,7 +48,10 @@ function expectations(expected) {
     "latest-mac.yml": JSON_LIMIT,
     [`${stem}.zip.blockmap`]: 16 * MiB
   };
-  assert(Object.keys(limits).every((name) => name.length <= 100), "bounded flat names required");
+  assert(
+    Object.keys(limits).every((name) => name.length <= 100),
+    "bounded flat names required"
+  );
   return limits;
 }
 function validateOrigin(metadata, expected) {
@@ -62,10 +68,15 @@ function validateOrigin(metadata, expected) {
   assert.equal(run.head_branch, "main");
   assert.equal(run.path, WORKFLOW);
   assert.equal(run.head_sha, expected.toolingSha);
-  for (const [listing, key] of [[artifacts, "artifacts"], [jobs, "jobs"]]) {
+  for (const [listing, key] of [
+    [artifacts, "artifacts"],
+    [jobs, "jobs"]
+  ]) {
     assert(
-      Array.isArray(listing?.[key]) && Number.isSafeInteger(listing.total_count) &&
-        listing.total_count > 0 && listing.total_count <= 1000 &&
+      Array.isArray(listing?.[key]) &&
+        Number.isSafeInteger(listing.total_count) &&
+        listing.total_count > 0 &&
+        listing.total_count <= 1000 &&
         listing[key].length === listing.total_count,
       `complete bounded ${key} listing required`
     );
@@ -92,7 +103,8 @@ function validateOrigin(metadata, expected) {
   assert.equal(artifacts.artifacts.filter((item) => item.name === artifact.name).length, 1);
   assert(
     Number.isSafeInteger(artifact.size_in_bytes) &&
-      artifact.size_in_bytes > 0 && artifact.size_in_bytes <= LIMIT,
+      artifact.size_in_bytes > 0 &&
+      artifact.size_in_bytes <= LIMIT,
     "bounded candidate archive required"
   );
   assert(
@@ -104,12 +116,30 @@ function validateOrigin(metadata, expected) {
 }
 function receiptFiles(provenance, origin, expected, descriptorBytes) {
   assert(provenance && typeof provenance === "object" && !Array.isArray(provenance));
-  assert.deepEqual(Object.keys(provenance).sort(), [
-    "appSha", "target", "runtimeRunId", "runtimeRunAttempt", "artifactId", "artifactDigest",
-    "sourceSha", "runtimeSha256", "modelSha256", "productionQualified", "toolingSha",
-    "candidateRunId", "candidateRunAttempt", "version", "files", "genuineUpgradeQualified",
-    "hardwareQualified", "published"
-  ].sort(), "exact candidate receipt schema required");
+  assert.deepEqual(
+    Object.keys(provenance).sort(),
+    [
+      "appSha",
+      "target",
+      "runtimeRunId",
+      "runtimeRunAttempt",
+      "artifactId",
+      "artifactDigest",
+      "sourceSha",
+      "runtimeSha256",
+      "modelSha256",
+      "productionQualified",
+      "toolingSha",
+      "candidateRunId",
+      "candidateRunAttempt",
+      "version",
+      "files",
+      "genuineUpgradeQualified",
+      "hardwareQualified",
+      "published"
+    ].sort(),
+    "exact candidate receipt schema required"
+  );
   assert.equal(provenance.appSha, expected.appSha);
   assert.equal(provenance.toolingSha, origin.run.head_sha);
   assert.equal(provenance.candidateRunId, String(origin.run.id));
@@ -117,8 +147,12 @@ function receiptFiles(provenance, origin, expected, descriptorBytes) {
   assert.equal(provenance.version, expected.version);
   assert.equal(provenance.target, `darwin-${expected.arch}`);
   for (const flag of [
-    "productionQualified", "genuineUpgradeQualified", "hardwareQualified", "published"
-  ]) assert.equal(provenance[flag], false, "candidate is not a qualified or published release");
+    "productionQualified",
+    "genuineUpgradeQualified",
+    "hardwareQualified",
+    "published"
+  ])
+    assert.equal(provenance[flag], false, "candidate is not a qualified or published release");
   id(provenance.runtimeRunId);
   id(provenance.artifactId);
   assert(
@@ -144,13 +178,17 @@ function receiptFiles(provenance, origin, expected, descriptorBytes) {
     assert(file && typeof file === "object" && !Array.isArray(file));
     assert.deepEqual(Object.keys(file).sort(), ["bytes", "name", "sha256"]);
     assert(
-      typeof file.name === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(file.name) &&
-        Object.hasOwn(limits, file.name) && !names.has(file.name.toLowerCase()),
+      typeof file.name === "string" &&
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(file.name) &&
+        Object.hasOwn(limits, file.name) &&
+        !names.has(file.name.toLowerCase()),
       "unexpected or duplicate candidate file"
     );
     names.add(file.name.toLowerCase());
     assert(
-      Number.isSafeInteger(file.bytes) && file.bytes > 0 && file.bytes <= limits[file.name] &&
+      Number.isSafeInteger(file.bytes) &&
+        file.bytes > 0 &&
+        file.bytes <= limits[file.name] &&
         hex(file.sha256),
       "invalid candidate file hash or size"
     );
@@ -183,16 +221,23 @@ function validateArchive(bytes, origin, expected) {
   const zip = new (require("adm-zip"))(bytes);
   const entries = zip.getEntries();
   assert.equal(entries.length, count);
-  assert(entries.every((entry) => entry.header.commentLength === 0), "ZIP comments forbidden");
+  assert(
+    entries.every((entry) => entry.header.commentLength === 0),
+    "ZIP comments forbidden"
+  );
   const descriptors = entries.filter((entry) => entry.entryName === RECEIPT);
   assert.equal(descriptors.length, 1, "one candidate receipt required");
   const [entry] = descriptors;
   assert(
-    !entry.isDirectory && [0, 0x8000].includes((entry.attr >>> 16) & 0xf000) &&
-      entry.header.version < 45 && !(entry.header.flags & 1) &&
+    !entry.isDirectory &&
+      [0, 0x8000].includes((entry.attr >>> 16) & 0xf000) &&
+      entry.header.version < 45 &&
+      !(entry.header.flags & 1) &&
       [0, 8].includes(entry.header.method) &&
-      entry.header.size > 0 && entry.header.size <= JSON_LIMIT &&
-      entry.header.compressedSize > 0 && entry.header.compressedSize <= JSON_LIMIT,
+      entry.header.size > 0 &&
+      entry.header.size <= JSON_LIMIT &&
+      entry.header.compressedSize > 0 &&
+      entry.header.compressedSize <= JSON_LIMIT,
     "bounded regular unencrypted receipt required"
   );
   if (entry.header.method === 0) {
@@ -209,9 +254,11 @@ function validateArchive(bytes, origin, expected) {
   const files = receiptFiles(provenance, origin, expected, data.length);
   return {
     provenance,
-    entries: decodeArchive(bytes, [
-      ...files, { name: RECEIPT, bytes: data.length, sha256: digest(data) }
-    ], LIMIT)
+    entries: decodeArchive(
+      bytes,
+      [...files, { name: RECEIPT, bytes: data.length, sha256: digest(data) }],
+      LIMIT
+    )
   };
 }
 function stageInput(metadata, bytes, expected, parent) {
@@ -261,8 +308,16 @@ function readRegular(file, maximum) {
 }
 function main(args) {
   const required = [
-    "--run", "--artifact", "--artifacts", "--jobs", "--app-sha", "--tooling-sha",
-    "--version", "--arch", "--repository", "--run-id"
+    "--run",
+    "--artifact",
+    "--artifacts",
+    "--jobs",
+    "--app-sha",
+    "--tooling-sha",
+    "--version",
+    "--arch",
+    "--repository",
+    "--run-id"
   ];
   const allowed = [...required, "--zip", "--output-parent", "--origin-only"];
   const options = {};
@@ -274,7 +329,10 @@ function main(args) {
     );
     options[args[i]] = args[i + 1];
   }
-  assert(required.every((key) => Object.hasOwn(options, key)), "all expectation inputs required");
+  assert(
+    required.every((key) => Object.hasOwn(options, key)),
+    "all expectation inputs required"
+  );
   const originOnly = Object.hasOwn(options, "--origin-only");
   if (originOnly) {
     assert.equal(options["--origin-only"], "true");
@@ -284,9 +342,9 @@ function main(args) {
   }
   const metadata = {};
   for (const key of ["run", "artifact", "artifacts", "jobs"]) {
-    metadata[key] = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(
-      readRegular(options[`--${key}`], 16 * MiB)
-    ));
+    metadata[key] = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(readRegular(options[`--${key}`], 16 * MiB))
+    );
   }
   const expected = {
     repository: options["--repository"],

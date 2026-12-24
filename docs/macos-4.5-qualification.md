@@ -59,6 +59,14 @@ Their Info.plist minimum macOS is 12.0, matching the current Electron baseline.
 Candidate metadata and native predictor builds explicitly retain that floor;
 installation on physical macOS 12 hardware is not claimed.
 
+GitHub could not allocate ARM macOS 15 runners for runs `51571752828` and
+`51572816522`: the jobs had no executed steps and capacity-constraint annotations.
+Their Intel runtime jobs passed, including the 12.0 deployment-target check.
+The ARM workflows now select the documented standard native `macos-26` image
+instead; Intel remains `macos-15-intel`. This is a runner-pool change, not Rosetta,
+a paid larger runner or a relaxed architecture/OS-floor gate. ARM capacity and
+the new image still need a successful run.
+
 ## Upgrade diagnostic prepared, not yet executed
 
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can

@@ -14,7 +14,7 @@ test("macOS runtime workflow is native, pinned, read-only and never grants appro
   assert.match(workflow, /pull_request:\n {4}paths:/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /permissions:\n {2}contents: read/);
-  assert.match(workflow, /runner: macos-15\n\s+target: aarch64-apple-darwin/);
+  assert.match(workflow, /runner: macos-26\n\s+target: aarch64-apple-darwin/);
   assert.match(workflow, /runner: macos-15-intel\n\s+target: x86_64-apple-darwin/);
   assert.match(workflow, new RegExp(`SOURCE_SHA: ${source}`));
   assert.match(workflow, /repository: linkasu\/linka\.predictor-rust/);
