@@ -32,7 +32,7 @@ be advanced to 4.5.1 before final candidate qualification and publication.
   real ET5 run passed too (2 tests, 7.2 seconds), including strict test-owned helper
   cleanup by UID, complete executable path and exact arguments. The test now
   accepts an explicitly selected packaged executable and checks its version and
-   native architecture; that signed-byte mode has not yet been executed.
+  native architecture; that signed-byte mode has not yet been executed.
 - After the Playwright environment type fix, the current ET5 hardware and Bubble
   lifecycle suites passed together: 4/4 tests, 19.4 seconds. The helper used its
   normal resolver and no gaze coordinates were recorded. This remains development
