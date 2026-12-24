@@ -32,10 +32,10 @@ const state = (overrides: Partial<BubbleSnapshot> = {}): BubbleSnapshot => ({
   ...overrides
 });
 const wrappers: ReturnType<typeof mount>[] = [];
-function render(isWindows = true) {
+function render(isWindows = true, isMacOS = false) {
   const wrapper = mount(SystemInteractionSettings, {
     global: {
-      provide: { platform: { isWindows } },
+      provide: { platform: { isWindows, isMacOS } },
       stubs: { VCheckbox: Checkbox, VSlider: Slider, VBtn: Button }
     }
   });
@@ -57,12 +57,18 @@ afterEach(() => {
 });
 
 describe("bubble settings", () => {
-  it("does not contact Windows IPC on unsupported platforms", async () => {
+  it("does not contact Bubble IPC on unsupported platforms", async () => {
     const wrapper = render(false);
     await flushPromises();
-    expect(wrapper.text()).toContain("только в Windows");
+    expect(wrapper.text()).toContain("Windows и macOS");
     expect(ipc.invoke).not.toHaveBeenCalled();
     expect(ipc.on).not.toHaveBeenCalled();
+  });
+  it("loads the same Bubble controls and defaults on macOS", async () => {
+    const wrapper = render(false, true);
+    await flushPromises();
+    expect(ipc.invoke.mock.calls).toEqual([["bubble:getState"]]);
+    expect(wrapper.get('[data-testid="bubble-status"]').text()).toContain("выключено");
   });
 
   it("subscribes before reading and never writes on mount", async () => {

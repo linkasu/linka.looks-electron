@@ -1,0 +1,168 @@
+# macOS 4.5: qualification in progress
+
+This is an evidence ledger, not release approval. Public delivery remains Windows
+4.5.0 / macOS 3.3.1 until signed candidates, genuine upgrade and publication gates
+succeed. Target application release: 4.5.1.
+
+The source version temporarily remains 4.5.0 to produce a signed, build-only
+Bubble upgrade baseline from the new code and Tobii 0.2.20. No release or tag is
+created for that baseline; the existing public v4.5.0 remains immutable. After
+capturing that baseline's exact origin and bytes, the final source version must
+be advanced to 4.5.1 before final candidate qualification and publication.
+
+## Confirmed on 24 December 2026
+
+- Public Latest is `v4.5.0`, release ID `492837035`; its `latest-mac.yml` still
+  advertises 3.3.1. No public application feed was changed.
+- Native Darwin predictor builds and public `base-ru-v1` protocol checks passed on
+  both ARM64 and Intel: Actions runs `51556287115` and `51563010176`.
+  Runtime source: `ec07b2cd49c1c2c684e6643f0dab75cf5895ebca`.
+  These PR artifacts are diagnostic inputs, not production-approved resources.
+- The Mac development Bubble lifecycle test passed: main exit, reconnection to
+  the same agent and owned fixture cleanup.
+- A connected Eye Tracker 5 (`2104:0313`) on the Apple M4 Mac delivered real gaze
+  to the main application and Bubble. After main exit, a newly created observer
+  received fresh gaze; reopening the application reused the agent.
+  Command: `TOBII_HARDWARE_ACCEPTANCE=1 npx playwright test tests/e2e/bubble-hardware.spec.ts`.
+  The probe passed with Tobii integration 0.2.18 and again after installing the
+  released 0.2.20 archive (1 passed, 6.1 seconds). Both use local development code;
+  neither qualifies final signed release bytes.
+- The strengthened hardware test no longer prestarts a development helper:
+  BackWatch starts it through the application's normal resource resolver. That
+  real ET5 run passed too (2 tests, 7.2 seconds), including strict test-owned helper
+  cleanup by UID, complete executable path and exact arguments. The test now
+  accepts an explicitly selected packaged executable and checks its version and
+  native architecture; that signed-byte mode has not yet been executed.
+- After the Playwright environment type fix, the current ET5 hardware and Bubble
+  lifecycle suites passed together: 4/4 tests, 19.4 seconds. The helper used its
+  normal resolver and no gaze coordinates were recorded. This remains development
+  evidence, not signed-byte acceptance.
+- Earlier hardware probes failed and were not accepted: a bundled dependency
+  bypassed the test boundary and left a test-owned USB helper; a later probe
+  connected without confirming fresh gaze. The test-owned helper was identified
+  by its command, UID and isolated test-profile environment before termination.
+  The tracker main subpath is now external, and deterministic tests assert their
+  fixture installation. A subsequent operator-present hardware probe passed.
+- Independent short Unix control sockets reject public/symlink profiles and
+  endpoints. Update preparation waits for remote agent shutdown, not just its
+  acknowledgement; timeout prevents installation.
+
+## Shared integration releases
+
+- `0.2.18`: read-only observer, shared/rebased software calibration, preserved
+  source timestamps; three-platform CI passed, PR `linka-tobii-electron#2`.
+- `0.2.19`: one Darwin helper owner using a kernel-held BSD lock, stale recovery,
+  internal native loader and dev-only build tooling; three-platform source CI
+  passed, PR `linka-tobii-electron#3`. GitHub TGZ release failed its _packed test_:
+  the test incorrectly required package-lock.json, which npm omits from packages.
+  Existing immutable tags/packages were not moved or overwritten.
+- `0.2.20`: fixes that test distinction and adds packed-layout testing to CI
+  before tagging. Runtime code is unchanged from 0.2.19. Published Release run
+  `51567848842` passed. Archive asset `933904852`: 1166652 bytes, SHA256
+  `998f0e7c2e4653f3a089ba6b9987d0b13bf167a295837c010703c706a955c337`.
+  The application uses this exact release URL/integrity. A fresh production-only
+  npm audit reported zero vulnerabilities; the lock contains no production
+  node-gyp/make-fetch-happen/cacache/glob or installed native-source subpackage.
+
+Both published 3.3.1 ZIPs were downloaded and matched their pinned sizes/SHA256.
+Their Info.plist minimum macOS is 12.0, matching the current Electron baseline.
+Candidate metadata and native predictor builds explicitly retain that floor;
+installation on physical macOS 12 hardware is not claimed.
+
+GitHub could not allocate ARM macOS 15 runners for runs `51571752828` and
+`51572816522`: the jobs had no executed steps and capacity-constraint annotations.
+Their Intel runtime jobs passed, including the 12.0 deployment-target check.
+The ARM workflows now select the documented standard native `macos-26` image
+instead; Intel remains `macos-15-intel`. This is a runner-pool change, not Rosetta,
+a paid larger runner or a relaxed architecture/OS-floor gate. PR run `51582343310`
+subsequently obtained an ARM runner: both native runtime jobs passed, including
+the 12.0 deployment-target check. Production
+resources still require the separate successful own-main manual workflow;
+these PR artifacts do not grant approval.
+
+Windows CI `51576551186` passed static/unit checks but failed the existing packaged
+editor save assertion: the archive still referenced `old.png`. Ten runs of the
+unchanged scenario against the Mac production bundle passed; this does not
+reproduce or dismiss the Windows failure. The original Windows trace lacked DOM
+and IPC evidence. Diagnostic run `51582343205` passed 20 native Windows tests;
+all ten pre-save snapshots and all twenty save calls had zero pending images,
+with no old-image save or IPC error. That does not establish the original cause.
+The dedicated Windows stand could not be reached by MCP or its DNS name.
+
+A separate deterministic reproduction exposed a test-helper bug: a hidden
+image-rendering window could receive Bubble IPC instead of the main window and
+mask the primary failure during cleanup. The focused test failed before the
+helper fix; both Bubble lifecycle tests passed afterward. Packaged tests now
+require an initial image, wait for the generation control to become enabled,
+use the direct Save button and require the success message, retaining every
+archive/media assertion. The stateful dialog unit suite passed 8/8 and the
+hardened Mac production-bundle editor loop passed 10/10. Production code was not
+changed for this hardening.
+
+Post-hardening Windows CI `51589684162` passed its Windows job: 50 E2E tests
+passed (one hardware test skipped) and the repeated packaged suite passed 20/20.
+The run's separate typecheck failed on a Playwright environment value; the fix
+uses the dependency's existing empty-string fallback for the real helper and
+the current ET5/lifecycle suites passed with it. Temporary IPC probes,
+fault-injection branches and `[DEBUG-ll-image]` code were removed. The native CI
+loop is restored to one pass before final qualification. Exact-head static and
+native checks remain required.
+
+Pre-signing review found an invalid Python indentation in the candidate DMG
+verification block. A contract test now decodes the YAML and parses that exact
+heredoc without executing it: RED before the indentation fix, then 8/8 candidate
+contracts passed. DMG signature, Gatekeeper, mounted payload and detach checks
+remain mandatory. This does not claim that signing or notarization has run.
+
+## Upgrade diagnostic prepared, not yet executed
+
+The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
+relaunch without test-profile environment variables, so only a fresh native
+GitHub-hosted Mac may use its disposable default profile. Disabled V3 telemetry
+is seeded before even the discovery launch. Neither baseline nor candidate code
+is patched; only the initial baseline installation is copied. Squirrel must
+replace it at the same path and preserve the synthetic legacy archive, media,
+unknown settings and consent.
+
+The diagnostic also seeds both legacy Tobii calibration files with synthetic
+bytes in its exclusively claimed profile. It compares each file's SHA-256 after
+the updater handoff and after final application close. The pure regression
+rejects changing or deleting either file; the focused upgrade suite passed 15/15.
+Real calibration preservation through Squirrel remains unqualified until the
+hosted native diagnostic succeeds.
+
+The pinned ARM64 and Intel baseline ZIPs both pass the bounded archive parser.
+Pure tests cover unsafe archives, local feed paths/ranges, deadlines and local
+execution refusal. This is not a successful GUI or updater run.
+
+Candidate ingestion verifies actual GitHub run/job/artifact origins, the current
+attempt, archive digest and every approved file before staging. The diagnostic
+workflow repeats that origin check after execution; JSON claims alone do not
+qualify a candidate. Its reports always retain `productionQualified:false`.
+
+The publisher now explicitly refuses 4.5.1 and later at both preparation and
+write boundaries until combined Windows/macOS qualification is implemented.
+Windows-only success, even for a prerelease, cannot silently carry forward 3.3.1.
+
+## Required before publication
+
+- [x] Final integration TGZ and clean production dependency audit, bound to its
+      actual bytes; no vulnerability waivers or installed native build chain.
+- [ ] Exact-head application CI, including Windows regressions and Mac trust-boundary tests.
+- [ ] Native Intel/ARM signed DMG and ZIP, notarization, Gatekeeper, native
+      resource architecture and unchanged ZIP payload verification.
+- [ ] Genuine 3.3.1-to-final-candidate update preserving legacy sets, media and settings.
+- [ ] Include both legacy Tobii calibration files in that preservation check:
+      `tobiifree-calibration.bin` and `tobiifree-software-calibration.json` under
+      userData. The pinned 3.3.1 ARM ZIP contains Tobii 0.2.16 with these paths;
+      the current upgrade diagnostic has not yet qualified their preservation.
+- [ ] Update with an active Bubble agent from a signed lower-version test build.
+- [ ] Repeat actual ET5 acceptance on the final signed ARM64 application, including
+      disconnect/reconnect, focus and click-through checks.
+- [ ] Qualify and combine both architecture feeds before exact-byte publication;
+      never carry forward 3.3.1 as a new Mac qualification.
+- [ ] Public download verification and an exercised rollback procedure.
+
+Intel native CI is not a physical Intel/Tobii test. ET4C, physical Intel gaze,
+minimum-OS installation and all monitor arrangements are not claimed as tested.
+The existing Mac USB helper targets Eye Tracker 5; no new ET4C driver is included.

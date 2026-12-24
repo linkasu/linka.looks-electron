@@ -11,11 +11,11 @@ function fixture() {
         "node_modules/vue": { version: "3.5.44" },
         "node_modules/@vue/server-renderer": { version: "3.5.44" },
         "node_modules/@linkasu/tobii-electron": {
-          version: "0.2.17",
+          version: "0.2.20",
           resolved:
-            "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.17/linkasu-tobii-electron-0.2.17.tgz",
+            "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz",
           integrity:
-            "sha512-LqhUCB90euN/QR/aGY9A+mP7j7Wq8no2qrxN682JvrxV7oP8IQx/9/VxU6u3cAe6DFHbi39J3R+N0swgLrjmgQ=="
+            "sha512-yufRSOOczxIdcYAornz3TytKRfCQf+FbD8ZuqrS9qj02sPJrr1xs8hy2pMtUphwP9s+gVqLXEXoDxACmGbeg0w=="
         },
         "node_modules/readdir-glob/node_modules/minimatch": { version: "11.0.13" },
         "node_modules/archiver": { version: "8.0.0" },
@@ -55,7 +55,7 @@ function fixture() {
           {
             path: "node_modules/@linkasu/tobii-electron/package.json",
             name: "@linkasu/tobii-electron",
-            version: "0.2.17"
+            version: "0.2.20"
           }
         ]
       }
@@ -86,7 +86,7 @@ test("binds a clean audit to inventory, exact lock and provenance without accept
   assert.equal(result.sourceSubpackages[0].classification, "SOURCE_SUBPACKAGE");
   assert.equal(
     result.sourceSubpackages[0].parentArchiveSha256,
-    "10a66998baa78e273a5d33ce183f2a18d22bd660561dcd07e5662d5cfc292fb2"
+    "998f0e7c2e4653f3a089ba6b9987d0b13bf167a295837c010703c706a955c337"
   );
 });
 
@@ -130,6 +130,19 @@ test("root application version is generic but exact across lock, ASAR and instal
 });
 
 for (const [name, mutate] of [
+  [
+    "previously reviewed but superseded Tobii archive",
+    (f) =>
+      changeLock(f, (packages) => {
+        packages["node_modules/@linkasu/tobii-electron"] = {
+          version: "0.2.17",
+          resolved:
+            "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.17/linkasu-tobii-electron-0.2.17.tgz",
+          integrity:
+            "sha512-LqhUCB90euN/QR/aGY9A+mP7j7Wq8no2qrxN682JvrxV7oP8IQx/9/VxU6u3cAe6DFHbi39J3R+N0swgLrjmgQ=="
+        };
+      })
+  ],
   [
     "source subpackage without packaged parent",
     (f) => {

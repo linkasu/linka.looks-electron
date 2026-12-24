@@ -2,6 +2,18 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+test("the shared packaging configuration matches the pinned builder schema", async () => {
+  const builderRequire = require("node:module").createRequire(require.resolve("electron-builder"));
+  const { validateConfiguration } = builderRequire("app-builder-lib/out/util/config/config");
+  await validateConfiguration(require("../../package.json").build, { isEnabled: false });
+});
+test("the macOS updater retains the verified 3.3.1 minimum system version", () => {
+  const { build } = require("../../package.json");
+  assert.equal(build.mac.minimumSystemVersion, "12.0");
+  assert.equal(build.mac.releaseInfo?.minimumSystemVersion, undefined);
+  assert.equal(build.releaseInfo?.minimumSystemVersion, undefined);
+  assert.equal(build.win.releaseInfo?.minimumSystemVersion, undefined);
+});
 const workflow = fs.readFileSync(
   path.join(__dirname, "../../.github/workflows/macos-candidate.yml"),
   "utf8"

@@ -30,6 +30,14 @@ function verifyNotes(notes, version) {
 function notesRequirePrerelease(notes) {
   return /^<!-- release-channel: prerelease -->$/m.test(notes);
 }
+function requireLegacyPublicationVersion(version) {
+  const [major, minor, patch] = version.split(".").map(Number);
+  // shortcut: 4.5.1+ stays blocked until combined Mac qualification replaces legacy publication.
+  assert(
+    major < 4 || (major === 4 && (minor < 5 || (minor === 5 && patch === 0))),
+    "4.5.1+ requires combined Windows/macOS qualification; legacy 3.3.1 carry-forward is forbidden"
+  );
+}
 function verifyPrepared(directory) {
   assert(fs.lstatSync(directory).isDirectory(), "regular publication directory required");
   const stat = fs.lstatSync(path.join(directory, "publication.json"));
@@ -41,6 +49,7 @@ function verifyPrepared(directory) {
   assert.equal(m.schema, "linka-release-publication-v1");
   assert.equal(m.repository, REPOSITORY);
   assert(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(m.version));
+  requireLegacyPublicationVersion(m.version);
   assert.equal(m.tag, `v${m.version}`);
   assert.equal(typeof m.prerelease, "boolean", "publication prerelease must be boolean");
   assert(/^[a-f0-9]{40}$/.test(m.appSha));
@@ -205,6 +214,7 @@ module.exports = {
   verifyPrepared,
   verifyNotes,
   notesRequirePrerelease,
+  requireLegacyPublicationVersion,
   extractQualification,
   fileRecord,
   digest,

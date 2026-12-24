@@ -1,7 +1,7 @@
 <template>
   <section aria-labelledby="settings-system-interaction" class="mt-4">
     <h2 id="settings-system-interaction" class="text-subtitle-1 mb-2">Взаимодействие с системой</h2>
-    <p v-if="!supported">Точка взгляда доступна только в Windows.</p>
+    <p v-if="!supported">Точка взгляда доступна в Windows и macOS.</p>
     <template v-else>
       <v-checkbox
         :model-value="preferences.enabled"
@@ -71,7 +71,8 @@ import {
 } from "@/common/bubble/contract";
 
 type AppearanceKey = "diameter" | "brightness" | "smoothness";
-const supported = inject<PlatformHelper>("platform", platform).isWindows;
+const currentPlatform = inject<PlatformHelper>("platform", platform);
+const supported = currentPlatform.isWindows || currentPlatform.isMacOS;
 const snapshot = ref<BubbleSnapshot>();
 const busy = ref(false);
 const error = ref("");

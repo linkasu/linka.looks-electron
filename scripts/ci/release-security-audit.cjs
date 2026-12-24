@@ -19,11 +19,11 @@ const nodes = {
 };
 const tobiiArchive = {
   resolved:
-    "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.17/linkasu-tobii-electron-0.2.17.tgz",
+    "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz",
   integrity:
-    "sha512-LqhUCB90euN/QR/aGY9A+mP7j7Wq8no2qrxN682JvrxV7oP8IQx/9/VxU6u3cAe6DFHbi39J3R+N0swgLrjmgQ==",
-  size: 1157232,
-  sha256: "10a66998baa78e273a5d33ce183f2a18d22bd660561dcd07e5662d5cfc292fb2"
+    "sha512-yufRSOOczxIdcYAornz3TytKRfCQf+FbD8ZuqrS9qj02sPJrr1xs8hy2pMtUphwP9s+gVqLXEXoDxACmGbeg0w==",
+  size: 1166652,
+  sha256: "998f0e7c2e4653f3a089ba6b9987d0b13bf167a295837c010703c706a955c337"
 };
 const nativeSourcePath =
   "node_modules/@linkasu/tobii-electron/native/tobiifree-native/package.json";
@@ -51,7 +51,7 @@ for (const name of [
   "@vue/shared"
 ])
   versions[name] = ["3.5.44"];
-versions["@linkasu/tobii-electron"] = ["0.2.17"];
+versions["@linkasu/tobii-electron"] = ["0.2.20"];
 versions["node-gyp-build"] = ["4.8.4"];
 versions.usb = ["2.17.0"];
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -130,7 +130,7 @@ function verify({ inventory, audit, provenance, lock }) {
             (parent) =>
               parent.path === "node_modules/@linkasu/tobii-electron/package.json" &&
               parent.name === "@linkasu/tobii-electron" &&
-              parent.version === "0.2.17"
+              parent.version === "0.2.20"
           ),
           "source subpackage missing pinned packaged parent"
         );
