@@ -5,7 +5,12 @@ const path = require("node:path");
 test("the shared packaging configuration matches the pinned builder schema", async () => {
   const builderRequire = require("node:module").createRequire(require.resolve("electron-builder"));
   const { validateConfiguration } = builderRequire("app-builder-lib/out/util/config/config");
-  await validateConfiguration(require("../../package.json").build, { isEnabled: false });
+  const build = require("../../package.json").build;
+  await validateConfiguration(build, { isEnabled: false });
+  await validateConfiguration(
+    { ...build, dmg: { ...build.dmg, sign: true }, artifactBuildCompleted: async () => {} },
+    { isEnabled: false }
+  );
 });
 test("the macOS updater retains the verified 3.3.1 minimum system version", () => {
   const { build } = require("../../package.json");
@@ -52,6 +57,35 @@ test("native rebuilds use C++17 only in the build step", () => {
   assert.equal(build.env.CXXFLAGS, "-std=c++17");
   assert.equal(job.env.CXXFLAGS, undefined);
   assert.doesNotMatch(workflow, /sed .*binding\.gyp|writeFileSync\([^)]*binding\.gyp/);
+});
+test("DMGs are signed and finalized by the awaited artifact hook", () => {
+  const vm = require("node:vm");
+  const template = /const config = (`[\s\S]*?`);/.exec(workflow);
+  assert(template, "generated builder configuration required");
+  const tooling = path.resolve("fixture-tooling");
+  const source = vm.runInNewContext(template[1], { path, tooling, JSON });
+  const original = {
+    files: ["immutable app files"],
+    dmg: { title: "preserved", writeUpdateInfo: true }
+  };
+  const notarize = async () => {};
+  const module = { exports: {} };
+  vm.runInNewContext(source, {
+    module,
+    require: (name) => {
+      if (name === "node:path") return path;
+      if (name === "node:child_process")
+        return { execFileSync: () => assert.fail("unexpected build execution") };
+      if (name === path.join(tooling, "scripts/ci/macos-single-build.cjs")) return original;
+      assert.equal(name, path.join(tooling, "scripts/ci/macos-dmg-notarize.cjs"));
+      return notarize;
+    }
+  });
+  assert.equal(module.exports.dmg.sign, true);
+  assert.equal(module.exports.dmg.title, original.dmg.title);
+  assert.equal(module.exports.dmg.writeUpdateInfo, true);
+  assert.equal(module.exports.files, original.files);
+  assert.equal(module.exports.artifactBuildCompleted, notarize);
 });
 test("one native build preserves original config and does not invoke Windows prehook", () => {
   assert.match(workflow, /runner: macos-26\n\s+arch: arm64/);
