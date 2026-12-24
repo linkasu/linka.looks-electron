@@ -44,7 +44,6 @@ jobs:
       EXPECTED_ARCH: ${{ matrix.arch }}
       RUNTIME_TARGET: ${{ matrix.target }}
       APP_DIRECTORY: ${{ matrix.directory }}
-      MACOS_EVIDENCE_ROOT: ${{ runner.temp }}/macos-evidence
     defaults:
       run:
         shell: bash
@@ -61,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "MACOS_EVIDENCE_ROOT=$RUNNER_TEMP/macos-evidence" >> "$GITHUB_ENV"
           node <<'NODE'
           const assert = require("node:assert/strict");
           assert(/^[a-f0-9]{40}$/.test(process.env.APP_SHA), "full app SHA required");

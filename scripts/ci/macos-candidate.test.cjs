@@ -2,10 +2,16 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const workflow = fs.readFileSync(path.join(__dirname, "../../.github/workflows/macos-candidate.yml"), "utf8");
+const workflow = fs.readFileSync(
+  path.join(__dirname, "../../.github/workflows/macos-candidate.yml"),
+  "utf8"
+);
 test("candidate is manual own-main build only, not a publisher", () => {
   assert.match(workflow, /workflow_dispatch:/);
-  assert.doesNotMatch(workflow, /pull_request:|workflow_run:|contents: write|gh release|skipSigning/);
+  assert.doesNotMatch(
+    workflow,
+    /pull_request:|workflow_run:|contents: write|gh release|skipSigning/
+  );
   assert.match(workflow, /github\.repository == 'linkasu\/linka\.looks-electron'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /environment: release-production/);
