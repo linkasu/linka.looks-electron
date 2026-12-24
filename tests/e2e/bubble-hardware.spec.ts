@@ -174,14 +174,15 @@ async function stopOwnedHelper(
   if (stale) {
     if ((await readHelperPid(context)) !== undefined) throw ownershipError();
     const current = ownedSocket(context);
-    if (!processGone(pid) || (current && (current.ino !== stale.ino || current.dev !== stale.dev))) {
+    if (
+      !processGone(pid) ||
+      (current && (current.ino !== stale.ino || current.dev !== stale.dev))
+    ) {
       throw ownershipError();
     }
     if (current) unlinkSync(identity.socket);
   }
-  await expect
-    .poll(() => processGone(pid) && !ownedSocket(context), { timeout: 5000 })
-    .toBe(true);
+  await expect.poll(() => processGone(pid) && !ownedSocket(context), { timeout: 5000 }).toBe(true);
 }
 
 test("helper cleanup matches only the exact owned process identity (synthetic)", () => {
@@ -266,10 +267,13 @@ test("real Tobii feeds cards and independent macOS Bubble without recording coor
     app = await launchTestElectron(context, true);
     launchPending = false;
     await expect
-      .poll(async () => {
-        servicePid = await readHelperPid(context);
-        return servicePid !== undefined;
-      }, { timeout: 15000 })
+      .poll(
+        async () => {
+          servicePid = await readHelperPid(context);
+          return servicePid !== undefined;
+        },
+        { timeout: 15000 }
+      )
       .toBe(true);
     const page = await firstTestWindow(app);
     const version = await page.evaluate(() =>
