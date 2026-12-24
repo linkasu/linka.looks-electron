@@ -20,7 +20,7 @@ test("candidate is manual own-main build only, not a publisher", () => {
   assert.match(workflow, /persist-credentials: false/);
 });
 test("one native build preserves original config and does not invoke Windows prehook", () => {
-  assert.match(workflow, /runner: macos-15\n\s+arch: arm64/);
+  assert.match(workflow, /runner: macos-26\n\s+arch: arm64/);
   assert.match(workflow, /runner: macos-15-intel\n\s+arch: x64/);
   assert.equal((workflow.match(/node_modules\/\.bin\/electron-builder --mac/g) || []).length, 1);
   assert.match(workflow, /--publish never/);
