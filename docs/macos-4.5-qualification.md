@@ -254,6 +254,23 @@ forbidden, every existing PASS gate remains required, and this instrumentation
 does not fix or waive the native failure. A new trusted-main diagnostic against
 the same signed bytes is required before extending the Bubble upgrade scenario.
 
+Replay `51671771505`, attempt 1, used main tooling `f72ea90` and the same signed
+candidate. Intel again confirmed replacement and relaunch, then recorded
+`stop-relaunched / owned-process-cleanup / exitCode:1`; final cleanup reported the
+same operation. ARM64 executed no steps because no hosted runner was acquired.
+
+The exact Python cleanup body reproduced `AttributeError: __enter__` locally:
+the system's Python 3.9.6 `select.kqueue()` is not a context manager. This fails
+before PID registration; no permission bypass or updater change is needed.
+Wrapping it in standard-library `contextlib.closing()` preserves the existing
+fresh UID/path census, TERM/KILL deadlines, three-wave limit and final empty
+census assertion. The native regression uses two exclusively owned Node process
+fixtures, waits for explicit readiness, terminates only the selected installation
+and verifies that the other process survives and repeated cleanup succeeds.
+It failed on the original Python body and passed with the fix. The workflow now
+runs that focused native regression before candidate download. A complete
+genuine updater PASS with this correction is still required.
+
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
 relaunch without test-profile environment variables, so only a fresh native
 GitHub-hosted Mac may use its disposable default profile. Disabled V3 telemetry

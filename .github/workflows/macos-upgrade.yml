@@ -83,6 +83,9 @@ jobs:
           git merge-base --is-ancestor "$APP_SHA" "$GITHUB_SHA"
       - name: Install trusted root dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
+      - name: Verify owned-process cleanup on the native runner
+        run: >-
+          node --test --test-name-pattern="owned-process cleanup" scripts/ci/macos-upgrade-smoke.test.mjs
       - name: Prepare bounded read-only metadata fetcher
         run: |
           set -euo pipefail
