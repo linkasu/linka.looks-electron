@@ -4,6 +4,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { once } from "node:events";
+import { spawn, spawnSync } from "node:child_process";
 import AdmZip from "adm-zip";
 import {
   baselineDefaultProfile,
@@ -16,6 +18,7 @@ import {
   newReport,
   parseArguments,
   regularBytes,
+  stopProcessesPython,
   validateAppArchive,
   verifyBaseline,
   verifyCalibration,
@@ -490,6 +493,72 @@ test("real subprocess failure exposes its exit status but never stderr or argume
   });
   assert(!JSON.stringify(failureDiagnostic("stop-relaunched", error)).includes(secret));
 });
+
+test(
+  "owned-process cleanup terminates only its native fixture",
+  {
+    skip: process.platform !== "darwin",
+    timeout: 30000
+  },
+  async (t) => {
+    const root = temporary(t);
+    const children = [];
+    const launch = async (directory) => {
+      fs.mkdirSync(directory, { mode: 0o700 });
+      const executable = path.join(directory, "fixture-node");
+      fs.copyFileSync(process.execPath, executable);
+      fs.chmodSync(executable, 0o700);
+      const child = spawn(
+        executable,
+        ["-e", 'process.stdout.write("fixture-ready"); process.stdin.resume();'],
+        { stdio: ["pipe", "pipe", "ignore"] }
+      );
+      const exited = once(child, "exit", { signal: AbortSignal.timeout(25000) });
+      children.push({ child, exited, executable });
+      await once(child, "spawn");
+      const ready = await Promise.race([
+        once(child.stdout, "data", { signal: AbortSignal.timeout(5000) }),
+        exited.then(() => {
+          throw new Error("Native fixture exited before readiness");
+        })
+      ]);
+      assert.equal(ready[0].toString(), "fixture-ready");
+      return child;
+    };
+    try {
+      const bundle = path.join(root, "Owned fixture");
+      await launch(bundle);
+      const unrelated = await launch(path.join(root, "Other fixture"));
+      const stop = () => {
+        const result = spawnSync(
+          "/usr/bin/python3",
+          ["-c", stopProcessesPython, bundle, String(process.getuid())],
+          { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] }
+        );
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 0, result.stderr);
+      };
+      stop();
+      await children[0].exited;
+      assert.equal(children[0].child.signalCode, "SIGTERM");
+      stop();
+      const census = spawnSync("/bin/ps", ["-p", String(unrelated.pid), "-o", "uid=,comm="], {
+        encoding: "utf8",
+        timeout: 5000
+      });
+      assert.equal(census.status, 0);
+      const match = census.stdout.trim().match(/^(\d+)\s+(.+)$/);
+      assert(match);
+      assert.equal(Number(match[1]), process.getuid());
+      assert.equal(match[2], children[1].executable);
+    } finally {
+      for (const { child, exited } of children) {
+        child.stdin.destroy();
+        await exited;
+      }
+    }
+  }
+);
 
 test("refusal writes fixed secret-free failure receipt without launching native integration", async (t) => {
   const root = temporary(t);

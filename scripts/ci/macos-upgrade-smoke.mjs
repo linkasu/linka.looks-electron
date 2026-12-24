@@ -520,8 +520,8 @@ function verifyBundle(bundle, version, arch) {
 
 // kqueue observes non-child ShipIt-relaunched processes without sleep/poll loops.
 // Each signal is limited to current UID + fresh OS-reported executable path in our installation.
-const stopProcessesPython = `
-import os, select, signal, subprocess, sys, time
+export const stopProcessesPython = `
+import contextlib, os, select, signal, subprocess, sys, time
 root, uid = sys.argv[1], int(sys.argv[2])
 assert uid == os.getuid() and os.path.isabs(root) and root != "/"
 def owned():
@@ -544,7 +544,7 @@ def wait(kq, pending, seconds):
 for wave in range(3):
     processes = owned()
     if not processes: break
-    with select.kqueue() as kq:
+    with contextlib.closing(select.kqueue()) as kq:
         pending = set()
         for pid, executable in processes.items():
             try:

@@ -93,6 +93,21 @@ test("selected version is read with git show and both lock contracts, not checke
   assert.doesNotMatch(source, /electron\/install\.js|npm run|npx playwright|ELECTRON_RUN_AS_NODE/);
 });
 
+test("native owned-process regression runs before any candidate download", () => {
+  const probe = step("Verify owned-process cleanup on the native runner");
+  assert.equal(
+    probe.run,
+    'node --test --test-name-pattern="owned-process cleanup" scripts/ci/macos-upgrade-smoke.test.mjs'
+  );
+  assert.equal(probe.if, undefined);
+  assert.equal(probe["continue-on-error"], undefined);
+  assert(
+    steps.indexOf(probe) >
+      steps.indexOf(step("Install trusted root dependencies without lifecycle scripts"))
+  );
+  assert(steps.indexOf(probe) < steps.indexOf(step("Prepare bounded read-only metadata fetcher")));
+});
+
 test("complete metadata pagination is bounded, duplicate-free and selects the exact attempt", () => {
   const fetcher = step("Prepare bounded read-only metadata fetcher").run;
   assert.match(fetcher, /page <= 10/);
