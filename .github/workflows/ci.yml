@@ -65,6 +65,19 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
       - run: npm run format:check
+        id: formatting
+      - name: Capture formatter patch without changing the failed verdict
+        if: failure() && steps.formatting.outcome == 'failure'
+        run: |
+          npm run format
+          git diff --binary > "$RUNNER_TEMP/formatting.patch"
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.formatting.outcome == 'failure'
+        with:
+          name: formatting-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/formatting.patch
+          if-no-files-found: error
+          retention-days: 3
       - name: Build dependency declarations for static imports (TypeScript only)
         if: needs.route.outputs.static == 'true'
         run: npm rebuild pictures.bank-api
@@ -103,6 +116,10 @@ jobs:
           scripts/ci/macos-single-build.test.cjs
           scripts/ci/provision-eyelog.test.cjs
           scripts/ci/stage-approved-predictor.test.cjs
+          scripts/ci/macos-predictor-runtime.test.cjs
+          scripts/ci/macos-runtime-input.test.cjs
+          scripts/ci/macos-candidate.test.cjs
+          scripts/ci/macos-artifacts.test.cjs
           scripts/ci/candidate-eyelog-api.test.cjs
           scripts/ci/packaged-eyelog.test.cjs
           scripts/ci/build-bubble-backend.test.cjs

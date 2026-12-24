@@ -63,8 +63,8 @@ test("packaged startup, consent persistence, storage save and process reopen", a
     await page.getByLabel("Количество строк").fill("2");
     await page.keyboard.press("Escape");
     await expect(page.getByLabel("Количество строк")).toBeHidden();
-    await page.locator(".v-app-bar button").last().click();
     await page.getByRole("button", { name: /^Сохранить$/ }).click();
+    await expect(page.getByText("Набор сохранён", { exact: true })).toBeVisible();
     const config = () =>
       JSON.parse(new AdmZip(join(context.homeDir, name)).readAsText("config.json"));
     await expect.poll(() => config().pages[0].rows).toBe(2);
@@ -124,16 +124,20 @@ test("packaged editor generation IPC, cancel, save and reopen preserve existing 
     await page.waitForLoadState("domcontentloaded");
     await edit();
     const image = () => page.locator(".cards .selected .img");
+    const createText = () => page.getByRole("button", { name: "Создать из текста", exact: true });
+    await expect(image()).toHaveAttribute("style", /blob:/);
     const before = await image().getAttribute("style");
-    await page.getByRole("button", { name: "Создать из текста", exact: true }).click();
+    await createText().click();
     await page.getByLabel("Текст для картинки").fill("Отменённый текст");
     await page.getByRole("button", { name: "Отмена", exact: true }).click();
     await expect(image()).toHaveAttribute("style", before!);
     for (const text of ["Повтор", "Повтор", "Новая картинка"]) {
       const previous = await image().getAttribute("style");
-      await page.getByRole("button", { name: "Создать из текста", exact: true }).click();
+      await createText().click();
       await page.getByLabel("Текст для картинки").fill(text);
       await page.getByRole("button", { name: "Создать", exact: true }).click();
+      // Old-image loading can change CSS; wait for the activator before trusting a new image.
+      await expect(createText()).toBeEnabled();
       await expect(image()).not.toHaveAttribute("style", previous!);
     }
     expect(readFileSync(file)).toEqual(original);
@@ -143,13 +147,15 @@ test("packaged editor generation IPC, cancel, save and reopen preserve existing 
     page = await firstTestWindow(app);
     await page.waitForLoadState("domcontentloaded");
     await edit();
+    await expect(image()).toHaveAttribute("style", /blob:/);
     const previous = await image().getAttribute("style");
-    await page.getByRole("button", { name: "Создать из текста", exact: true }).click();
+    await createText().click();
     await page.getByLabel("Текст для картинки").fill("Сохранённая картинка");
     await page.getByRole("button", { name: "Создать", exact: true }).click();
+    await expect(createText()).toBeEnabled();
     await expect(image()).not.toHaveAttribute("style", previous!);
-    await page.locator(".v-app-bar button").last().click();
     await page.getByRole("button", { name: /^Сохранить$/ }).click();
+    await expect(page.getByText("Набор сохранён", { exact: true })).toBeVisible();
     const config = () => JSON.parse(new AdmZip(file).readAsText("config.json"));
     await expect.poll(() => config().pages[0].cards[0].imagePath).not.toBe("old.png");
     const saved = config();

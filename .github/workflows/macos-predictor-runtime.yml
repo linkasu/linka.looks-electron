@@ -1,0 +1,144 @@
+name: macOS predictor runtime evidence
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/macos-predictor-runtime.yml
+      - scripts/ci/stage-approved-predictor.cjs
+      - scripts/ci/stage-approved-predictor.test.cjs
+      - scripts/ci/verify-predictor-resources.cjs
+      - scripts/ci/verify-predictor-resources.test.cjs
+      - scripts/ci/macos-predictor-runtime.test.cjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: runtime-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            arch: arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      SOURCE_SHA: ec07b2cd49c1c2c684e6643f0dab75cf5895ebca
+      TARGET: ${{ matrix.target }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - uses: actions/checkout@v4
+        with:
+          repository: linkasu/linka.predictor-rust
+          ref: ${{ env.SOURCE_SHA }}
+          path: predictor-source
+          persist-credentials: false
+      - name: Verify native runner and exact runtime source
+        run: |
+          set -euo pipefail
+          test "$(git -C predictor-source rev-parse HEAD)" = "$SOURCE_SHA"
+          node -e 'require("node:assert/strict").equal(process.arch, process.env.EXPECTED_ARCH)'
+          node --test --test-name-pattern='offline|explicit CLI|Windows rejects' scripts/ci/stage-approved-predictor.test.cjs
+          node --test scripts/ci/macos-predictor-runtime.test.cjs
+      - name: Install pinned runtime toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal --target "$TARGET"
+      - name: Build runtime only
+        working-directory: predictor-source
+        run: cargo +1.98.1 build --locked --release -p predictor-cli --no-default-features --bin lp-electron --target "$TARGET"
+      - name: Prepare public model and corresponding source
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cp "predictor-source/target/$TARGET/release/lp-electron" evidence/
+          cp predictor-source/LICENSE evidence/LICENSE
+          git -C predictor-source archive --format=tar --prefix=predictor-source/ "$SOURCE_SHA" > evidence/predictor-source.tar
+          base=https://github.com/linkasu/linka.predictor-rust/releases/download/base-ru-v1
+          for name in model.lpk LICENSE MODEL_NOTICE.md; do
+            destination="$name"
+            if [ "$name" = LICENSE ]; then destination=MODEL_LICENSE; fi
+            curl --fail --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 13330710 "$base/$name" --output "evidence/$destination"
+          done
+          node <<'NODE'
+          const fs = require("node:fs");
+          const assert = require("node:assert/strict");
+          const { createHash } = require("node:crypto");
+          const model = fs.readFileSync("evidence/model.lpk");
+          assert.equal(model.length, 13330710);
+          assert.equal(createHash("sha256").update(model).digest("hex"), "b3e736c8b42f6b75f39c26076d13ac99a65e6d10ef43b92de13ac288953b430a");
+          require("./scripts/ci/verify-predictor-resources.cjs").architecture(
+            "evidence/lp-electron", "darwin", process.env.EXPECTED_ARCH
+          );
+          const build = require("node:child_process").execFileSync(
+            "xcrun", ["vtool", "-show-build", "evidence/lp-electron"], {encoding: "utf8"}
+          );
+          const minimum = [...build.matchAll(/\bminos\s+([0-9.]+)/g)].map((match) => match[1]);
+          assert(minimum.length > 0 && minimum.every((version) => /^12\.0(?:\.0)?$/.test(version)),
+            "runtime must retain the macOS 12.0 release floor");
+          NODE
+      - name: Native public RU model protocol smoke
+        env:
+          PREDICTOR_RUNTIME_BINARY: evidence/lp-electron
+          PREDICTOR_RUNTIME_MODEL: evidence/model.lpk
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/macos-predictor-runtime.test.cjs > evidence/smoke.tap
+          cat evidence/smoke.tap
+      - name: Record unapproved runtime provenance
+        run: |
+          set -euo pipefail
+          rustc +1.98.1 -Vv > evidence/toolchain.txt
+          cargo +1.98.1 -V >> evidence/toolchain.txt
+          otool -L evidence/lp-electron > evidence/dylibs.txt
+          node <<'NODE'
+          const fs = require("node:fs");
+          const { createHash } = require("node:crypto");
+          const digest = (file) => {
+            const data = fs.readFileSync(file);
+            return { bytes: data.length, sha256: createHash("sha256").update(data).digest("hex") };
+          };
+          const env = process.env;
+          fs.writeFileSync("evidence/provenance.json", JSON.stringify({
+            target: env.TARGET,
+            sourceRepository: "https://github.com/linkasu/linka.predictor-rust",
+            sourceSha: env.SOURCE_SHA,
+            workflowRef: env.GITHUB_WORKFLOW_REF,
+            workflowSha: env.GITHUB_WORKFLOW_SHA,
+            runId: env.GITHUB_RUN_ID,
+            runAttempt: env.GITHUB_RUN_ATTEMPT,
+            runner: { os: env.ImageOS, version: env.ImageVersion, arch: process.arch },
+            modelRelease: "base-ru-v1",
+            productionApproved: false,
+            files: Object.fromEntries(fs.readdirSync("evidence").sort().map(
+              (name) => [name, digest(`evidence/${name}`)]
+            ))
+          }, null, 2) + "\n");
+          NODE
+      - name: Exercise archive validation with the actual public model and notices
+        env:
+          MACOS_RUNTIME_FIXTURE_DIR: evidence
+        run: |
+          npm ci --ignore-scripts
+          node --test scripts/ci/macos-runtime-input.test.cjs scripts/ci/macos-candidate.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-predictor-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
