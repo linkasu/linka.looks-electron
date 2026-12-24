@@ -12,6 +12,30 @@ import {
   readTestBubbleState
 } from "./helpers";
 
+test("Bubble state keeps the main sender while a hidden image window exists", async () => {
+  test.skip(!["win32", "darwin"].includes(process.platform), "Bubble requires Windows or macOS");
+  const context = createE2EContext();
+  const app = await launchTestElectron(context);
+  let helperId: number | undefined;
+  try {
+    await firstTestWindow(app);
+    helperId = await app.evaluate(async ({ BrowserWindow }) => {
+      const helper = new BrowserWindow({
+        show: false,
+        webPreferences: { nodeIntegration: false, contextIsolation: true }
+      });
+      await helper.loadURL("data:text/html,<title>Image fixture</title>");
+      return helper.id;
+    });
+    expect((await readTestBubbleState(app)).ok).toBe(true);
+  } finally {
+    if (helperId !== undefined)
+      await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.destroy(), helperId);
+    await app.close();
+    cleanupE2EContext(context);
+  }
+});
+
 test("Bubble survives main exit, reattaches without duplication, and stops with fixture cleanup", async () => {
   test.skip(!["win32", "darwin"].includes(process.platform), "Bubble requires Windows or macOS");
   test.setTimeout(90000);
