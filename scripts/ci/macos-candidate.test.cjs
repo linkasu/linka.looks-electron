@@ -3,7 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 test("the shared packaging configuration matches the pinned builder schema", async () => {
-  const { validateConfiguration } = require("app-builder-lib/out/util/config/config");
+  const builderRequire = require("node:module").createRequire(require.resolve("electron-builder"));
+  const { validateConfiguration } = builderRequire("app-builder-lib/out/util/config/config");
   await validateConfiguration(require("../../package.json").build, { isEnabled: false });
 });
 test("the macOS updater retains the verified 3.3.1 minimum system version", () => {
