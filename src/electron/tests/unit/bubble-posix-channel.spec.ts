@@ -39,7 +39,12 @@ describe.skipIf(process.platform === "win32")("Bubble private Unix transport", (
     const endpoint = await serve(directory);
     expect(Buffer.byteLength(endpoint.pipe)).toBeLessThan(104);
     expect((await stat(endpoint.pipe)).mode & 0o077).toBe(0);
-    const client = await connectBubbleControl(directory, "installation", () => {}, () => {});
+    const client = await connectBubbleControl(
+      directory,
+      "installation",
+      () => {},
+      () => {}
+    );
     cleanup.push(() => client.close());
     expect((await client.request("watch")).ok).toBe(true);
   });
@@ -62,14 +67,24 @@ describe.skipIf(process.platform === "win32")("Bubble private Unix transport", (
     const file = join(directory, "endpoint.json");
     await chmod(file, 0o644);
     await expect(
-      connectBubbleControl(directory, "installation", () => {}, () => {})
+      connectBubbleControl(
+        directory,
+        "installation",
+        () => {},
+        () => {}
+      )
     ).rejects.toThrow("INVALID_ENDPOINT");
     await rm(file);
     const elsewhere = join(directory, "elsewhere.json");
     await writeFile(elsewhere, JSON.stringify(endpoint), { mode: 0o600 });
     await symlink(elsewhere, file);
     await expect(
-      connectBubbleControl(directory, "installation", () => {}, () => {})
+      connectBubbleControl(
+        directory,
+        "installation",
+        () => {},
+        () => {}
+      )
     ).rejects.toThrow("INVALID_ENDPOINT");
   });
 
@@ -78,7 +93,12 @@ describe.skipIf(process.platform === "win32")("Bubble private Unix transport", (
     const endpoint = await serve(directory);
     await expect(serve(directory)).rejects.toThrow();
     expect(JSON.parse(await readFile(join(directory, "endpoint.json"), "utf8"))).toEqual(endpoint);
-    const client = await connectBubbleControl(directory, "installation", () => {}, () => {});
+    const client = await connectBubbleControl(
+      directory,
+      "installation",
+      () => {},
+      () => {}
+    );
     cleanup.push(() => client.close());
     expect((await client.request("watch")).ok).toBe(true);
   });

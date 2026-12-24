@@ -11,6 +11,7 @@ const external = [
   ...builtinModules.map((moduleName) => `node:${moduleName}`),
   ...Object.keys(pkg.dependencies || {}),
   ...Object.keys(pkg.optionalDependencies || {}),
+  "@linkasu/tobii-electron/main",
   "original-fs",
   "eyelog/dist/TobiiProcess",
   "eyelog/dist/bound"

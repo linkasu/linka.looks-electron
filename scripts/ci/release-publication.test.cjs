@@ -882,11 +882,11 @@ function completeFixture(t, change = {}) {
       "node_modules/vue": { version: "3.5.44" },
       "node_modules/@vue/server-renderer": { version: "3.5.44" },
       "node_modules/@linkasu/tobii-electron": {
-        version: "0.2.17",
+        version: "0.2.20",
         resolved:
-          "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.17/linkasu-tobii-electron-0.2.17.tgz",
+          "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz",
         integrity:
-          "sha512-LqhUCB90euN/QR/aGY9A+mP7j7Wq8no2qrxN682JvrxV7oP8IQx/9/VxU6u3cAe6DFHbi39J3R+N0swgLrjmgQ=="
+          "sha512-yufRSOOczxIdcYAornz3TytKRfCQf+FbD8ZuqrS9qj02sPJrr1xs8hy2pMtUphwP9s+gVqLXEXoDxACmGbeg0w=="
       }
     };
     const lock = Buffer.from(JSON.stringify({ packages }));

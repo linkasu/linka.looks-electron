@@ -218,12 +218,7 @@ export async function prepareBubbleUpdate(directory = app.getPath("userData")) {
   });
   let connection: Awaited<ReturnType<typeof connectBubbleControl>>;
   try {
-    connection = await connectBubbleControl(
-      directory,
-      bubbleInstallationId(),
-      () => {},
-      stopped
-    );
+    connection = await connectBubbleControl(directory, bubbleInstallationId(), () => {}, stopped);
   } catch (error) {
     if (["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code || "")) return;
     throw error;

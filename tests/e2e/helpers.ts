@@ -82,14 +82,16 @@ export function writeLinkaSet(
   zip.writeZip(join(homeDir, setName));
 }
 
-export async function launchTestElectron(context: E2EContext): Promise<ElectronApplication> {
+export async function launchTestElectron(
+  context: E2EContext,
+  realTracker = false
+): Promise<ElectronApplication> {
   const app = await electron.launch({
     timeout: 20000,
     args: [
       "-r",
       resolve("scripts/ci/startup-diagnostics.cjs"),
-      "-r",
-      resolve("tests/e2e/typing-tracker-fixture.cjs"),
+      ...(realTracker ? [] : ["-r", resolve("tests/e2e/typing-tracker-fixture.cjs")]),
       `--remote-debugging-port=${testElectronRemoteDebuggingPort}`,
       "dist-electron/main.js"
     ],
@@ -102,10 +104,23 @@ export async function launchTestElectron(context: E2EContext): Promise<ElectronA
       NODE_ENV: "development",
       NO_PROXY: [process.env.NO_PROXY, "localhost", "127.0.0.1", "::1"].filter(Boolean).join(","),
       TEST_USER_DATA_DIR: context.userDataDir,
+      TOBIIFREE_SERVICE_SOCKET: join(context.root, "tracker.sock"),
+      TOBIIFREE_HELPER_COMMAND: realTracker ? undefined : process.execPath,
       VITE_DEV_SERVER_URL: devServerUrl
     }
   });
-  return withTestBubbleCleanup(app, context);
+  const wrapped = await withTestBubbleCleanup(app, context);
+  if (!realTracker) {
+    try {
+      await expect.poll(
+        () => wrapped.evaluate(() => Reflect.get(globalThis, "__LINKA_TRACKER_FIXTURE_READY__"))
+      ).toBe(true);
+    } catch (error) {
+      await wrapped.close();
+      throw error;
+    }
+  }
+  return wrapped;
 }
 
 export async function withTestBubbleCleanup(

@@ -53,7 +53,11 @@ describe("Bubble update resume", () => {
     expect(mocks.app.requestSingleInstanceLock).toHaveBeenCalledTimes(1);
   });
   it("starts a separate Darwin agent with the original calibration directory", async () => {
-    vi.stubGlobal("process", { ...process, platform: "darwin", argv: ["electron", "--bubble-agent"] });
+    vi.stubGlobal("process", {
+      ...process,
+      platform: "darwin",
+      argv: ["electron", "--bubble-agent"]
+    });
     await import("../../main");
     await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledWith("/test/profile"));
     expect(mocks.app.setPath).toHaveBeenCalledWith("userData", "/test/profile/bubble-agent");

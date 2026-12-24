@@ -1,0 +1,73 @@
+# macOS 4.5: qualification in progress
+
+This is an evidence ledger, not release approval. Public delivery remains Windows
+4.5.0 / macOS 3.3.1 until signed candidates, genuine upgrade and publication gates
+succeed. Target application release: 4.5.1.
+
+## Confirmed on 24 December 2026
+
+- Public Latest is `v4.5.0`, release ID `492837035`; its `latest-mac.yml` still
+  advertises 3.3.1. No public application feed was changed.
+- Native Darwin predictor builds and public `base-ru-v1` protocol checks passed on
+  both ARM64 and Intel: Actions runs `51556287115` and `51563010176`.
+  Runtime source: `ec07b2cd49c1c2c684e6643f0dab75cf5895ebca`.
+  These PR artifacts are diagnostic inputs, not production-approved resources.
+- The Mac development Bubble lifecycle test passed: main exit, reconnection to
+  the same agent and owned fixture cleanup.
+- A connected Eye Tracker 5 (`2104:0313`) on the Apple M4 Mac delivered real gaze
+  to the main application and Bubble. After main exit, a newly created observer
+  received fresh gaze; reopening the application reused the agent.
+  Command: `TOBII_HARDWARE_ACCEPTANCE=1 npx playwright test tests/e2e/bubble-hardware.spec.ts`.
+  The probe passed with Tobii integration 0.2.18 and again after installing the
+  released 0.2.20 archive (1 passed, 6.1 seconds). Both use local development code;
+  neither qualifies final signed release bytes.
+- Earlier hardware probes failed and were not accepted: a bundled dependency
+  bypassed the test boundary and left a test-owned USB helper; a later probe
+  connected without confirming fresh gaze. The test-owned helper was identified
+  by its command, UID and isolated test-profile environment before termination.
+  The tracker main subpath is now external, and deterministic tests assert their
+  fixture installation. A subsequent operator-present hardware probe passed.
+- Independent short Unix control sockets reject public/symlink profiles and
+  endpoints. Update preparation waits for remote agent shutdown, not just its
+  acknowledgement; timeout prevents installation.
+
+## Shared integration releases
+
+- `0.2.18`: read-only observer, shared/rebased software calibration, preserved
+  source timestamps; three-platform CI passed, PR `linka-tobii-electron#2`.
+- `0.2.19`: one Darwin helper owner using a kernel-held BSD lock, stale recovery,
+  internal native loader and dev-only build tooling; three-platform source CI
+  passed, PR `linka-tobii-electron#3`. GitHub TGZ release failed its *packed test*:
+  the test incorrectly required package-lock.json, which npm omits from packages.
+  Existing immutable tags/packages were not moved or overwritten.
+- `0.2.20`: fixes that test distinction and adds packed-layout testing to CI
+  before tagging. Runtime code is unchanged from 0.2.19. Published Release run
+  `51567848842` passed. Archive asset `933904852`: 1166652 bytes, SHA256
+  `998f0e7c2e4653f3a089ba6b9987d0b13bf167a295837c010703c706a955c337`.
+  The application uses this exact release URL/integrity. A fresh production-only
+  npm audit reported zero vulnerabilities; the lock contains no production
+  node-gyp/make-fetch-happen/cacache/glob or installed native-source subpackage.
+
+Both published 3.3.1 ZIPs were downloaded and matched their pinned sizes/SHA256.
+Their Info.plist minimum macOS is 12.0, matching the current Electron baseline.
+Candidate metadata and native predictor builds explicitly retain that floor;
+installation on physical macOS 12 hardware is not claimed.
+
+## Required before publication
+
+- [x] Final integration TGZ and clean production dependency audit, bound to its
+      actual bytes; no vulnerability waivers or installed native build chain.
+- [ ] Exact-head application CI, including Windows regressions and Mac trust-boundary tests.
+- [ ] Native Intel/ARM signed DMG and ZIP, notarization, Gatekeeper, native
+      resource architecture and unchanged ZIP payload verification.
+- [ ] Genuine 3.3.1-to-final-candidate update preserving legacy sets, media and settings.
+- [ ] Update with an active Bubble agent from a signed lower-version test build.
+- [ ] Repeat actual ET5 acceptance on the final signed ARM64 application, including
+      disconnect/reconnect, focus and click-through checks.
+- [ ] Qualify and combine both architecture feeds before exact-byte publication;
+      never carry forward 3.3.1 as a new Mac qualification.
+- [ ] Public download verification and an exercised rollback procedure.
+
+Intel native CI is not a physical Intel/Tobii test. ET4C, physical Intel gaze,
+minimum-OS installation and all monitor arrangements are not claimed as tested.
+The existing Mac USB helper targets Eye Tracker 5; no new ET4C driver is included.

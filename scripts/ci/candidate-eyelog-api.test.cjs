@@ -7,6 +7,14 @@ const { EventEmitter } = require("node:events");
 const { PassThrough } = require("node:stream");
 const { createRequire } = require("node:module");
 
+test("the public tracker module stays external so runtime resources and test boundaries are preserved", () => {
+  const config = fs.readFileSync(path.resolve("vite.config.ts"), "utf8");
+  assert.match(
+    config.slice(config.indexOf("const external"), config.indexOf("const alias")),
+    /"@linkasu\/tobii-electron\/main"/
+  );
+});
+
 test("pinned SDK raw/invariant-culture protocol fits the unchanged Tobii adapter without hardware", () => {
   const tobiiRoot = path.resolve("node_modules/@linkasu/tobii-electron");
   const tobiiRequire = createRequire(path.join(tobiiRoot, "package.json"));

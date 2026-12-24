@@ -36,7 +36,8 @@ describe("Bubble coordinated installation", () => {
   it.each([false, true])(
     "quits for external installation, but preserves its own updater (installing=%s)",
     async (installing) => {
-      if (process.platform === "linux") vi.stubGlobal("process", { ...process, platform: "darwin" });
+      if (process.platform === "linux")
+        vi.stubGlobal("process", { ...process, platform: "darwin" });
       mocks.profile = await mkdtemp(
         join(process.platform === "win32" ? process.env.APPDATA! : tmpdir(), "bubble-update-")
       );
@@ -62,7 +63,11 @@ describe("Bubble coordinated installation", () => {
       cleanup.push(() => {
         owner.emit("closed");
       });
-      registerBubbleClient(owner as unknown as BrowserWindow, "http://127.0.0.1:5174", () => installing);
+      registerBubbleClient(
+        owner as unknown as BrowserWindow,
+        "http://127.0.0.1:5174",
+        () => installing
+      );
       const read = mocks.handle.mock.calls.find(([channel]) => channel === "bubble:getState")![1];
       await read({ sender: owner.webContents, senderFrame: frame });
       controller.runtime("unavailable", false, "UPDATE_PREPARING");
