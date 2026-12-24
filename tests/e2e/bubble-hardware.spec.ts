@@ -42,18 +42,21 @@ test("real Tobii feeds cards and independent macOS Bubble without recording coor
     app = await launchTestElectron(context, true);
     const page = await firstTestWindow(app);
     try {
-      await expect.poll(
-        () => page.evaluate(async () => {
-          const diagnostics = await globalThis.require("electron").ipcRenderer.invoke(
-            "tobii:diagnostics:get"
-          );
-          return diagnostics.recentGaze.filter(
-            (sample: { at: number; screen: { valid: boolean } }) =>
-              sample.screen.valid && Date.now() - sample.at < 300
-          ).length;
-        }),
-        { timeout: 20000 }
-      ).toBeGreaterThanOrEqual(3);
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              const diagnostics = await globalThis
+                .require("electron")
+                .ipcRenderer.invoke("tobii:diagnostics:get");
+              return diagnostics.recentGaze.filter(
+                (sample: { at: number; screen: { valid: boolean } }) =>
+                  sample.screen.valid && Date.now() - sample.at < 300
+              ).length;
+            }),
+          { timeout: 20000 }
+        )
+        .toBeGreaterThanOrEqual(3);
     } catch (error) {
       const state = await page.evaluate(async () => {
         const status = await globalThis.require("electron").ipcRenderer.invoke("tobii:status:get");
@@ -94,9 +97,9 @@ test("real Tobii feeds cards and independent macOS Bubble without recording coor
     await exited;
     // A new observer must receive new gaze after main exit, not reuse its old buffered frame.
     await change(false);
-    await expect.poll(
-      () => connection.request("watch").then((result) => result.state?.tracker)
-    ).toBe("not-requested");
+    await expect
+      .poll(() => connection.request("watch").then((result) => result.state?.tracker))
+      .toBe("not-requested");
     await change(true);
     await expect.poll(visible, { timeout: 15000 }).toBe(true);
     app = await launchTestElectron(context, true);

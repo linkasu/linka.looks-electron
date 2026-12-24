@@ -36,9 +36,8 @@ function fixture(t, arches = ["arm64"]) {
     minimumSystemVersion: "12.0",
     releaseDate: "2026-12-24T10:00:00.000Z"
   };
-  const save = () => fs.writeFileSync(
-    path.join(directory, "latest-mac.yml"), yaml.stringify(metadata)
-  );
+  const save = () =>
+    fs.writeFileSync(path.join(directory, "latest-mac.yml"), yaml.stringify(metadata));
   save();
   return { directory, metadata, save };
 }
@@ -53,35 +52,124 @@ for (const arches of [["arm64"], ["x64"], ["arm64", "x64"], ["x64", "arm64"]]) {
 }
 test("optional ZIP blockmap is accepted only when present and never required by metadata", (t) => {
   const f = fixture(t);
-  assert(!verifyMacMetadata(f.directory, version, ["arm64"]).assets.some(
-    (asset) => asset.name.endsWith(".zip.blockmap")
-  ));
+  assert(
+    !verifyMacMetadata(f.directory, version, ["arm64"]).assets.some((asset) =>
+      asset.name.endsWith(".zip.blockmap")
+    )
+  );
   fs.writeFileSync(path.join(f.directory, name("arm64", "zip.blockmap")), "zip map");
-  assert(verifyMacMetadata(f.directory, version, ["arm64"]).assets.some(
-    (asset) => asset.name.endsWith(".zip.blockmap")
-  ));
+  assert(
+    verifyMacMetadata(f.directory, version, ["arm64"]).assets.some((asset) =>
+      asset.name.endsWith(".zip.blockmap")
+    )
+  );
   f.metadata.files[0].blockMapFile = name("arm64", "zip.blockmap");
   f.save();
   assert.throws(() => verifyMacMetadata(f.directory, version, ["arm64"]));
 });
 for (const [label, change] of [
-  ["wrong version", (f) => { f.metadata.version = "3.3.1"; }],
-  ["wrong architecture", (f) => { f.metadata.files[0].url = name("x64", "zip"); }],
-  ["wrong hash", (f) => { f.metadata.files[0].sha512 = "x".repeat(88); }],
-  ["wrong size", (f) => { f.metadata.files[0].size++; }],
-  ["duplicate URL", (f) => { f.metadata.files[1] = { ...f.metadata.files[0] }; }],
-  ["relative path", (f) => { f.metadata.files[0].url = `../${f.metadata.files[0].url}`; }],
-  ["absolute URL", (f) => { f.metadata.files[0].url = `https://example.com/${f.metadata.files[0].url}`; }],
-  ["query", (f) => { f.metadata.files[0].url += "?download=1"; }],
-  ["wrong OS floor", (f) => { f.metadata.minimumSystemVersion = "11.0"; }],
-  ["numeric OS floor", (f) => { f.metadata.minimumSystemVersion = 12; }],
-  ["missing OS floor", (f) => { delete f.metadata.minimumSystemVersion; }],
-  ["DMG primary", (f) => { f.metadata.path = name("arm64", "dmg"); }],
-  ["wrong primary hash", (f) => { f.metadata.sha512 = "bad"; }],
-  ["wrong primary size", (f) => { f.metadata.size = 1; }],
-  ["invalid date", (f) => { f.metadata.releaseDate = "2026-02-30T00:00:00.000Z"; }],
-  ["unbounded block map", (f) => { f.metadata.files[0].blockMapSize = 2 ** 30; }],
-  ["nonpositive block map", (f) => { f.metadata.files[0].blockMapSize = 0; }]
+  [
+    "wrong version",
+    (f) => {
+      f.metadata.version = "3.3.1";
+    }
+  ],
+  [
+    "wrong architecture",
+    (f) => {
+      f.metadata.files[0].url = name("x64", "zip");
+    }
+  ],
+  [
+    "wrong hash",
+    (f) => {
+      f.metadata.files[0].sha512 = "x".repeat(88);
+    }
+  ],
+  [
+    "wrong size",
+    (f) => {
+      f.metadata.files[0].size++;
+    }
+  ],
+  [
+    "duplicate URL",
+    (f) => {
+      f.metadata.files[1] = { ...f.metadata.files[0] };
+    }
+  ],
+  [
+    "relative path",
+    (f) => {
+      f.metadata.files[0].url = `../${f.metadata.files[0].url}`;
+    }
+  ],
+  [
+    "absolute URL",
+    (f) => {
+      f.metadata.files[0].url = `https://example.com/${f.metadata.files[0].url}`;
+    }
+  ],
+  [
+    "query",
+    (f) => {
+      f.metadata.files[0].url += "?download=1";
+    }
+  ],
+  [
+    "wrong OS floor",
+    (f) => {
+      f.metadata.minimumSystemVersion = "11.0";
+    }
+  ],
+  [
+    "numeric OS floor",
+    (f) => {
+      f.metadata.minimumSystemVersion = 12;
+    }
+  ],
+  [
+    "missing OS floor",
+    (f) => {
+      delete f.metadata.minimumSystemVersion;
+    }
+  ],
+  [
+    "DMG primary",
+    (f) => {
+      f.metadata.path = name("arm64", "dmg");
+    }
+  ],
+  [
+    "wrong primary hash",
+    (f) => {
+      f.metadata.sha512 = "bad";
+    }
+  ],
+  [
+    "wrong primary size",
+    (f) => {
+      f.metadata.size = 1;
+    }
+  ],
+  [
+    "invalid date",
+    (f) => {
+      f.metadata.releaseDate = "2026-02-30T00:00:00.000Z";
+    }
+  ],
+  [
+    "unbounded block map",
+    (f) => {
+      f.metadata.files[0].blockMapSize = 2 ** 30;
+    }
+  ],
+  [
+    "nonpositive block map",
+    (f) => {
+      f.metadata.files[0].blockMapSize = 0;
+    }
+  ]
 ]) {
   test(`rejects ${label}`, (t) => {
     const f = fixture(t);
@@ -100,8 +188,10 @@ for (const extension of ["zip", "dmg", "dmg.blockmap"]) {
 test("rejects foreign, Windows and legacy assets even if metadata omits them", (t) => {
   const f = fixture(t);
   for (const extra of [
-    name("x64", "zip"), "linka.looks-3.3.1-mac-arm64.zip",
-    "linka.looks-4.5.1-win-x64.exe", "latest.yml"
+    name("x64", "zip"),
+    "linka.looks-3.3.1-mac-arm64.zip",
+    "linka.looks-4.5.1-win-x64.exe",
+    "latest.yml"
   ]) {
     fs.writeFileSync(path.join(f.directory, extra), "unaccepted");
     assert.throws(() => verifyMacMetadata(f.directory, version, ["arm64"]), extra);
@@ -154,8 +244,8 @@ test("merges only metadata, preserves block maps and uses x64 ZIP legacy fallbac
   assert.throws(() => mergeMacMetadata(arm.directory, intel.directory, output, version));
   assert.deepEqual(fs.readFileSync(path.join(output, "latest-mac.yml")), bytes);
   for (const f of [arm, intel]) {
-    for (const asset of verifyMacMetadata(f.directory, version,
-      f === arm ? ["arm64"] : ["x64"]).assets) {
+    for (const asset of verifyMacMetadata(f.directory, version, f === arm ? ["arm64"] : ["x64"])
+      .assets) {
       if (asset.name !== "latest-mac.yml") {
         fs.copyFileSync(path.join(f.directory, asset.name), path.join(output, asset.name));
       }

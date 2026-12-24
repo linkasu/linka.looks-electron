@@ -2,10 +2,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+test("the shared packaging configuration matches the pinned builder schema", async () => {
+  const { validateConfiguration } = require("app-builder-lib/out/util/config/config");
+  await validateConfiguration(require("../../package.json").build, { isEnabled: false });
+});
 test("the macOS updater retains the verified 3.3.1 minimum system version", () => {
   const { build } = require("../../package.json");
   assert.equal(build.mac.minimumSystemVersion, "12.0");
-  assert.equal(build.mac.releaseInfo.minimumSystemVersion, "12.0");
+  assert.equal(build.mac.releaseInfo?.minimumSystemVersion, undefined);
   assert.equal(build.releaseInfo?.minimumSystemVersion, undefined);
   assert.equal(build.win.releaseInfo?.minimumSystemVersion, undefined);
 });
@@ -55,11 +59,16 @@ test("signing secrets exist only in the build step and artifact upload is succes
 });
 test("native updater metadata and packaged public updater configuration are mandatory", () => {
   assert.match(workflow, /require\("\.\/scripts\/ci\/macos-artifacts\.cjs"\)/);
-  assert.match(workflow, /verifyMacMetadata\("app\/dist", version, \[process\.env\.EXPECTED_ARCH\]\)/);
+  assert.match(
+    workflow,
+    /verifyMacMetadata\("app\/dist", version, \[process\.env\.EXPECTED_ARCH\]\)/
+  );
   assert.match(workflow, /Contents\/Resources\/app-update\.yml/);
   assert.match(workflow, /config\.provider === "github"/);
   assert.match(workflow, /config\.owner === "linkasu"/);
   assert.match(workflow, /config\.repo === "linka\.looks-electron"/);
+  assert.match(workflow, /Print :LSMinimumSystemVersion/);
+  assert.match(workflow, /metadata\.minimumSystemVersion = minimum/);
   assert.match(workflow, /token\|password\|authorization\|credential\|secret/);
   assert.doesNotMatch(workflow, /writeFileSync\([^)]*app-update/);
 });
@@ -74,7 +83,10 @@ test("both packaged software suites run sequentially after signing and before ar
   assert.match(smoke, /TYPING_ELECTRON_EXECUTABLE: \$\{\{ github\.workspace \}\}\/app\/dist/);
   assert.match(smoke, /TOBIIFREE_HELPER_COMMAND: \/usr\/bin\/false/);
   assert.match(smoke, /UPDATE_FEED_URL: http:\/\/127\.0\.0\.1:1\//);
-  assert.match(smoke, /npx playwright test -c playwright\.packaged\.config\.ts\n\s+npx playwright test -c playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/);
+  assert.match(
+    smoke,
+    /npx playwright test -c playwright\.packaged\.config\.ts\n\s+npx playwright test -c playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/
+  );
   assert.match(smoke, /codesign --verify --deep --strict/);
   assert.match(smoke, /git -C app status --porcelain --untracked-files=no/);
   assert.doesNotMatch(smoke, /continue-on-error|if:|skip|waiver/i);

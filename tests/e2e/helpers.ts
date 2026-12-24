@@ -112,9 +112,11 @@ export async function launchTestElectron(
   const wrapped = await withTestBubbleCleanup(app, context);
   if (!realTracker) {
     try {
-      await expect.poll(
-        () => wrapped.evaluate(() => Reflect.get(globalThis, "__LINKA_TRACKER_FIXTURE_READY__"))
-      ).toBe(true);
+      await expect
+        .poll(() =>
+          wrapped.evaluate(() => Reflect.get(globalThis, "__LINKA_TRACKER_FIXTURE_READY__"))
+        )
+        .toBe(true);
     } catch (error) {
       await wrapped.close();
       throw error;

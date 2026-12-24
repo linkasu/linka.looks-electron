@@ -37,7 +37,7 @@ succeed. Target application release: 4.5.1.
   source timestamps; three-platform CI passed, PR `linka-tobii-electron#2`.
 - `0.2.19`: one Darwin helper owner using a kernel-held BSD lock, stale recovery,
   internal native loader and dev-only build tooling; three-platform source CI
-  passed, PR `linka-tobii-electron#3`. GitHub TGZ release failed its *packed test*:
+  passed, PR `linka-tobii-electron#3`. GitHub TGZ release failed its _packed test_:
   the test incorrectly required package-lock.json, which npm omits from packages.
   Existing immutable tags/packages were not moved or overwritten.
 - `0.2.20`: fixes that test distinction and adds packed-layout testing to CI
@@ -52,6 +52,29 @@ Both published 3.3.1 ZIPs were downloaded and matched their pinned sizes/SHA256.
 Their Info.plist minimum macOS is 12.0, matching the current Electron baseline.
 Candidate metadata and native predictor builds explicitly retain that floor;
 installation on physical macOS 12 hardware is not claimed.
+
+## Upgrade diagnostic prepared, not yet executed
+
+The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
+relaunch without test-profile environment variables, so only a fresh native
+GitHub-hosted Mac may use its disposable default profile. Disabled V3 telemetry
+is seeded before even the discovery launch. Neither baseline nor candidate code
+is patched; only the initial baseline installation is copied. Squirrel must
+replace it at the same path and preserve the synthetic legacy archive, media,
+unknown settings and consent.
+
+The pinned ARM64 and Intel baseline ZIPs both pass the bounded archive parser.
+Pure tests cover unsafe archives, local feed paths/ranges, deadlines and local
+execution refusal. This is not a successful GUI or updater run.
+
+Candidate ingestion verifies actual GitHub run/job/artifact origins, the current
+attempt, archive digest and every approved file before staging. The diagnostic
+workflow repeats that origin check after execution; JSON claims alone do not
+qualify a candidate. Its reports always retain `productionQualified:false`.
+
+The publisher now explicitly refuses 4.5.1 and later at both preparation and
+write boundaries until combined Windows/macOS qualification is implemented.
+Windows-only success, even for a prerelease, cannot silently carry forward 3.3.1.
 
 ## Required before publication
 
