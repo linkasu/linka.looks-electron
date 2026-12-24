@@ -109,7 +109,9 @@ for (const arch of ["arm64", "x64"]) {
   test(`${arch}: CLI target selection resolves to one architecture`, () => {
     const { Arch, Platform } = require("electron-builder");
     const { normalizeOptions } = require("electron-builder/out/builder");
-    const builderRequire = require("node:module").createRequire(require.resolve("electron-builder"));
+    const builderRequire = require("node:module").createRequire(
+      require.resolve("electron-builder")
+    );
     const { computeArchToTargetNamesMap } = builderRequire(
       "app-builder-lib/out/targets/targetFactory"
     );
