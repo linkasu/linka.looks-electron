@@ -108,6 +108,21 @@ fault-injection branches and `[DEBUG-ll-image]` code were removed. The native CI
 loop is restored to one pass before final qualification. Exact-head static and
 native checks remain required.
 
+After PRs 200 and 199 merged, source `42a04b8` passed main static/unit gates but
+Windows CI `51599662267` failed a different E2E cleanup assertion: signal 0 raised
+`EPERM`. The retained trace and lifecycle measurements confirm that all 100
+typing-route entries and Electron close completed successfully; Bubble shutdown
+was also confirmed. The remaining-process assertion now uses a fresh strict OS
+census and still rejects surviving or reparented owned PIDs. Its pure regression
+suite passed 36/36. The local two-cycle E2E passed; the fifty-cycle local run lacked
+the required tiny predictor fixture and failed the unchanged prediction assertion,
+not cleanup. Native Windows verification of this fix remains pending.
+
+The trusted-main runtime run `51599698869` passed Intel in 4m12s, but its ARM job
+executed no steps and GitHub reported that no hosted runner was acquired due to
+capacity constraints. This is not ARM runtime evidence or a qualified candidate.
+No signing workflow has yet been dispatched.
+
 Pre-signing review found an invalid Python indentation in the candidate DMG
 verification block. A contract test now decodes the YAML and parses that exact
 heredoc without executing it: RED before the indentation fix, then 8/8 candidate
