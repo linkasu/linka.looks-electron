@@ -1,7 +1,8 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, createConnection, type Socket } from "node:net";
-import { mkdir, readFile, writeFile, rename, unlink } from "node:fs/promises";
-import { join, win32 } from "node:path";
+import { chmod, lstat, mkdir, readFile, writeFile, rename, rmdir, unlink } from "node:fs/promises";
+import { join, resolve, win32 } from "node:path";
+import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import {
   BUBBLE_PROTOCOL,
@@ -17,7 +18,17 @@ const privateDirectories = new Map<string, Promise<void>>();
 
 export async function assertPrivateBubbleDirectory(directory: string) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") return;
+  if (process.platform !== "win32") {
+    const info = await lstat(directory);
+    if (
+      !info.isDirectory() ||
+      typeof process.getuid !== "function" ||
+      info.uid !== process.getuid() ||
+      (info.mode & 0o077) !== 0
+    )
+      throw new Error("INSECURE_PROFILE");
+    return;
+  }
   const root = process.env.SystemRoot;
   if (!root || !win32.isAbsolute(root)) throw new Error("INSECURE_PROFILE");
   const existing = privateDirectories.get(directory);
@@ -74,6 +85,53 @@ export async function assertPrivateBubbleDirectory(directory: string) {
   }
 }
 
+function unixSocketPath(directory: string) {
+  const identity = createHash("sha256").update(resolve(directory)).digest("hex").slice(0, 24);
+  const file = join(tmpdir(), `lb-${identity}`, "control.sock");
+  if (Buffer.byteLength(file) >= 104) throw new Error("SOCKET_PATH_TOO_LONG");
+  return file;
+}
+
+async function assertPrivateEndpoint(file: string, socket = false) {
+  const info = await lstat(file);
+  if (
+    !(socket ? info.isSocket() : info.isFile()) ||
+    typeof process.getuid !== "function" ||
+    info.uid !== process.getuid() ||
+    (info.mode & 0o077) !== 0 ||
+    (!socket && info.size > 4096)
+  )
+    throw new Error("INVALID_ENDPOINT");
+}
+
+async function removeStoppedUnixSocket(file: string) {
+  try {
+    await assertPrivateEndpoint(file, true);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  await new Promise<void>((resolveStopped, reject) => {
+    const probe = createConnection(file);
+    const timer = setTimeout(() => {
+      probe.destroy();
+      reject(new Error("AGENT_TIMEOUT"));
+    }, 1500);
+    probe.once("connect", () => {
+      clearTimeout(timer);
+      probe.destroy();
+      reject(new Error("AGENT_ALREADY_RUNNING"));
+    });
+    probe.once("error", (error: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      probe.destroy();
+      if (error.code === "ECONNREFUSED") resolveStopped();
+      else reject(error);
+    });
+  });
+  await unlink(file);
+}
+
 function readMessages(socket: Socket, receive: (message: Record<string, unknown>) => void) {
   let buffer = "";
   socket.setEncoding("utf8");
@@ -122,9 +180,14 @@ export async function serveBubbleControl(
     pipe:
       process.platform === "win32"
         ? PIPE_PREFIX + randomBytes(16).toString("hex")
-        : join(directory, "control.sock"),
+        : unixSocketPath(directory),
     token: randomBytes(32).toString("hex")
   };
+  const socketDirectory = resolve(endpoint.pipe, "..");
+  if (process.platform !== "win32") {
+    await assertPrivateBubbleDirectory(socketDirectory);
+    await removeStoppedUnixSocket(endpoint.pipe);
+  }
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
     if (sockets.size >= 16) {
@@ -191,11 +254,12 @@ export async function serveBubbleControl(
   const file = join(directory, "endpoint.json");
   const temporary = join(directory, `.endpoint-${randomBytes(8).toString("hex")}.tmp`);
   try {
+    if (process.platform !== "win32") await chmod(endpoint.pipe, 0o600);
     // On Windows the directory inherits the user's private AppData ACL; mode alone is not an ACL.
     await writeFile(temporary, JSON.stringify(endpoint), { flag: "wx", mode: 0o600 });
     await rename(temporary, file);
   } catch (error) {
-    server.close();
+    await new Promise<void>((resolveClosed) => server.close(() => resolveClosed()));
     await unlink(temporary).catch(() => undefined);
     throw error;
   }
@@ -208,6 +272,7 @@ export async function serveBubbleControl(
     } catch {
       /* A stopped instance never removes another instance's endpoint. */
     }
+    if (process.platform !== "win32") await rmdir(socketDirectory).catch(() => undefined);
   };
 }
 
@@ -218,7 +283,9 @@ export async function connectBubbleControl(
   onClose: () => void
 ) {
   await assertPrivateBubbleDirectory(directory);
-  const text = await readFile(join(directory, "endpoint.json"), "utf8");
+  const file = join(directory, "endpoint.json");
+  if (process.platform !== "win32") await assertPrivateEndpoint(file);
+  const text = await readFile(file, "utf8");
   if (text.length > 4096) throw new Error("INVALID_ENDPOINT");
   const endpoint = JSON.parse(text) as Endpoint;
   if (endpoint.protocol !== BUBBLE_PROTOCOL || endpoint.installationId !== installationId)
@@ -228,8 +295,12 @@ export async function connectBubbleControl(
     (process.platform === "win32"
       ? endpoint.pipe.startsWith(PIPE_PREFIX) &&
         /^[a-f0-9]{32}$/.test(endpoint.pipe.slice(PIPE_PREFIX.length))
-      : endpoint.pipe === join(directory, "control.sock"));
+      : endpoint.pipe === unixSocketPath(directory));
   if (!validPipe || !/^[a-f0-9]{64}$/.test(endpoint.token)) throw new Error("INVALID_ENDPOINT");
+  if (process.platform !== "win32") {
+    await assertPrivateBubbleDirectory(resolve(endpoint.pipe, ".."));
+    await assertPrivateEndpoint(endpoint.pipe, true);
+  }
   const socket = createConnection(endpoint.pipe);
   const pending = new Map<
     number,

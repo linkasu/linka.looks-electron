@@ -112,11 +112,11 @@ export async function withTestBubbleCleanup(
   app: ElectronApplication,
   context: E2EContext
 ): Promise<ElectronApplication> {
-  if (process.platform === "win32") {
+  if (["win32", "darwin"].includes(process.platform)) {
     const child = app.process();
     const appRoot = await app.evaluate(({ app }) => app.getAppPath());
     const installationId = createHash("sha256")
-      .update(resolve(appRoot).toLowerCase())
+      .update(process.platform === "win32" ? resolve(appRoot).toLowerCase() : resolve(appRoot))
       .digest("hex");
     const close = app.close.bind(app);
     app.close = async () => {

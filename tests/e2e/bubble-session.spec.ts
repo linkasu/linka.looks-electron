@@ -13,7 +13,7 @@ import {
 } from "./helpers";
 
 test("Bubble survives main exit, reattaches without duplication, and stops with fixture cleanup", async () => {
-  test.skip(process.platform !== "win32", "The independent Bubble agent is a Windows feature");
+  test.skip(!["win32", "darwin"].includes(process.platform), "Bubble requires Windows or macOS");
   test.setTimeout(90000);
   const context = createE2EContext();
   const directory = join(context.userDataDir, "bubble-agent");
@@ -34,7 +34,7 @@ test("Bubble survives main exit, reattaches without duplication, and stops with 
     expect(initial.state?.instanceId).toBeTruthy();
     const appRoot = await app.evaluate(({ app }) => app.getAppPath());
     const installationId = createHash("sha256")
-      .update(resolve(appRoot).toLowerCase())
+      .update(process.platform === "win32" ? resolve(appRoot).toLowerCase() : resolve(appRoot))
       .digest("hex");
     control = await connectBubbleControl(
       directory,
