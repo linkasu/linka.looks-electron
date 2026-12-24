@@ -85,7 +85,7 @@ test("both packaged software suites run sequentially after signing and before ar
   assert.match(smoke, /UPDATE_FEED_URL: http:\/\/127\.0\.0\.1:1\//);
   assert.match(
     smoke,
-    /npx playwright test -c playwright\.packaged\.config\.ts\n\s+npx playwright test -c playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/
+    /npx playwright test --config=playwright\.packaged\.config\.ts\n\s+npx playwright test --config=playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/
   );
   assert.match(smoke, /codesign --verify --deep --strict/);
   assert.match(smoke, /git -C app status --porcelain --untracked-files=no/);
