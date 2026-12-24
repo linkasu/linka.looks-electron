@@ -105,9 +105,7 @@ test("native owned-process regression runs before any candidate download", () =>
     steps.indexOf(probe) >
       steps.indexOf(step("Install trusted root dependencies without lifecycle scripts"))
   );
-  assert(
-    steps.indexOf(probe) < steps.indexOf(step("Prepare bounded read-only metadata fetcher"))
-  );
+  assert(steps.indexOf(probe) < steps.indexOf(step("Prepare bounded read-only metadata fetcher")));
 });
 
 test("complete metadata pagination is bounded, duplicate-free and selects the exact attempt", () => {
