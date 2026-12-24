@@ -116,7 +116,10 @@ was also confirmed. The remaining-process assertion now uses a fresh strict OS
 census and still rejects surviving or reparented owned PIDs. Its pure regression
 suite passed 36/36. The local two-cycle E2E passed; the fifty-cycle local run lacked
 the required tiny predictor fixture and failed the unchanged prediction assertion,
-not cleanup. Native Windows verification of this fix remains pending.
+not cleanup. Windows CI `51602868201` then passed its complete Windows job:
+50 E2E tests, including the fifty-cycle route, and both packaged tests passed.
+Only the separate formatting gate failed; its exact hosted patch was applied.
+Exact-head required CI remains pending.
 
 The trusted-main runtime run `51599698869` passed Intel in 4m12s, but its ARM job
 executed no steps and GitHub reported that no hosted runner was acquired due to

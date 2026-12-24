@@ -151,10 +151,9 @@ for (const cycles of [2, 50]) {
       try {
         await app.close();
         await expect
-          .poll(
-            () => remainingProcessIds(readProcessCensus(), process.platform, [...ownedPids]),
-            { timeout: 10000 }
-          )
+          .poll(() => remainingProcessIds(readProcessCensus(), process.platform, [...ownedPids]), {
+            timeout: 10000
+          })
           .toEqual([]);
       } finally {
         writeFileSync(
