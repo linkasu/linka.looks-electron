@@ -2,10 +2,23 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const workflow = fs.readFileSync(path.join(__dirname, "../../.github/workflows/macos-candidate.yml"), "utf8");
+test("the macOS updater retains the verified 3.3.1 minimum system version", () => {
+  const { build } = require("../../package.json");
+  assert.equal(build.mac.minimumSystemVersion, "12.0");
+  assert.equal(build.mac.releaseInfo.minimumSystemVersion, "12.0");
+  assert.equal(build.releaseInfo?.minimumSystemVersion, undefined);
+  assert.equal(build.win.releaseInfo?.minimumSystemVersion, undefined);
+});
+const workflow = fs.readFileSync(
+  path.join(__dirname, "../../.github/workflows/macos-candidate.yml"),
+  "utf8"
+);
 test("candidate is manual own-main build only, not a publisher", () => {
   assert.match(workflow, /workflow_dispatch:/);
-  assert.doesNotMatch(workflow, /pull_request:|workflow_run:|contents: write|gh release|skipSigning/);
+  assert.doesNotMatch(
+    workflow,
+    /pull_request:|workflow_run:|contents: write|gh release|skipSigning/
+  );
   assert.match(workflow, /github\.repository == 'linkasu\/linka\.looks-electron'/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /environment: release-production/);
@@ -28,6 +41,9 @@ test("one native build preserves original config and does not invoke Windows pre
   assert.match(workflow, /spctl --assess/);
   assert.match(workflow, /resources\(before, current, signing=True\)/);
   assert.match(workflow, /bundle_equal\(current, unpacked\)/);
+  assert.match(workflow, /"hdiutil", "attach", "-readonly", "-nobrowse"/);
+  assert.match(workflow, /bundle_equal\(current, installed\)/);
+  assert.match(workflow, /"hdiutil", "detach"/);
 });
 test("signing secrets exist only in the build step and artifact upload is success-only", () => {
   const before = workflow.split("- name: Build once with signing and notarization")[0];
@@ -36,4 +52,30 @@ test("signing secrets exist only in the build step and artifact upload is succes
   assert.match(workflow, /CSC_IDENTITY_AUTO_DISCOVERY: "true"/);
   assert.match(workflow, /if: success\(\)/);
   assert.match(workflow, /if: failure\(\)/);
+});
+test("native updater metadata and packaged public updater configuration are mandatory", () => {
+  assert.match(workflow, /require\("\.\/scripts\/ci\/macos-artifacts\.cjs"\)/);
+  assert.match(workflow, /verifyMacMetadata\("app\/dist", version, \[process\.env\.EXPECTED_ARCH\]\)/);
+  assert.match(workflow, /Contents\/Resources\/app-update\.yml/);
+  assert.match(workflow, /config\.provider === "github"/);
+  assert.match(workflow, /config\.owner === "linkasu"/);
+  assert.match(workflow, /config\.repo === "linka\.looks-electron"/);
+  assert.match(workflow, /token\|password\|authorization\|credential\|secret/);
+  assert.doesNotMatch(workflow, /writeFileSync\([^)]*app-update/);
+});
+test("both packaged software suites run sequentially after signing and before artifact capture", () => {
+  const start = workflow.indexOf("- name: Mandatory packaged software smoke");
+  const end = workflow.indexOf("- name: Prepare bounded candidate digest evidence");
+  assert(start > workflow.indexOf("- name: Verify signing, notarization"));
+  assert(start < end);
+  const smoke = workflow.slice(start, end);
+  assert.match(smoke, /working-directory: app/);
+  assert.match(smoke, /PACKAGED_EXECUTABLE: \$\{\{ github\.workspace \}\}\/app\/dist/);
+  assert.match(smoke, /TYPING_ELECTRON_EXECUTABLE: \$\{\{ github\.workspace \}\}\/app\/dist/);
+  assert.match(smoke, /TOBIIFREE_HELPER_COMMAND: \/usr\/bin\/false/);
+  assert.match(smoke, /UPDATE_FEED_URL: http:\/\/127\.0\.0\.1:1\//);
+  assert.match(smoke, /npx playwright test -c playwright\.packaged\.config\.ts\n\s+npx playwright test -c playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/);
+  assert.match(smoke, /codesign --verify --deep --strict/);
+  assert.match(smoke, /git -C app status --porcelain --untracked-files=no/);
+  assert.doesNotMatch(smoke, /continue-on-error|if:|skip|waiver/i);
 });

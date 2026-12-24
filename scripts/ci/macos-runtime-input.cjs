@@ -47,10 +47,15 @@ function validateOrigin(metadata, expected) {
   assert.equal(run.event, "workflow_dispatch");
   assert.equal(run.path, WORKFLOW);
   assert.equal(run.head_sha, expected.appSha);
-  for (const [listing, key] of [[artifacts, "artifacts"], [jobs, "jobs"]]) {
+  for (const [listing, key] of [
+    [artifacts, "artifacts"],
+    [jobs, "jobs"]
+  ]) {
     assert(
-      Array.isArray(listing?.[key]) && Number.isSafeInteger(listing.total_count) &&
-        listing.total_count > 0 && listing.total_count <= 1000 &&
+      Array.isArray(listing?.[key]) &&
+        Number.isSafeInteger(listing.total_count) &&
+        listing.total_count > 0 &&
+        listing.total_count <= 1000 &&
         listing[key].length === listing.total_count,
       `complete bounded ${key} listing required`
     );
@@ -78,7 +83,8 @@ function validateOrigin(metadata, expected) {
   assert.equal(artifacts.artifacts.filter((item) => item.name === artifact.name).length, 1);
   assert(
     Number.isSafeInteger(artifact.size_in_bytes) &&
-      artifact.size_in_bytes > 0 && artifact.size_in_bytes <= LIMIT,
+      artifact.size_in_bytes > 0 &&
+      artifact.size_in_bytes <= LIMIT,
     "bounded artifact ZIP required"
   );
   assert(/^sha256:[a-f0-9]{64}$/.test(artifact.digest), "API digest required");
@@ -100,16 +106,24 @@ function validateManifest(provenance, origin) {
     const entry = provenance.files[name];
     assert.deepEqual(Object.keys(entry).sort(), ["bytes", "sha256"]);
     assert(
-      Number.isSafeInteger(entry.bytes) && entry.bytes > 0 && entry.bytes <= maximum &&
-        typeof entry.sha256 === "string" && /^[a-f0-9]{64}$/.test(entry.sha256),
+      Number.isSafeInteger(entry.bytes) &&
+        entry.bytes > 0 &&
+        entry.bytes <= maximum &&
+        typeof entry.sha256 === "string" &&
+        /^[a-f0-9]{64}$/.test(entry.sha256),
       `invalid payload entry: ${name}`
     );
     return { name, ...entry };
   });
   assert.equal(pinned.releaseTag, "base-ru-v1");
-  assert.equal(pinned.modelSha256, "b3e736c8b42f6b75f39c26076d13ac99a65e6d10ef43b92de13ac288953b430a");
+  assert.equal(
+    pinned.modelSha256,
+    "b3e736c8b42f6b75f39c26076d13ac99a65e6d10ef43b92de13ac288953b430a"
+  );
   for (const [name, approved] of [
-    ["model.lpk", "model.lpk"], ["MODEL_LICENSE", "LICENSE"], ["MODEL_NOTICE.md", "MODEL_NOTICE.md"]
+    ["model.lpk", "model.lpk"],
+    ["MODEL_LICENSE", "LICENSE"],
+    ["MODEL_NOTICE.md", "MODEL_NOTICE.md"]
   ]) {
     assert.equal(provenance.files[name].sha256, pinned.downloads[approved].sha256);
     assert.equal(provenance.files[name].bytes, pinned.downloads[approved].bytes);
@@ -137,9 +151,13 @@ function validateArchive(bytes, origin) {
   assert.equal(descriptors.length, 1, "one provenance required");
   const [entry] = descriptors;
   assert(
-    !entry.isDirectory && entry.header.size > 0 && entry.header.size <= 64 * 1024 &&
-      entry.header.compressedSize > 0 && entry.header.compressedSize <= 64 * 1024 &&
-      !(entry.header.flags & 1) && [0, 8].includes(entry.header.method),
+    !entry.isDirectory &&
+      entry.header.size > 0 &&
+      entry.header.size <= 64 * 1024 &&
+      entry.header.compressedSize > 0 &&
+      entry.header.compressedSize <= 64 * 1024 &&
+      !(entry.header.flags & 1) &&
+      [0, 8].includes(entry.header.method),
     "bounded provenance required"
   );
   const data = entry.getData();
@@ -152,7 +170,9 @@ function validateArchive(bytes, origin) {
   return {
     provenance,
     entries: decodeArchive(
-      bytes, [...files, { name: "provenance.json", bytes: data.length, sha256: digest(data) }], LIMIT
+      bytes,
+      [...files, { name: "provenance.json", bytes: data.length, sha256: digest(data) }],
+      LIMIT
     )
   };
 }
@@ -172,34 +192,63 @@ function stageInput(metadata, bytes, expected, parent) {
   const directory = fs.mkdtempSync(path.join(parent, "macos-runtime-"));
   const target = `darwin-${expected.arch}`;
   const approval = {
-    releaseTag: pinned.releaseTag, modelSha256: pinned.modelSha256,
-    binaries: { [target]: digest(runtime) }, runtimeBytes: runtime.length,
-    downloads: Object.fromEntries(["model.lpk", "LICENSE", "MODEL_NOTICE.md"].map(
-      (name) => [name, pinned.downloads[name]]
-    ))
+    releaseTag: pinned.releaseTag,
+    modelSha256: pinned.modelSha256,
+    binaries: { [target]: digest(runtime) },
+    runtimeBytes: runtime.length,
+    downloads: Object.fromEntries(
+      ["model.lpk", "LICENSE", "MODEL_NOTICE.md"].map((name) => [name, pinned.downloads[name]])
+    )
   };
   for (const entry of verified.entries)
     fs.writeFileSync(path.join(directory, entry.name), entry.bytes, {
-      flag: "wx", mode: entry.name === "lp-electron" ? 0o755 : 0o600
+      flag: "wx",
+      mode: entry.name === "lp-electron" ? 0o755 : 0o600
     });
   const approvalPath = path.join(directory, "trusted-approval.json");
-  fs.writeFileSync(approvalPath, JSON.stringify(approval, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+  fs.writeFileSync(approvalPath, JSON.stringify(approval, null, 2) + "\n", {
+    flag: "wx",
+    mode: 0o600
+  });
   const report = {
-    appSha: expected.appSha, target, runtimeRunId: String(origin.run.id),
-    runtimeRunAttempt: origin.run.run_attempt, artifactId: String(origin.artifact.id),
-    artifactDigest: origin.artifact.digest, sourceSha: SOURCE,
-    runtimeSha256: digest(runtime), modelSha256: pinned.modelSha256,
+    appSha: expected.appSha,
+    target,
+    runtimeRunId: String(origin.run.id),
+    runtimeRunAttempt: origin.run.run_attempt,
+    artifactId: String(origin.artifact.id),
+    artifactDigest: origin.artifact.digest,
+    sourceSha: SOURCE,
+    runtimeSha256: digest(runtime),
+    modelSha256: pinned.modelSha256,
     productionQualified: false
   };
-  fs.writeFileSync(path.join(directory, "verified-origin.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+  fs.writeFileSync(
+    path.join(directory, "verified-origin.json"),
+    JSON.stringify(report, null, 2) + "\n",
+    { flag: "wx" }
+  );
   return { directory, approvalPath, runtimeFile: path.join(directory, "lp-electron"), report };
 }
 function main(args) {
   const options = {};
-  const keys = ["--run", "--artifact", "--artifacts", "--jobs", "--zip", "--app-sha", "--arch",
-    "--repository", "--run-id", "--output-parent", "--origin-only"];
+  const keys = [
+    "--run",
+    "--artifact",
+    "--artifacts",
+    "--jobs",
+    "--zip",
+    "--app-sha",
+    "--arch",
+    "--repository",
+    "--run-id",
+    "--output-parent",
+    "--origin-only"
+  ];
   for (let i = 0; i < args.length; i += 2) {
-    assert(keys.includes(args[i]) && args[i + 1] && !Object.hasOwn(options, args[i]), "explicit unique arguments required");
+    assert(
+      keys.includes(args[i]) && args[i + 1] && !Object.hasOwn(options, args[i]),
+      "explicit unique arguments required"
+    );
     options[args[i]] = args[i + 1];
   }
   const read = (key) => {
@@ -209,8 +258,18 @@ function main(args) {
     assert(stat.isFile() && stat.size > 0 && stat.size <= 16 * MiB, "bounded metadata required");
     return JSON.parse(fs.readFileSync(file, "utf8"));
   };
-  const metadata = { run: read("--run"), artifact: read("--artifact"), artifacts: read("--artifacts"), jobs: read("--jobs") };
-  const expected = { appSha: options["--app-sha"], arch: options["--arch"], repository: options["--repository"], runId: options["--run-id"] };
+  const metadata = {
+    run: read("--run"),
+    artifact: read("--artifact"),
+    artifacts: read("--artifacts"),
+    jobs: read("--jobs")
+  };
+  const expected = {
+    appSha: options["--app-sha"],
+    arch: options["--arch"],
+    repository: options["--repository"],
+    runId: options["--run-id"]
+  };
   const origin = validateOrigin(metadata, expected);
   if (options["--origin-only"]) {
     assert.equal(options["--origin-only"], "true");
@@ -219,7 +278,10 @@ function main(args) {
     return;
   }
   const file = options["--zip"];
-  assert(path.isAbsolute(file) && path.isAbsolute(options["--output-parent"]), "absolute ZIP and output parent required");
+  assert(
+    path.isAbsolute(file) && path.isAbsolute(options["--output-parent"]),
+    "absolute ZIP and output parent required"
+  );
   const stat = fs.lstatSync(file);
   assert(stat.isFile() && stat.size === origin.artifact.size_in_bytes && stat.size <= LIMIT);
   const staged = stageInput(metadata, fs.readFileSync(file), expected, options["--output-parent"]);
@@ -231,7 +293,9 @@ if (require.main === module) {
   try {
     main(process.argv.slice(2));
   } catch {
-    console.error("Runtime input BLOCKED: origin, attempt, archive, pinned payload or architecture invalid.");
+    console.error(
+      "Runtime input BLOCKED: origin, attempt, archive, pinned payload or architecture invalid."
+    );
     process.exitCode = 1;
   }
 }

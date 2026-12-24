@@ -44,7 +44,6 @@ jobs:
       EXPECTED_ARCH: ${{ matrix.arch }}
       RUNTIME_TARGET: ${{ matrix.target }}
       APP_DIRECTORY: ${{ matrix.directory }}
-      MACOS_EVIDENCE_ROOT: ${{ runner.temp }}/macos-evidence
     defaults:
       run:
         shell: bash
@@ -61,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "MACOS_EVIDENCE_ROOT=$RUNNER_TEMP/macos-evidence" >> "$GITHUB_ENV"
           node <<'NODE'
           const assert = require("node:assert/strict");
           assert(/^[a-f0-9]{40}$/.test(process.env.APP_SHA), "full app SHA required");
@@ -237,31 +237,79 @@ jobs:
               subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)], check=True, capture_output=True)
               subprocess.run(["xcrun", "stapler", "validate", str(bundle)], check=True, capture_output=True)
               subprocess.run(["spctl", "--assess", "--type", "execute", str(bundle)], check=True, capture_output=True)
-          subprocess.run(["xcrun", "stapler", "validate", str(dmg)], check=True, capture_output=True)
-          subprocess.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", str(dmg)], check=True, capture_output=True)
+           subprocess.run(["xcrun", "stapler", "validate", str(dmg)], check=True, capture_output=True)
+           subprocess.run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", str(dmg)], check=True, capture_output=True)
+           mount = root / "dmg-mount"
+           mount.mkdir()
+           try:
+               subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", str(mount), str(dmg)], check=True, capture_output=True)
+               installed = mount / name
+               payload.bundle_equal(current, installed)
+               payload.identity(installed)
+               subprocess.run(["codesign", "--verify", "--deep", "--strict", str(installed)], check=True, capture_output=True)
+               subprocess.run(["spctl", "--assess", "--type", "execute", str(installed)], check=True, capture_output=True)
+               subprocess.run(["xcrun", "stapler", "validate", str(installed)], check=True, capture_output=True)
+           finally:
+               if os.path.ismount(mount):
+                   subprocess.run(["hdiutil", "detach", str(mount)], check=True, capture_output=True)
           PY
           node app/scripts/ci/packaged-resources-smoke.js
+          test -z "$(git -C app status --porcelain --untracked-files=no)"
+      - name: Verify native updater metadata and packaged public updater configuration
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
+          const yaml = require("yaml");
+          const { verifyMacMetadata } = require("./scripts/ci/macos-artifacts.cjs");
+          const version = JSON.parse(fs.readFileSync("app/package.json")).version;
+          verifyMacMetadata("app/dist", version, [process.env.EXPECTED_ARCH]);
+          const file = path.join("app/dist", process.env.APP_DIRECTORY, "LINKa. смотри.app", "Contents/Resources/app-update.yml");
+          const stat = fs.lstatSync(file);
+          assert(stat.isFile() && stat.size > 0 && stat.size <= 65536, "Packaged app-update.yml must be a bounded regular file");
+          const config = yaml.parse(fs.readFileSync(file, "utf8"), { maxAliasCount: 0, uniqueKeys: true });
+          function publicFields(value) {
+            if (!value || typeof value !== "object") return;
+            for (const [key, nested] of Object.entries(value)) {
+              assert(!/token|password|authorization|credential|secret/i.test(key), "Packaged updater contains credential fields");
+              publicFields(nested);
+            }
+          }
+          publicFields(config);
+          assert(config && config.provider === "github" && config.owner === "linkasu" &&
+            config.repo === "linka.looks-electron" && config.private !== true, "Packaged public updater origin mismatch");
+          NODE
+      - name: Mandatory packaged software smoke suites without hardware qualification
+        working-directory: app
+        env:
+          PACKAGED_EXECUTABLE: ${{ github.workspace }}/app/dist/${{ matrix.directory }}/LINKa. смотри.app/Contents/MacOS/LINKa. смотри
+          TYPING_ELECTRON_EXECUTABLE: ${{ github.workspace }}/app/dist/${{ matrix.directory }}/LINKa. смотри.app/Contents/MacOS/LINKa. смотри
+          TOBIIFREE_HELPER_COMMAND: /usr/bin/false
+          UPDATE_FEED_URL: http://127.0.0.1:1/
+        run: |
+          set -euo pipefail
+          npx playwright test -c playwright.packaged.config.ts
+          npx playwright test -c playwright.typing.config.ts tests/e2e/typing-packaged.spec.ts
+      - name: Recheck signed bundle and immutable sources after software smoke
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict --all-architectures "app/dist/$APP_DIRECTORY/LINKa. смотри.app"
           test -z "$(git -C app status --porcelain --untracked-files=no)"
       - name: Prepare bounded candidate digest evidence
         run: |
           set -euo pipefail
           node <<'NODE'
-          const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
-          const assert = require("node:assert/strict");
+          const fs = require("node:fs"), path = require("node:path");
+          const { verifyMacMetadata } = require("./scripts/ci/macos-artifacts.cjs");
           const dist = "app/dist";
           const output = path.join(process.env.RUNNER_TEMP, "candidate-output");
           fs.mkdirSync(output);
           const version = JSON.parse(fs.readFileSync("app/package.json")).version;
-          const stem = `linka.looks-${version}-mac-${process.env.EXPECTED_ARCH}`;
-          const names = [`${stem}.zip`, `${stem}.dmg`, `${stem}.zip.blockmap`, `${stem}.dmg.blockmap`, "latest-mac.yml"];
+          const { assets } = verifyMacMetadata(dist, version, [process.env.EXPECTED_ARCH]);
           const files = [];
-          for (const name of names) {
+          for (const { name, size, sha256 } of assets) {
             const source = path.join(dist, name);
-            if (!fs.existsSync(source) && name.endsWith(".zip.blockmap")) continue;
-            const stat = fs.lstatSync(source);
-            assert(stat.isFile() && stat.size > 0);
-            const bytes = fs.readFileSync(source);
-            files.push({ name, bytes: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex") });
+            files.push({ name, bytes: size, sha256 });
             fs.copyFileSync(source, path.join(output, name), fs.constants.COPYFILE_EXCL);
           }
           const origin = JSON.parse(fs.readFileSync(process.env.TRUSTED_RUNTIME_DIR + "/verified-origin.json"));

@@ -202,7 +202,9 @@ async function stage(root, approvalPath, target = "win32-x64", runtimeFile) {
   approvalPath = path.resolve(approvalPath ?? path.join(root, "build/predictor-approval.json"));
   const manifest = approval(approvalPath, target); // Validate every approval field before network or staging.
   const destination = path.join(root, "predictor-resources");
-  const canonicalDestination = fs.existsSync(destination) ? fs.realpathSync(destination) : destination;
+  const canonicalDestination = fs.existsSync(destination)
+    ? fs.realpathSync(destination)
+    : destination;
   outside(approvalPath, canonicalDestination);
   if (darwin) {
     // The caller must qualify artifact origin before issuing this trusted approval.

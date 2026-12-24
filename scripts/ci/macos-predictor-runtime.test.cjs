@@ -11,9 +11,9 @@ test("macOS runtime workflow is native, pinned, read-only and never grants appro
     path.join(__dirname, "../../.github/workflows/macos-predictor-runtime.yml"),
     "utf8"
   );
-  assert.match(workflow, /pull_request:\n    paths:/);
+  assert.match(workflow, /pull_request:\n {4}paths:/);
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /permissions:\n  contents: read/);
+  assert.match(workflow, /permissions:\n {2}contents: read/);
   assert.match(workflow, /runner: macos-15\n\s+target: aarch64-apple-darwin/);
   assert.match(workflow, /runner: macos-15-intel\n\s+target: x86_64-apple-darwin/);
   assert.match(workflow, new RegExp(`SOURCE_SHA: ${source}`));
@@ -27,6 +27,8 @@ test("macOS runtime workflow is native, pinned, read-only and never grants appro
   );
   assert.match(workflow, /b3e736c8b42f6b75f39c26076d13ac99a65e6d10ef43b92de13ac288953b430a/);
   assert.match(workflow, /13330710/);
+  assert.match(workflow, /MACOSX_DEPLOYMENT_TARGET: "12.0"/);
+  assert.match(workflow, /"vtool", "-show-build"/);
   assert.match(workflow, /git -C predictor-source archive --format=tar/);
   assert.match(workflow, /GITHUB_RUN_ATTEMPT/);
   assert.match(workflow, /productionApproved: false/);
