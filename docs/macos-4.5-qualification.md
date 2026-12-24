@@ -160,8 +160,24 @@ Tests exercise the pinned builder's actual event emitter, asynchronous ordering,
 final SHA-512/size, changed blockmap, unchanged ZIP, invalid inputs and failure
 propagation. Candidate/artifact/hook pure suites passed 46/46, including the
 strengthened seven-case hook suite. Actual Apple notarization of the corrected DMG
-and both complete native candidates remain unverified. Standard/free runners
-remain selected.
+and both complete native candidates were still unverified at that point.
+
+Run `51628907585` then passed the native build and complete app/ZIP/DMG signing,
+notarization, stapling, Gatekeeper and payload checks for each selected matrix
+architecture. Both jobs stopped at the strict updater-metadata asset-count gate.
+The build log confirms that each job also packaged the other architecture:
+builder's configured `target.arch` expanded an otherwise architecture-only CLI.
+Those extra outputs were rejected; they are not accepted as native evidence or
+qualified candidates.
+
+The fix names `dmg zip` explicitly on the builder CLI, preserving one native
+architecture per job, and checks the actual `afterPack` architecture before
+resource verification or snapshot work. Four regression cases failed before the
+fix (both real CLI resolutions included two architectures; the callback accepted
+the foreign architecture). All fourteen candidate contracts passed afterward,
+using the pinned builder's real option normalizer and target resolver. The exact
+two-assets-per-architecture rule remains unchanged. Complete native candidates
+with this fix remain unverified. Standard/free runners remain selected.
 
 Pre-signing review found an invalid Python indentation in the candidate DMG
 verification block. A contract test now decodes the YAML and parses that exact

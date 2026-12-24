@@ -58,35 +58,97 @@ test("native rebuilds use C++17 only in the build step", () => {
   assert.equal(job.env.CXXFLAGS, undefined);
   assert.doesNotMatch(workflow, /sed .*binding\.gyp|writeFileSync\([^)]*binding\.gyp/);
 });
-test("DMGs are signed and finalized by the awaited artifact hook", () => {
+function generatedConfig(arch) {
   const vm = require("node:vm");
   const template = /const config = (`[\s\S]*?`);/.exec(workflow);
   assert(template, "generated builder configuration required");
   const tooling = path.resolve("fixture-tooling");
   const source = vm.runInNewContext(template[1], { path, tooling, JSON });
+  const executions = [];
+  const snapshots = [];
   const original = {
     files: ["immutable app files"],
-    dmg: { title: "preserved", writeUpdateInfo: true }
+    dmg: { title: "preserved", writeUpdateInfo: true },
+    afterPack: async (context) => {
+      snapshots.push(context);
+    }
   };
   const notarize = async () => {};
   const module = { exports: {} };
   vm.runInNewContext(source, {
     module,
+    process: {
+      execPath: process.execPath,
+      env: { EXPECTED_ARCH: arch, TRUSTED_RUNTIME_DIR: path.resolve("fixture-runtime") }
+    },
     require: (name) => {
       if (name === "node:path") return path;
+      if (name === "node:assert/strict") return assert;
       if (name === "node:child_process")
-        return { execFileSync: () => assert.fail("unexpected build execution") };
+        return {
+          execFileSync: (...args) => {
+            executions.push(args);
+          }
+        };
       if (name === path.join(tooling, "scripts/ci/macos-single-build.cjs")) return original;
       assert.equal(name, path.join(tooling, "scripts/ci/macos-dmg-notarize.cjs"));
       return notarize;
     }
   });
-  assert.equal(module.exports.dmg.sign, true);
-  assert.equal(module.exports.dmg.title, original.dmg.title);
-  assert.equal(module.exports.dmg.writeUpdateInfo, true);
-  assert.equal(module.exports.files, original.files);
-  assert.equal(module.exports.artifactBuildCompleted, notarize);
+  return { config: module.exports, original, notarize, executions, snapshots };
+}
+test("DMGs are signed and finalized by the awaited artifact hook", () => {
+  const { config, original, notarize } = generatedConfig("arm64");
+  assert.equal(config.dmg.sign, true);
+  assert.equal(config.dmg.title, original.dmg.title);
+  assert.equal(config.dmg.writeUpdateInfo, true);
+  assert.equal(config.files, original.files);
+  assert.equal(config.artifactBuildCompleted, notarize);
 });
+for (const arch of ["arm64", "x64"]) {
+  test(`${arch}: CLI target selection resolves to one architecture`, () => {
+    const { Arch, Platform } = require("electron-builder");
+    const { normalizeOptions } = require("electron-builder/out/builder");
+    const builderRequire = require("node:module").createRequire(
+      require.resolve("electron-builder")
+    );
+    const { computeArchToTargetNamesMap } = builderRequire(
+      "app-builder-lib/out/targets/targetFactory"
+    );
+    const command = /electron-builder --mac(.*?) --"\$EXPECTED_ARCH"/.exec(workflow);
+    assert(command);
+    const mac = command[1].trim().split(/\s+/).filter(Boolean);
+    const options = normalizeOptions({ mac, [arch]: true });
+    const targets = computeArchToTargetNamesMap(
+      options.targets.get(Platform.MAC),
+      { platformSpecificBuildOptions: require("../../package.json").build.mac },
+      Platform.MAC
+    );
+    assert.deepEqual([...targets.keys()], [Arch[arch]]);
+    assert.deepEqual(targets.get(Arch[arch]), ["dmg", "zip"]);
+  });
+  test(`${arch}: afterPack rejects wrong architecture before I/O`, async () => {
+    const { Arch } = require("electron-builder");
+    const { config, executions, snapshots } = generatedConfig(arch);
+    const context = {
+      arch: Arch[arch],
+      appOutDir: path.resolve("fixture-app", "dist", arch === "x64" ? "mac" : "mac-arm64"),
+      packager: {
+        projectDir: path.resolve("fixture-app"),
+        appInfo: { productFilename: "LINKa. смотри" }
+      }
+    };
+    await config.afterPack(context);
+    assert.equal(executions.length, 2);
+    assert.deepEqual(snapshots, [context]);
+    await assert.rejects(
+      config.afterPack({ ...context, arch: Arch[arch === "arm64" ? "x64" : "arm64"] }),
+      { code: "ERR_ASSERTION", message: /CANDIDATE_ARCH_MISMATCH/ }
+    );
+    assert.equal(executions.length, 2);
+    assert.deepEqual(snapshots, [context]);
+  });
+}
 test("one native build preserves original config and does not invoke Windows prehook", () => {
   assert.match(workflow, /runner: macos-26\n\s+arch: arm64/);
   assert.match(workflow, /runner: macos-15-intel\n\s+arch: x64/);
