@@ -86,8 +86,9 @@ export function failureDiagnostic(phase, error) {
         exception,
         errno: Number.isInteger(errno) && errno >= 1 && errno <= 255 ? errno : null,
         assertion:
-          /^AssertionError: (owned process exit deadline|owned processes survived)$/.exec(line)?.[1] ??
-          null
+          /^AssertionError: (owned process exit deadline|owned processes survived)$/.exec(
+            line
+          )?.[1] ?? null
       };
     }
   }
