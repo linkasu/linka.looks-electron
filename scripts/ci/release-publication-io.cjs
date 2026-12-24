@@ -239,6 +239,7 @@ async function prepare(runId, directory, options = {}) {
   qualification.validateQualificationOrigin(q, { run, artifact, jobs });
   const resolved = await candidateIo.resolveCandidate(q.candidateId);
   const c = resolved.candidate;
+  require("./release-publication.cjs").requireLegacyPublicationVersion(c.version);
   qualification.requireReleaseQualification(q, resolved);
   qualification.verifyQualificationFiles(q, receiptDirectory, resolved);
   const producingAttempts = new Map();

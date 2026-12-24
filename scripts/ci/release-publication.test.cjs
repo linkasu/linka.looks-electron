@@ -584,6 +584,27 @@ function qualificationFixture(t, change = {}) {
   };
   return { ...f, q, archive, options, calls, candidate, jobs, run, artifact };
 }
+for (const version of ["4.5.1", "4.6.0", "5.0.0"])
+  for (const prerelease of [false, true])
+    test(`Windows qualification alone cannot prepare ${version}, prerelease=${prerelease}`, async (t) => {
+      const f = qualificationFixture(t);
+      f.candidate.version = version;
+      f.options.prerelease = prerelease;
+      await assert.rejects(
+        prepare("34", path.join(f.directory, "out"), f.options),
+        /requires combined Windows\/macOS qualification/
+      );
+      assert(!f.calls.includes("download"));
+      assert(!fs.existsSync(path.join(f.directory, "out")));
+    });
+
+test("the write boundary also refuses a legacy sealed manifest for 4.5.1", (t) => {
+  const f = fixture(t);
+  f.manifest.version = "4.5.1";
+  f.manifest.tag = "v4.5.1";
+  fs.writeFileSync(path.join(f.directory, "publication.json"), JSON.stringify(f.manifest));
+  assert.throws(() => verifyPrepared(f.directory), /requires combined Windows\/macOS qualification/);
+});
 for (const [name, change] of [
   ["cancelled actual producer", { run: { conclusion: "cancelled" } }],
   ["false workflow origin", { run: { path: ".github/workflows/evil.yml" } }],
