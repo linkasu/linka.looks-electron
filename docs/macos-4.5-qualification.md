@@ -142,7 +142,26 @@ steps because GitHub again could not acquire a hosted runner. No candidate was
 produced. The scoped fix sets `CXXFLAGS=-std=c++17` only in the build step, without
 patching dependency sources or changing pins. Its contract failed before the
 change and all nine candidate contracts passed afterward; native rebuild and
-signing with the fix remain unverified. Standard/free runners remain selected.
+signing with the fix were still unverified at that point.
+
+The next build-only run `51614441535` used tooling `55ab259` and the same app/runtime
+inputs. Intel native rebuild, app signing and notarization succeeded. The existing
+verification passed for the app and unpacked ZIP, including signatures, stapling,
+Gatekeeper and payload equality. The next command, `stapler validate` on the DMG,
+failed with exit 65: this pipeline had no separate DMG notarization stage. ARM
+again executed no steps because no hosted runner was acquired. No qualified
+candidate was uploaded and no updater feed was published.
+
+The correction enables builder's DMG signing and uses its awaited
+`artifactBuildCompleted` hook to notarize/staple that container. Stapling changes
+DMG bytes, so the hook regenerates its external blockmap and `event.updateInfo`
+before the real `artifactCreated` metadata event. App and ZIP are not rewritten.
+Tests exercise the pinned builder's actual event emitter, asynchronous ordering,
+final SHA-512/size, changed blockmap, unchanged ZIP, invalid inputs and failure
+propagation. Candidate/artifact/hook pure suites passed 46/46, including the
+strengthened seven-case hook suite. Actual Apple notarization of the corrected DMG
+and both complete native candidates remain unverified. Standard/free runners
+remain selected.
 
 Pre-signing review found an invalid Python indentation in the candidate DMG
 verification block. A contract test now decodes the YAML and parses that exact

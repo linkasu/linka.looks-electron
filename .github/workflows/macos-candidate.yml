@@ -137,7 +137,10 @@ jobs:
       - name: Focused trust-boundary tests
         env:
           MACOS_RUNTIME_FIXTURE_DIR: ${{ env.TRUSTED_RUNTIME_DIR }}
-        run: node --test scripts/ci/macos-runtime-input.test.cjs scripts/ci/macos-candidate.test.cjs
+        run: >-
+          node --test scripts/ci/macos-runtime-input.test.cjs
+          scripts/ci/macos-candidate.test.cjs
+          scripts/ci/macos-dmg-notarize-contract.test.cjs
       - name: Install app dependencies and replay only required dependency lifecycles
         working-directory: app
         run: |
@@ -161,13 +164,16 @@ jobs:
           mkdir "$MACOS_EVIDENCE_ROOT"
           node <<'NODE'
           const fs = require("node:fs"), path = require("node:path");
-          // Hooks live outside the immutable app checkout; original package build options remain intact.
+          // Hooks and stricter container signing stay outside the immutable app checkout.
           const tooling = process.cwd();
           const config = `
           const {execFileSync} = require("node:child_process");
           const path = require("node:path");
           const original = require(${JSON.stringify(path.join(tooling, "scripts/ci/macos-single-build.cjs"))});
-          module.exports = {...original, afterPack: async (context) => {
+          module.exports = {...original,
+            dmg: { ...original.dmg, sign: true },
+            artifactBuildCompleted: require(${JSON.stringify(path.join(tooling, "scripts/ci/macos-dmg-notarize.cjs"))}),
+            afterPack: async (context) => {
             const resources = path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app", "Contents/Resources");
             execFileSync(process.execPath, [${JSON.stringify(path.join(tooling, "scripts/ci/verify-predictor-resources.cjs"))},
               resources, "darwin", process.env.EXPECTED_ARCH, process.env.TRUSTED_RUNTIME_DIR + "/trusted-approval.json"], {stdio:"pipe"});
