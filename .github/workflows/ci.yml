@@ -284,7 +284,10 @@ jobs:
           npx playwright test --config=playwright.caret.config.ts
       - name: Packaged startup, storage and editor paths
         timeout-minutes: 5
-        run: npx playwright test --config playwright.packaged.config.ts
+        # Temporary native repro loop; restore one pass after diagnosing the image-save race.
+        run: >-
+          npx playwright test --config playwright.packaged.config.ts
+          --repeat-each=10 --max-failures=1
       - name: Production text image generation smoke test
         timeout-minutes: 5
         run: node scripts/ci/run-text-image-smoke.mjs

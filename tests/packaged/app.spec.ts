@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test } from "@playwright/test";
+import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import AdmZip from "adm-zip";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -11,6 +11,32 @@ import {
   writeLinkaSet,
   type E2EContext
 } from "../e2e/helpers";
+
+async function attachImageIpc(
+  page: Page | undefined,
+  pid: number | undefined,
+  phase: "before-close" | "before-final-save" = "before-close"
+) {
+  const snapshot = page
+    ? await page
+        .evaluate(() => {
+          const probe = Reflect.get(globalThis, "__LINKA_PACKAGED_IMAGE_IPC__");
+          return probe
+            ? { pendingImages: probe.pendingImages, records: probe.records }
+            : { unavailable: true };
+        })
+        .catch(() => ({ unavailable: true }))
+    : { unavailable: true };
+  console.info("[DEBUG-ll-image]", JSON.stringify({ phase, ...snapshot }));
+  try {
+    await test.info().attach(
+      phase === "before-close" ? `image-ipc-${pid}.json` : `image-ipc-${pid}-${phase}.json`,
+      { body: JSON.stringify({ phase, ...snapshot }), contentType: "application/json" }
+    );
+  } catch {
+    console.warn("[DEBUG-ll-image] IPC diagnostic attachment unavailable");
+  }
+}
 
 async function launch(context: E2EContext) {
   const executablePath =
@@ -34,7 +60,98 @@ async function launch(context: E2EContext) {
       VITE_DEV_SERVER_URL: ""
     }
   });
-  return withTestBubbleCleanup(application, context);
+  const app = await withTestBubbleCleanup(application, context);
+  const pid = app.process().pid;
+  const close = app.close.bind(app);
+  let page: Page | undefined;
+  app.close = async () => {
+    try {
+      await attachImageIpc(page, pid);
+      try {
+        const trace = test.info().outputPath(`electron-${pid}.zip`);
+        await app.context().tracing.stop({ path: trace });
+        await test.info().attach(`electron-${pid}.zip`, {
+          path: trace,
+          contentType: "application/zip"
+        });
+      } catch {
+        await test
+          .info()
+          .attach(`electron-${pid}-unavailable.json`, {
+            body: JSON.stringify({ unavailable: true }),
+            contentType: "application/json"
+          })
+          .catch(() => console.warn("[DEBUG-ll-image] Electron trace attachment unavailable"));
+      }
+    } finally {
+      await close();
+    }
+  };
+  try {
+    await app.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+  } catch {
+    console.warn("[DEBUG-ll-image] Electron tracing unavailable");
+  }
+  try {
+    page = await app.firstWindow();
+    await page.evaluate(() => {
+      const ipc: import("electron").IpcRenderer = globalThis.require("electron").ipcRenderer;
+      const invoke = ipc.invoke.bind(ipc);
+      const basename = (value: unknown) =>
+        typeof value === "string" && value.trim()
+          ? value.split(/[\\/]/).pop()?.slice(0, 100) || null
+          : null;
+      const probe: {
+        pendingImages: number;
+        records: Array<{
+          kind: "image" | "save";
+          id: number;
+          startedAt: number;
+          settledAt: number | null;
+          ok: boolean | null;
+          pendingImages: number;
+          imageName: string | null;
+          errorName?: string;
+        }>;
+      } = { pendingImages: 0, records: [] };
+      Reflect.set(globalThis, "__LINKA_PACKAGED_IMAGE_IPC__", probe);
+      ipc.invoke = (channel, ...args) => {
+        if (channel !== "storage:createImageFromText" && channel !== "storage:saveSet")
+          return invoke(channel, ...args);
+        const kind = channel === "storage:createImageFromText" ? "image" : "save";
+        if (kind === "image") probe.pendingImages++;
+        const record: (typeof probe.records)[number] = {
+          kind,
+          id: probe.records.length + 1,
+          startedAt: performance.now(),
+          settledAt: null,
+          ok: null,
+          // Preserve the count at call start, especially when save overlaps generation.
+          pendingImages: probe.pendingImages,
+          imageName: kind === "save" ? basename(args[2]?.pages?.[0]?.cards?.[0]?.imagePath) : null
+        };
+        probe.records.push(record);
+        return (async () => {
+          try {
+            const response: unknown = await invoke(channel, ...args);
+            record.ok = true;
+            if (kind === "image") record.imageName = basename(response);
+            return response;
+          } catch (error) {
+            record.ok = false;
+            record.errorName = error instanceof Error ? error.name.slice(0, 40) : "UnknownError";
+            throw error;
+          } finally {
+            record.settledAt = performance.now();
+            if (kind === "image") probe.pendingImages--;
+          }
+        })();
+      };
+    });
+  } catch {
+    console.warn("[DEBUG-ll-image] IPC probe unavailable");
+  }
+  return app;
 }
 
 test("packaged startup, consent persistence, storage save and process reopen", async () => {
@@ -148,6 +265,7 @@ test("packaged editor generation IPC, cancel, save and reopen preserve existing 
     await page.getByLabel("Текст для картинки").fill("Сохранённая картинка");
     await page.getByRole("button", { name: "Создать", exact: true }).click();
     await expect(image()).not.toHaveAttribute("style", previous!);
+    await attachImageIpc(page, app.process().pid, "before-final-save");
     await page.locator(".v-app-bar button").last().click();
     await page.getByRole("button", { name: /^Сохранить$/ }).click();
     const config = () => JSON.parse(new AdmZip(file).readAsText("config.json"));
