@@ -54,22 +54,25 @@ const diagnosticCodes = new Set([
   "ENOMEM",
   "ABORT_ERR"
 ]);
-const pythonExceptions = new Set([
-  "AttributeError",
-  "TypeError",
-  "PermissionError",
-  "ProcessLookupError",
-  "FileNotFoundError",
-  "OSError",
-  "AssertionError",
-  "InterruptedError",
-  "TimeoutError",
-  "ChildProcessError",
-  "BlockingIOError",
-  "RuntimeError",
-  "ValueError",
-  "OverflowError",
-  "MemoryError"
+const cleanupStages = [
+  "validate",
+  "census",
+  "register",
+  "signal-term",
+  "wait-term",
+  "signal-kill",
+  "wait-kill",
+  "verify-pending",
+  "verify-empty"
+];
+const cleanupCategories = new Set([
+  "ASSERTION",
+  "SUBPROCESS",
+  "UNICODE",
+  "OS",
+  "TYPE",
+  "VALUE",
+  "OTHER"
 ]);
 export function failureDiagnostic(phase, error) {
   let python;
@@ -78,17 +81,28 @@ export function failureDiagnostic(phase, error) {
     typeof error.stderr === "string" &&
     error.stderr.length <= MiB
   ) {
-    const line = error.stderr.trimEnd().split(/\r?\n/).at(-1);
-    const exception = /^([A-Za-z]+Error):(?: |$)/.exec(line)?.[1];
-    if (pythonExceptions.has(exception)) {
-      const errno = Number(/^[A-Za-z]+Error: \[Errno ([1-9]\d{0,2})\](?: |$)/.exec(line)?.[1]);
+    const fields = error.stderr.trimEnd().split(/\r?\n/).at(-1).split(" ");
+    const [marker, stage, category, errno, returnCode, assertion] = fields;
+    if (
+      fields.length === 6 &&
+      marker === "LINKA_OWNED_CLEANUP" &&
+      /^[0-8]$/.test(stage) &&
+      cleanupCategories.has(category) &&
+      /^(?:0|[1-9]\d{0,2})$/.test(errno) &&
+      Number(errno) <= 255 &&
+      /^-?(?:0|[1-9]\d{0,2})$/.test(returnCode) &&
+      Number(returnCode) >= -64 &&
+      Number(returnCode) <= 255 &&
+      /^[0-2]$/.test(assertion)
+    ) {
       python = {
-        exception,
-        errno: Number.isInteger(errno) && errno >= 1 && errno <= 255 ? errno : null,
-        assertion:
-          /^AssertionError: (owned process exit deadline|owned processes survived)$/.exec(
-            line
-          )?.[1] ?? null
+        stage: cleanupStages[Number(stage)],
+        category,
+        errno: Number(errno) || null,
+        returnCode: Number(returnCode) || null,
+        assertion: [null, "owned process exit deadline", "owned processes survived"][
+          Number(assertion)
+        ]
       };
     }
   }
@@ -560,10 +574,30 @@ function verifyBundle(bundle, version, arch) {
 // Each signal is limited to current UID + fresh OS-reported executable path in our installation.
 export const stopProcessesPython = `
 import contextlib, os, select, signal, subprocess, sys, time
+cleanup_stage = 0
+def cleanup_failure(kind, error, trace):
+    category = "OTHER"
+    for cls, name in ((AssertionError, "ASSERTION"), (subprocess.CalledProcessError, "SUBPROCESS"),
+                      (UnicodeError, "UNICODE"), (OSError, "OS"), (TypeError, "TYPE"), (ValueError, "VALUE")):
+        if isinstance(error, cls):
+            category = name
+            break
+    errno = getattr(error, "errno", None)
+    if type(errno) is not int or not 1 <= errno <= 255: errno = 0
+    code = error.returncode if isinstance(error, subprocess.CalledProcessError) else 0
+    if type(code) is not int or not -64 <= code <= 255: code = 0
+    check = 0
+    if isinstance(error, AssertionError):
+        if error.args == ("owned process exit deadline",): check = 1
+        elif error.args == ("owned processes survived",): check = 2
+    print("LINKA_OWNED_CLEANUP", cleanup_stage, category, errno, code, check, file=sys.stderr, flush=True)
+sys.excepthook = cleanup_failure
 root, uid = sys.argv[1], int(sys.argv[2])
 assert uid == os.getuid() and os.path.isabs(root) and root != "/"
 def owned():
-    rows = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,uid=,comm="], text=True)
+    global cleanup_stage
+    cleanup_stage = 1
+    rows = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,uid=,comm="], text=True, stderr=subprocess.PIPE)
     result = {}
     for row in rows.splitlines():
         fields = row.strip().split(None, 2)
@@ -582,26 +616,37 @@ def wait(kq, pending, seconds):
 for wave in range(3):
     processes = owned()
     if not processes: break
+    cleanup_stage = 2
     with contextlib.closing(select.kqueue()) as kq:
         pending = set()
         for pid, executable in processes.items():
             try:
+                cleanup_stage = 2
                 kq.control([select.kevent(pid, filter=select.KQ_FILTER_PROC,
                     flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
                     fflags=select.KQ_NOTE_EXIT)], 0, 0)
                 pending.add(pid)
-                if owned().get(pid) == executable: os.kill(pid, signal.SIGTERM)
+                if owned().get(pid) == executable:
+                    cleanup_stage = 3
+                    os.kill(pid, signal.SIGTERM)
             except ProcessLookupError:
                 pending.discard(pid)
+        cleanup_stage = 4
         wait(kq, pending, 8)
         for pid in pending.copy():
             try:
-                if owned().get(pid) == processes[pid]: os.kill(pid, signal.SIGKILL)
+                if owned().get(pid) == processes[pid]:
+                    cleanup_stage = 5
+                    os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pending.discard(pid)
+        cleanup_stage = 6
         wait(kq, pending, 4)
+        cleanup_stage = 7
         assert not pending, "owned process exit deadline"
-assert not owned(), "owned processes survived"
+remaining = owned()
+cleanup_stage = 8
+assert not remaining, "owned processes survived"
 `;
 
 function stopInstalled(bundle, environment, candidateExecutable) {
