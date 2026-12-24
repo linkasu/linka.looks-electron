@@ -102,7 +102,10 @@ jobs:
           scripts/ci/candidate-mac-sign.test.cjs
           scripts/ci/macos-single-build.test.cjs
           scripts/ci/provision-eyelog.test.cjs
-          scripts/ci/stage-approved-predictor.test.cjs
+           scripts/ci/stage-approved-predictor.test.cjs
+           scripts/ci/macos-predictor-runtime.test.cjs
+           scripts/ci/macos-runtime-input.test.cjs
+           scripts/ci/macos-candidate.test.cjs
           scripts/ci/candidate-eyelog-api.test.cjs
           scripts/ci/packaged-eyelog.test.cjs
           scripts/ci/build-bubble-backend.test.cjs
