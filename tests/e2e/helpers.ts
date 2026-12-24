@@ -161,13 +161,9 @@ async function stopTestBubbleAgent(context: E2EContext, installationId: string) 
 }
 
 export async function readTestBubbleState(app: ElectronApplication): Promise<BubbleResult> {
-  return app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0];
-    if (!window) throw new Error("BUBBLE_TEST_WINDOW_MISSING");
-    return window.webContents.executeJavaScript(
-      "require('electron').ipcRenderer.invoke('bubble:getState')"
-    );
-  });
+  // Hidden image-rendering windows can precede the main window in Electron's list.
+  const page = await app.firstWindow();
+  return page.evaluate(() => globalThis.require("electron").ipcRenderer.invoke("bubble:getState"));
 }
 
 export async function firstTestWindow(electronApp: ElectronApplication): Promise<Page> {
