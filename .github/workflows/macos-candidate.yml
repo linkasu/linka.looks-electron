@@ -260,10 +260,24 @@ jobs:
           set -euo pipefail
           node <<'NODE'
           const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
-          const yaml = require("yaml");
-          const { verifyMacMetadata } = require("./scripts/ci/macos-artifacts.cjs");
-          const version = JSON.parse(fs.readFileSync("app/package.json")).version;
-          verifyMacMetadata("app/dist", version, [process.env.EXPECTED_ARCH]);
+           const yaml = require("yaml");
+           const { verifyMacMetadata } = require("./scripts/ci/macos-artifacts.cjs");
+           const version = JSON.parse(fs.readFileSync("app/package.json")).version;
+           const bundle = path.join("app/dist", process.env.APP_DIRECTORY, "LINKa. смотри.app");
+           const minimum = require("node:child_process").execFileSync("/usr/libexec/PlistBuddy",
+             ["-c", "Print :LSMinimumSystemVersion", path.join(bundle, "Contents/Info.plist")],
+             { encoding: "utf8" }).trim();
+           assert.equal(minimum, "12.0", "Signed bundle changed the verified macOS floor");
+           // Builder 26.16.1 does not support this ReleaseInfo field; finalize only generated YAML.
+           const metadataFile = path.join("app/dist", "latest-mac.yml");
+           const metadataStat = fs.lstatSync(metadataFile);
+           assert(metadataStat.isFile() && metadataStat.size > 0 && metadataStat.size <= 65536);
+           const metadata = yaml.parse(fs.readFileSync(metadataFile, "utf8"), { maxAliasCount: 0, uniqueKeys: true });
+           assert(metadata && (metadata.minimumSystemVersion === undefined || metadata.minimumSystemVersion === minimum));
+           metadata.minimumSystemVersion = minimum;
+           const fd = fs.openSync(metadataFile, fs.constants.O_WRONLY | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW);
+           try { fs.writeFileSync(fd, yaml.stringify(metadata)); } finally { fs.closeSync(fd); }
+           verifyMacMetadata("app/dist", version, [process.env.EXPECTED_ARCH]);
           const file = path.join("app/dist", process.env.APP_DIRECTORY, "LINKa. смотри.app", "Contents/Resources/app-update.yml");
           const stat = fs.lstatSync(file);
           assert(stat.isFile() && stat.size > 0 && stat.size <= 65536, "Packaged app-update.yml must be a bounded regular file");

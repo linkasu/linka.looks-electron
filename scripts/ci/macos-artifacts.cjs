@@ -41,7 +41,10 @@ function record(directory, name, maximum) {
 }
 function keys(value, allowed) {
   assert(value && typeof value === "object" && !Array.isArray(value));
-  assert(Object.keys(value).every((key) => allowed.includes(key)), "unsupported Mac metadata field");
+  assert(
+    Object.keys(value).every((key) => allowed.includes(key)),
+    "unsupported Mac metadata field"
+  );
 }
 function verifyMacMetadata(directory, version, arches) {
   assert(
@@ -50,22 +53,30 @@ function verifyMacMetadata(directory, version, arches) {
   );
   assert.notEqual(version, "3.3.1", "legacy Mac carry-forward is not a new candidate");
   assert(
-    Array.isArray(arches) && arches.length > 0 && arches.length <= 2 &&
+    Array.isArray(arches) &&
+      arches.length > 0 &&
+      arches.length <= 2 &&
       new Set(arches).size === arches.length &&
       arches.every((arch) => arch === "arm64" || arch === "x64"),
     "one or both unique native Mac architectures required"
   );
   assert(fs.lstatSync(directory).isDirectory(), "regular artifact directory required");
-  const expected = [...arches].sort().flatMap((arch) => [
-    nameFor(version, arch, "zip"), nameFor(version, arch, "dmg")
-  ]);
+  const expected = [...arches]
+    .sort()
+    .flatMap((arch) => [nameFor(version, arch, "zip"), nameFor(version, arch, "dmg")]);
   regular(path.join(directory, METADATA), 64 * 1024);
   const metadata = yaml.parse(fs.readFileSync(path.join(directory, METADATA), "utf8"), {
     maxAliasCount: 0,
     uniqueKeys: true
   });
   keys(metadata, [
-    "version", "files", "path", "sha512", "size", "releaseDate", "minimumSystemVersion"
+    "version",
+    "files",
+    "path",
+    "sha512",
+    "size",
+    "releaseDate",
+    "minimumSystemVersion"
   ]);
   assert.equal(metadata.version, version, "Mac updater version mismatch");
   assert.equal(metadata.minimumSystemVersion, "12.0", "Mac updater OS floor mismatch");
@@ -78,7 +89,8 @@ function verifyMacMetadata(directory, version, arches) {
   );
   assert(Array.isArray(metadata.files) && metadata.files.length === expected.length);
   assert.deepEqual(
-    metadata.files.map((file) => file?.url).sort(), [...expected].sort(),
+    metadata.files.map((file) => file?.url).sort(),
+    [...expected].sort(),
     "Mac updater URLs must name every expected ZIP and DMG exactly once"
   );
   const assets = [];
@@ -94,8 +106,10 @@ function verifyMacMetadata(directory, version, arches) {
   }
   const accepted = new Set([...assets.map((asset) => asset.name), METADATA]);
   for (const name of fs.readdirSync(directory)) {
-    if (/\.(?:zip|dmg|exe|msi|appx|nupkg|appimage|deb|rpm|blockmap)$/i.test(name) ||
-      /^latest.*\.ya?ml$/i.test(name)) {
+    if (
+      /\.(?:zip|dmg|exe|msi|appx|nupkg|appimage|deb|rpm|blockmap)$/i.test(name) ||
+      /^latest.*\.ya?ml$/i.test(name)
+    ) {
       assert(accepted.has(name), "foreign, legacy or unexpected release artifact");
     }
   }
@@ -106,8 +120,10 @@ function verifyMacMetadata(directory, version, arches) {
     assert.equal(file.size, actual.size, "Mac updater size mismatch");
     if (file.blockMapSize !== undefined) {
       assert(
-        Number.isSafeInteger(file.blockMapSize) && file.blockMapSize > 0 &&
-          file.blockMapSize <= actual.size && file.blockMapSize <= 16 * MiB,
+        Number.isSafeInteger(file.blockMapSize) &&
+          file.blockMapSize > 0 &&
+          file.blockMapSize <= actual.size &&
+          file.blockMapSize <= 16 * MiB,
         "invalid embedded blockMapSize"
       );
     }
@@ -129,12 +145,14 @@ function mergeMacMetadata(arm64Dir, x64Dir, outputDir, version) {
   const arm = verifyMacMetadata(arm64Dir, version, ["arm64"]).metadata;
   const intel = verifyMacMetadata(x64Dir, version, ["x64"]).metadata;
   assert(fs.lstatSync(outputDir).isDirectory(), "caller-created output directory required");
-  const files = ["zip", "dmg"].flatMap((extension) => [intel, arm].map((source) => {
-    const entry = source.files.find((file) => file.url.endsWith(`.${extension}`));
-    const result = { url: entry.url, sha512: entry.sha512, size: entry.size };
-    if (entry.blockMapSize !== undefined) result.blockMapSize = entry.blockMapSize;
-    return result;
-  }));
+  const files = ["zip", "dmg"].flatMap((extension) =>
+    [intel, arm].map((source) => {
+      const entry = source.files.find((file) => file.url.endsWith(`.${extension}`));
+      const result = { url: entry.url, sha512: entry.sha512, size: entry.size };
+      if (entry.blockMapSize !== undefined) result.blockMapSize = entry.blockMapSize;
+      return result;
+    })
+  );
   const primary = files[0];
   const merged = {
     version,

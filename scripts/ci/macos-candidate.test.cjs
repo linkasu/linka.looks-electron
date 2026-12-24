@@ -48,11 +48,16 @@ test("signing secrets exist only in the build step and artifact upload is succes
 });
 test("native updater metadata and packaged public updater configuration are mandatory", () => {
   assert.match(workflow, /require\("\.\/scripts\/ci\/macos-artifacts\.cjs"\)/);
-  assert.match(workflow, /verifyMacMetadata\("app\/dist", version, \[process\.env\.EXPECTED_ARCH\]\)/);
+  assert.match(
+    workflow,
+    /verifyMacMetadata\("app\/dist", version, \[process\.env\.EXPECTED_ARCH\]\)/
+  );
   assert.match(workflow, /Contents\/Resources\/app-update\.yml/);
   assert.match(workflow, /config\.provider === "github"/);
   assert.match(workflow, /config\.owner === "linkasu"/);
   assert.match(workflow, /config\.repo === "linka\.looks-electron"/);
+  assert.match(workflow, /Print :LSMinimumSystemVersion/);
+  assert.match(workflow, /metadata\.minimumSystemVersion = minimum/);
   assert.match(workflow, /token\|password\|authorization\|credential\|secret/);
   assert.doesNotMatch(workflow, /writeFileSync\([^)]*app-update/);
 });
@@ -67,7 +72,10 @@ test("both packaged software suites run sequentially after signing and before ar
   assert.match(smoke, /TYPING_ELECTRON_EXECUTABLE: \$\{\{ github\.workspace \}\}\/app\/dist/);
   assert.match(smoke, /TOBIIFREE_HELPER_COMMAND: \/usr\/bin\/false/);
   assert.match(smoke, /UPDATE_FEED_URL: http:\/\/127\.0\.0\.1:1\//);
-  assert.match(smoke, /npx playwright test -c playwright\.packaged\.config\.ts\n\s+npx playwright test -c playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/);
+  assert.match(
+    smoke,
+    /npx playwright test -c playwright\.packaged\.config\.ts\n\s+npx playwright test -c playwright\.typing\.config\.ts tests\/e2e\/typing-packaged\.spec\.ts/
+  );
   assert.match(smoke, /codesign --verify --deep --strict/);
   assert.match(smoke, /git -C app status --porcelain --untracked-files=no/);
   assert.doesNotMatch(smoke, /continue-on-error|if:|skip|waiver/i);
