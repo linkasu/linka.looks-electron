@@ -99,9 +99,14 @@ archive/media assertion. The stateful dialog unit suite passed 8/8 and the
 hardened Mac production-bundle editor loop passed 10/10. Production code was not
 changed for this hardening.
 
-Temporary IPC probes, fault-injection branches and `[DEBUG-ll-image]` code were
-removed. The ten-pass native CI loop remains only for post-hardening validation;
-restore one pass before final qualification.
+Post-hardening Windows CI `51589684162` passed its Windows job: 50 E2E tests
+passed (one hardware test skipped) and the repeated packaged suite passed 20/20.
+The run's separate typecheck failed on a Playwright environment value; the fix
+uses the dependency's existing empty-string fallback for the real helper and
+the current ET5/lifecycle suites passed with it. Temporary IPC probes,
+fault-injection branches and `[DEBUG-ll-image]` code were removed. The native CI
+loop is restored to one pass before final qualification. Exact-head static and
+native checks remain required.
 
 Pre-signing review found an invalid Python indentation in the candidate DMG
 verification block. A contract test now decodes the YAML and parses that exact
