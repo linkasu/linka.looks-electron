@@ -8,7 +8,7 @@ import {
   mockExternalServices,
   withTestBubbleCleanup
 } from "./helpers";
-import { ownedProcessIds } from "./process-census.cjs";
+import { ownedProcessIds, remainingProcessIds } from "./process-census.cjs";
 
 for (const cycles of [2, 50]) {
   test(`eye typing route preserves the main BrowserWindow on enter, back and reenter (${cycles} cycles)`, async () => {
@@ -43,22 +43,23 @@ for (const cycles of [2, 50]) {
     const ownedPids = new Set<number>([app.process().pid!]);
     const measurements = [];
     const dialogs: string[] = [];
-    function recordProcesses() {
+    function readProcessCensus() {
       const options = { encoding: "utf8" as const, timeout: 5000, windowsHide: true };
-      const output =
-        process.platform === "win32"
-          ? execFileSync(
-              "powershell.exe",
-              [
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "$ErrorActionPreference = 'Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | Select-Object ProcessId,ParentProcessId)"
-              ],
-              options
-            )
-          : execFileSync("ps", ["-axo", "pid=,ppid="], options);
-      const liveOwned = ownedProcessIds(output, process.platform, app.process().pid!);
+      return process.platform === "win32"
+        ? execFileSync(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "$ErrorActionPreference = 'Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | Select-Object ProcessId,ParentProcessId)"
+            ],
+            options
+          )
+        : execFileSync("ps", ["-axo", "pid=,ppid="], options);
+    }
+    function recordProcesses() {
+      const liveOwned = ownedProcessIds(readProcessCensus(), process.platform, app.process().pid!);
       for (const pid of liveOwned) ownedPids.add(pid);
       return liveOwned;
     }
@@ -150,19 +151,9 @@ for (const cycles of [2, 50]) {
       try {
         await app.close();
         await expect
-          .poll(
-            () =>
-              [...ownedPids].filter((pid) => {
-                try {
-                  process.kill(pid, 0);
-                  return true;
-                } catch (error) {
-                  if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-                  throw error;
-                }
-              }),
-            { timeout: 10000 }
-          )
+          .poll(() => remainingProcessIds(readProcessCensus(), process.platform, [...ownedPids]), {
+            timeout: 10000
+          })
           .toEqual([]);
       } finally {
         writeFileSync(

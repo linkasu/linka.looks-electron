@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { ownedProcessIds } = require("./process-census.cjs");
+const { ownedProcessIds, remainingProcessIds } = require("./process-census.cjs");
 
 for (const platform of ["win32", "darwin", "linux"]) {
   const output =
@@ -15,6 +15,22 @@ for (const platform of ["win32", "darwin", "linux"]) {
       : " 30 20\r\n 99 1\r\n 20 10\r\n 10 1\r\n 0 0\r\n";
   test(`${platform}: includes root and transitive descendants, not unrelated processes`, () => {
     assert.deepEqual(ownedProcessIds(output, platform, 10), [10, 20, 30]);
+  });
+  const remainingOutput =
+    platform === "win32"
+      ? JSON.stringify([
+          { ProcessId: 30, ParentProcessId: 1 },
+          { ProcessId: 99, ParentProcessId: 1 }
+        ])
+      : " 30 1\r\n 99 1\r\n";
+  test(`${platform}: retains an owned child after its parent exits and its PPID changes`, () => {
+    assert.deepEqual(remainingProcessIds(remainingOutput, platform, [10, 20, 30]), [30]);
+  });
+  test(`${platform}: returns no PIDs when all previously owned processes exit`, () => {
+    assert.deepEqual(remainingProcessIds(remainingOutput, platform, [10, 20]), []);
+  });
+  test(`${platform}: conservatively retains a reused owned PID`, () => {
+    assert.deepEqual(remainingProcessIds(remainingOutput, platform, new Set([30])), [30]);
   });
 }
 
@@ -33,16 +49,31 @@ for (const output of [
   '[{"ProcessId":20,"ParentProcessId":null}]',
   '[{"ProcessId":-1,"ParentProcessId":10}]',
   '[{"ProcessId":1.5,"ParentProcessId":10}]',
+  '[{"ProcessId":20,"ParentProcessId":10,"extra":1}]',
   '[{"ProcessId":9007199254740992,"ParentProcessId":10}]'
 ]) {
   test(`Windows: rejects invalid census ${JSON.stringify(output)}`, () => {
     assert.throws(() => ownedProcessIds(output, "win32", 10));
+    assert.throws(() => remainingProcessIds(output, "win32", [10, 20]));
+    assert.throws(() => remainingProcessIds(output, "win32", []));
   });
 }
 
-for (const output of ["", "  ", "PID PPID", "20 x", "20", "20 10 extra", "-20 10", "1.5 10"]) {
+for (const output of [
+  "",
+  "  ",
+  "PID PPID",
+  "20 x",
+  "20",
+  "20 10 extra",
+  "-20 10",
+  "1.5 10",
+  "9007199254740992 10"
+]) {
   test(`POSIX: rejects invalid census ${JSON.stringify(output)}`, () => {
     assert.throws(() => ownedProcessIds(output, "linux", 10));
+    assert.throws(() => remainingProcessIds(output, "linux", [10, 20]));
+    assert.throws(() => remainingProcessIds(output, "linux", []));
   });
 }
 
