@@ -56,7 +56,7 @@ test("matrix is native hosted arm64 and Intel with immutable trusted tooling che
   assert.deepEqual(job.strategy.matrix.arch, ["arm64", "x64"]);
   assert.deepEqual(job.strategy.matrix.scenario, ["legacy", "bubble-off", "bubble-on"]);
   assert.deepEqual(job.strategy.matrix.include, [
-    { runner: "macos-26", arch: "arm64" },
+    { runner: "macos-15", arch: "arm64" },
     { runner: "macos-15-intel", arch: "x64" }
   ]);
   const checkouts = steps.filter((entry) => entry.uses === "actions/checkout@v4");
