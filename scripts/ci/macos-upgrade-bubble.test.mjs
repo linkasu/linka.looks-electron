@@ -3,12 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
-import { spawn } from "node:child_process";
+import { EventEmitter, once } from "node:events";
+import childProcess, { spawn } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import {
   connectBubbleProbe,
   loadBubbleControl,
+  NATIVE_PROCESS_START_TIMEOUT_MS,
   observeBubbleExit,
   singleBubbleAgent
 } from "./macos-upgrade-bubble.mjs";
@@ -101,10 +103,78 @@ test("Bubble probe keeps live prepare-update state and remote EOF, not a copied 
   assert.equal(disposed, true);
 });
 
+function mockWitnessProcess(t) {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = t.mock.fn(() => true);
+  const mocked = t.mock.method(childProcess, "spawn", () => child);
+  syncBuiltinESMExports();
+  t.after(() => {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ready = observeBubbleExit({
+    pid: 101,
+    uid: 501,
+    executable: "/owned/App.app/Contents/MacOS/fixture",
+    bundle: "/owned/App.app",
+    asarSha256: "a".repeat(64)
+  });
+  void ready.catch(() => undefined);
+  return { child, ready };
+}
+
+test("Bubble witness startup accepts readiness after the former five-second deadline", async (t) => {
+  const { child, ready } = mockWitnessProcess(t);
+  t.mock.timers.tick(6000);
+  child.stdout.emit("data", Buffer.from("LINKA_BUBBLE_EXIT_READY\n"));
+  const witness = await ready;
+  t.mock.timers.tick(24000);
+  assert.equal(child.kill.mock.callCount(), 0);
+  child.stdout.emit("data", Buffer.from("LINKA_BUBBLE_EXIT_OLD_ASAR\n"));
+  child.emit("close", 0, null);
+  await witness.exited;
+});
+
+test("Bubble witness startup fails only at the thirty-second deadline without readiness", async (t) => {
+  const { child, ready } = mockWitnessProcess(t);
+  t.mock.timers.tick(29999);
+  assert.equal(child.kill.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  await assert.rejects(ready, {
+    message: "Bubble exit witness failed",
+    operation: "bubble-exit-witness",
+    phase: "startup",
+    status: null,
+    signal: null
+  });
+  assert.equal(child.kill.mock.callCount(), 1);
+});
+
+test("Bubble witness startup readiness preserves exit failure and its deadline", async (t) => {
+  const { child, ready } = mockWitnessProcess(t);
+  child.stdout.emit("data", Buffer.from("LINKA_BUBBLE_EXIT_READY\n"));
+  const witness = await ready;
+  t.mock.timers.tick(364999);
+  assert.equal(child.kill.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  await assert.rejects(witness.exited, {
+    message: "Bubble exit witness failed",
+    operation: "bubble-exit-witness",
+    phase: "exit",
+    status: null,
+    signal: null
+  });
+  assert.equal(child.kill.mock.callCount(), 1);
+});
+
 for (const changed of [false, true]) {
   test(
     `native Bubble exit witness ${changed ? "rejects premature replacement" : "proves exit before replacement"}`,
-    { skip: process.platform !== "darwin", timeout: 20000 },
+    { skip: process.platform !== "darwin", timeout: 3 * NATIVE_PROCESS_START_TIMEOUT_MS + 20000 },
     async (t) => {
       const root = temporary(t);
       const bundle = path.join(root, "Fixture.app");
@@ -121,11 +191,17 @@ for (const changed of [false, true]) {
         ["-e", 'process.stdout.write("ready"); process.stdin.resume();', "--", "--bubble-agent"],
         { stdio: ["pipe", "pipe", "ignore"] }
       );
-      const exited = once(child, "exit", { signal: AbortSignal.timeout(15000) });
+      const exited = once(child, "exit", {
+        signal: AbortSignal.timeout(3 * NATIVE_PROCESS_START_TIMEOUT_MS + 15000)
+      });
       let witness;
       try {
         assert.equal(
-          (await once(child.stdout, "data", { signal: AbortSignal.timeout(5000) }))[0].toString(),
+          (
+            await once(child.stdout, "data", {
+              signal: AbortSignal.timeout(NATIVE_PROCESS_START_TIMEOUT_MS)
+            })
+          )[0].toString(),
           "ready"
         );
         await assert.rejects(

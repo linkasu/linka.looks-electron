@@ -59,6 +59,24 @@ test("write job gets tooling from exact trusted git SHA, never a prepared code a
   ]);
   assert(!steps.some((step) => /npm|build|candidate-io/.test(step.run || "")));
 });
+test("combined Mac run IDs are explicit manual inputs, never supplied by a Windows-only event", () => {
+  const workflow = require("yaml").parse(
+    fs.readFileSync(path.join(__dirname, "../../.github/workflows/release.yml"), "utf8")
+  );
+  const prepare = workflow.jobs.prepare.steps.find((step) => step.id === "prepare");
+  for (const [input, environment] of [
+    ["macos_candidate_run_id", "MACOS_CANDIDATE_RUN_ID"],
+    ["macos_upgrade_run_id", "MACOS_UPGRADE_RUN_ID"]
+  ]) {
+    assert.equal(workflow.on.workflow_dispatch.inputs[input].type, "string");
+    assert.equal(workflow.on.workflow_dispatch.inputs[input].required, false);
+    assert.equal(
+      prepare.env[environment],
+      `\${{ github.event_name == 'workflow_dispatch' && inputs.${input} || '' }}`
+    );
+  }
+  assert.equal(prepare.env.HARDWARE_EVIDENCE, undefined);
+});
 test("only manual prerelease bypasses the stable switch, with trusted origins and production approval", () => {
   const w = require("yaml").parse(
     fs.readFileSync(path.join(__dirname, "../../.github/workflows/release.yml"), "utf8")
@@ -164,7 +182,7 @@ function fixture(t) {
   fs.writeFileSync(path.join(directory, "publication.json"), JSON.stringify(manifest));
   return { directory, manifest };
 }
-function fakeApi(manifest, initial = null) {
+function fakeApi(manifest, initial = null, notes = "# 4.1.0\nReviewed notes\n") {
   let release = initial;
   let tag = initial && !initial.draft ? manifest.appSha : null;
   const writes = [];
@@ -178,7 +196,7 @@ function fakeApi(manifest, initial = null) {
         id: 1,
         tag_name: manifest.tag,
         target_commitish: manifest.appSha,
-        body: "# 4.1.0\nReviewed notes\n",
+        body: notes,
         draft: true,
         prerelease: manifest.prerelease,
         assets: []
@@ -481,7 +499,7 @@ function qualificationFixture(t, change = {}) {
     repository: f.manifest.repository,
     candidateId: "12",
     candidateSha256: "b".repeat(64),
-    version: "4.1.0",
+    version: change.version || "4.1.0",
     appSha: "a".repeat(40),
     buildToolingSha: "a".repeat(40),
     installerSha256: hash(fs.readFileSync(path.join(f.directory, "installer.exe"))),
@@ -898,7 +916,8 @@ test("GitHub adapter never follows writes or leaks token on redirected artifact 
   assert.equal(calls.length, 1);
 });
 function completeFixture(t, change = {}) {
-  const name = "linka.looks-4.1.0-win-x64.exe";
+  const version = change.version || "4.1.0";
+  const name = `linka.looks-${version}-win-x64.exe`;
   const base = require("./candidate-contract.test.cjs").fixture().candidate;
   const material = (q) => {
     const packages = {
@@ -988,7 +1007,7 @@ function completeFixture(t, change = {}) {
         report.data = {
           status: "PASS",
           oldVersion: "4.0.0",
-          newVersion: "4.1.0",
+          newVersion: q.version,
           oldProcessExited: true,
           settingsPreserved: true,
           archivePreserved: true,
@@ -1015,6 +1034,7 @@ function completeFixture(t, change = {}) {
   const c = f.candidate;
   Object.assign(c, {
     ...base,
+    version: f.q.version,
     appSha: f.q.appSha,
     buildToolingSha: f.q.buildToolingSha,
     buildRunId: "78",
@@ -1041,8 +1061,8 @@ function completeFixture(t, change = {}) {
       "provenance-windows.json": Buffer.from(JSON.stringify(material(f.q).provenance))
     },
     sources: {
-      "source-notices-windows-4.1.0.tar.gz": Buffer.from("source archive exact bytes"),
-      "release-notes.md": Buffer.from("# Release 4.1.0\nReviewed selected app notes\n")
+      [`source-notices-windows-${version}.tar.gz`]: Buffer.from("source archive exact bytes"),
+      "release-notes.md": Buffer.from(`# Release ${version}\nReviewed selected app notes\n`)
     },
     security: {
       "package-lock.json": material(f.q).lock,
@@ -1252,6 +1272,283 @@ for (const [name, mutate] of [
     assert(!f.calls.some((call) => call.startsWith("download:")));
     assert(!fs.existsSync(f.output));
   });
+
+async function combinedFixture(t) {
+  const f = completeFixture(t, { version: "4.5.1" });
+  const { fileRecord } = require("./release-publication.cjs");
+  const { HARDWARE_CHECKS } = require("./macos-qualification-contract.cjs");
+  const directory = path.join(f.directory, "mac-payload");
+  fs.mkdirSync(directory);
+  for (const arch of ["arm64", "x64"]) {
+    for (const extension of ["zip", "dmg", "dmg.blockmap"])
+      fs.writeFileSync(
+        path.join(directory, `linka.looks-4.5.1-mac-${arch}.${extension}`),
+        `${arch}/${extension}`
+      );
+    fs.writeFileSync(path.join(directory, `provenance-macos-${arch}.json`), "{}\n");
+  }
+  fs.writeFileSync(path.join(directory, "latest-mac.yml"), "version: 4.5.1\n");
+  const candidatePair = {
+    runId: "20",
+    runAttempt: 3,
+    arm64: {
+      artifactId: "21",
+      digest: "sha256:" + "c".repeat(64),
+      zipSha256: hash(Buffer.from("arm64/zip")),
+      candidateAsarSha256: "e".repeat(64)
+    },
+    x64: {
+      artifactId: "22",
+      digest: "sha256:" + "d".repeat(64),
+      zipSha256: hash(Buffer.from("x64/zip"))
+    }
+  };
+  const hardware = {
+    schema: "linka-macos-hardware-evidence-v1",
+    appSha: f.c.appSha,
+    version: f.c.version,
+    status: "PASS",
+    device: "ET5",
+    arch: "arm64",
+    candidate: candidatePair,
+    checks: Object.fromEntries(HARDWARE_CHECKS.map((key) => [key, true])),
+    evidence: [{ name: "manual-report.json", sha256: "f".repeat(64) }]
+  };
+  const cells = [];
+  const { newReport } = await import("./macos-upgrade-smoke.mjs");
+  for (const arch of ["arm64", "x64"])
+    for (const scenario of ["legacy", "bubble-off", "bubble-on"])
+      cells.push({
+        arch,
+        scenario,
+        appSha: f.c.appSha,
+        version: f.c.version,
+        runId: "30",
+        currentAttempt: 2,
+        producingAttempt: 1,
+        producingJobId: String(100 + cells.length),
+        artifactId: String(200 + cells.length),
+        harnessSha: "1".repeat(40),
+        reportSha256: "2".repeat(64),
+        originSha256: "3".repeat(64),
+        candidateRunId: "20",
+        candidateAttempt: 3,
+        candidateToolingSha: f.c.appSha,
+        candidateArtifactId: candidatePair[arch].artifactId,
+        candidateDigest: candidatePair[arch].digest,
+        candidateZipSha256: candidatePair[arch].zipSha256,
+        candidateAsarSha256: "e".repeat(64),
+        candidateProvenanceSha256: hash(Buffer.from("{}\n")),
+        requiredChecks: Object.keys(newReport("4.5.1", arch, scenario).tests).sort()
+      });
+  const qualification = {
+    schema: "linka-macos-qualification-v1",
+    repository: f.c.repository,
+    appSha: f.c.appSha,
+    version: f.c.version,
+    candidatePair,
+    upgrade: { runId: "30", runAttempt: 2, harnessSha: "1".repeat(40) },
+    cells,
+    hardware,
+    hardwareEvidenceSha256: hash(Buffer.from(JSON.stringify(hardware))),
+    files: fs
+      .readdirSync(directory)
+      .sort()
+      .map((name) => fileRecord(directory, name))
+  };
+  const seal = () =>
+    fs.writeFileSync(
+      path.join(directory, "macos-qualification.json"),
+      JSON.stringify(qualification, null, 2) + "\n"
+    );
+  seal();
+  f.options.macCandidateRunId = "20";
+  f.options.macUpgradeRunId = "30";
+  f.options.hardwareEvidence = hardware;
+  f.options.macIo = {
+    qualifyMac: async (params) => {
+      f.calls.push("mac-qualify");
+      assert.equal(fs.existsSync(f.output), false);
+      assert.equal(params.appSha, f.c.appSha);
+      assert.equal(params.candidateRunId, "20");
+      assert.equal(params.upgradeRunId, "30");
+      return {
+        directory,
+        qualification,
+        files: fs
+          .readdirSync(directory)
+          .sort()
+          .map((name) => fileRecord(directory, name))
+      };
+    }
+  };
+  const request = f.options.request;
+  f.options.request = async (endpoint, options) => {
+    if (endpoint.endsWith("/actions/runs/20"))
+      return {
+        id: 20,
+        run_attempt: 3,
+        head_sha: f.c.appSha,
+        status: "completed",
+        conclusion: "success"
+      };
+    if (endpoint.endsWith("/actions/runs/30"))
+      return {
+        id: 30,
+        run_attempt: 2,
+        head_sha: "1".repeat(40),
+        status: "completed",
+        conclusion: "success"
+      };
+    return request(endpoint, options);
+  };
+  return { ...f, macDirectory: directory, macQualification: qualification, sealMac: seal };
+}
+
+test("combined publication seals both native architectures without legacy carry-forward", async (t) => {
+  const f = await combinedFixture(t);
+  assert.equal((await prepare("34", f.output, f.options)).status, "PREPARED");
+  const manifest = verifyPrepared(f.output);
+  assert.equal(manifest.schema, "linka-release-publication-v2");
+  assert.equal(manifest.macOS.candidateRunId, "20");
+  assert.equal(manifest.macOS.candidateRunAttempt, 3);
+  assert.equal(manifest.macOS.upgradeRunId, "30");
+  assert(!f.calls.includes("mac-download"));
+  for (const arch of ["arm64", "x64"])
+    assert(manifest.files.some((file) => file.name === `linka.looks-4.5.1-mac-${arch}.zip`));
+  assert(!manifest.files.some((file) => file.name.includes("3.3.1")));
+});
+
+test("combined prepare refuses missing or failed Mac qualification before any output", async (t) => {
+  const f = await combinedFixture(t);
+  f.options.macIo.qualifyMac = async () => {
+    throw new Error("Missing upgrade-bubble-on-arm64");
+  };
+  await assert.rejects(prepare("34", f.output, f.options), /Missing upgrade-bubble-on-arm64/);
+  assert.equal(fs.existsSync(f.output), false);
+});
+
+test("combined write boundary rejects mixed source, incomplete cells, missing ARM and changed bytes", async (t) => {
+  for (const mutate of [
+    (f) => {
+      f.macQualification.appSha = "0".repeat(40);
+    },
+    (f) => {
+      f.macQualification.cells.pop();
+    },
+    (f) => {
+      f.macQualification.hardware.checks.primaryDisplayChanged = false;
+    },
+    (f) => {
+      f.macQualification.candidatePair.runAttempt = 2;
+    },
+    (f) => {
+      const name = "linka.looks-4.5.1-mac-arm64.zip";
+      fs.unlinkSync(path.join(f.macDirectory, name));
+      f.macQualification.files = f.macQualification.files.filter((file) => file.name !== name);
+    }
+  ]) {
+    const f = await combinedFixture(t);
+    mutate(f);
+    f.sealMac();
+    await assert.rejects(prepare("34", f.output, f.options));
+  }
+  const f = await combinedFixture(t);
+  await prepare("34", f.output, f.options);
+  fs.appendFileSync(path.join(f.output, "linka.looks-4.5.1-mac-arm64.zip"), "changed");
+  let writes = 0;
+  await assert.rejects(
+    publish(f.output, {
+      read() {
+        writes++;
+      }
+    })
+  );
+  assert.equal(writes, 0);
+});
+
+test("combined publisher remains dependency-free and reconciles every uncertain upload once", async (t) => {
+  const f = await combinedFixture(t);
+  await prepare("34", f.output, f.options);
+  const manifest = verifyPrepared(f.output);
+  const tooling = path.join(f.directory, "isolated-publisher");
+  fs.mkdirSync(tooling);
+  for (const name of ["release-publication.cjs", "release-publication-io.cjs"])
+    fs.copyFileSync(path.join(__dirname, name), path.join(tooling, name));
+  require("node:child_process").execFileSync(
+    process.execPath,
+    ["-e", 'require("./release-publication.cjs").verifyPrepared(process.argv[1])', f.output],
+    { cwd: tooling, env: { ...process.env, NODE_PATH: "" }, timeout: 10000 }
+  );
+  const remote = fakeApi(
+    manifest,
+    null,
+    fs.readFileSync(path.join(f.output, "release-notes.md"), "utf8")
+  );
+  const upload = remote.api.upload;
+  remote.api.upload = async (...args) => {
+    await upload(...args);
+    throw Object.assign(new Error("uncertain upload"), { uncertain: true });
+  };
+  assert.equal((await publish(f.output, remote.api)).status, "PUBLISHED");
+  assert.equal(remote.writes.length, manifest.files.length + 2);
+  assert.equal(new Set(remote.writes).size, remote.writes.length);
+  assert.equal((await publish(f.output, remote.api)).status, "ALREADY_PUBLISHED");
+  assert.equal(remote.writes.length, manifest.files.length + 2);
+});
+
+test("combined prerelease keeps all gates and rejects a final Mac rerun race", async (t) => {
+  const f = await combinedFixture(t);
+  f.options.prerelease = true;
+  await prepare("34", f.output, f.options);
+  assert.equal(verifyPrepared(f.output).prerelease, true);
+  const raced = await combinedFixture(t);
+  const read = raced.options.request;
+  raced.options.request = async (endpoint, options) => {
+    const result = await read(endpoint, options);
+    return endpoint.endsWith("/actions/runs/20") ? { ...result, run_attempt: 4 } : result;
+  };
+  await assert.rejects(prepare("34", raced.output, raced.options), /Mac rerun raced/);
+  assert.equal(fs.existsSync(path.join(raced.output, "publication.json")), false);
+  let writes = 0;
+  await assert.rejects(
+    publish(raced.output, {
+      read() {
+        writes++;
+      }
+    })
+  );
+  assert.equal(writes, 0);
+});
+
+test("owner-deferred monitors remain NOT_TESTED and their disclosure is mandatory in release notes", async (t) => {
+  const f = await combinedFixture(t);
+  const { MAC_HARDWARE_LIMITATION } = require("./release-publication.cjs");
+  const hardware = f.macQualification.hardware;
+  hardware.status = "LIMITED_ACCEPTANCE";
+  hardware.checks.primaryDisplayChanged = "NOT_TESTED";
+  hardware.checks.primaryDisplayRestored = "NOT_TESTED";
+  hardware.deferral = {
+    checks: ["primaryDisplayChanged", "primaryDisplayRestored"],
+    approvedBy: "release-owner",
+    recordedAt: "2026-12-25T13:00:00.000Z",
+    disclosure: MAC_HARDWARE_LIMITATION
+  };
+  f.macQualification.hardwareEvidenceSha256 = hash(Buffer.from(JSON.stringify(hardware)));
+  f.sealMac();
+  await prepare("34", f.output, f.options);
+  const manifest = verifyPrepared(f.output);
+  const notes = fs.readFileSync(path.join(f.output, "release-notes.md"), "utf8");
+  const original = fs.readFileSync(path.join(f.output, "candidate-release-notes.md"), "utf8");
+  assert.equal(original, f.inputs.sources["release-notes.md"].toString());
+  assert(notes.includes(MAC_HARDWARE_LIMITATION));
+  assert.equal(hardware.checks.primaryDisplayChanged, "NOT_TESTED");
+  assert(manifest.files.some((file) => file.name === "candidate-release-notes.md"));
+  fs.writeFileSync(path.join(f.output, "release-notes.md"), original);
+  manifest.notes = require("./release-publication.cjs").fileRecord(f.output, "release-notes.md");
+  fs.writeFileSync(path.join(f.output, "publication.json"), JSON.stringify(manifest));
+  assert.throws(() => verifyPrepared(f.output), /disclosure/);
+});
 test("a newer software PASS cannot authorize a report from the original failed software execution", async (t) => {
   const f = reusedFixture(t, ["software"]);
   Object.assign(f.originalJobs[0], {

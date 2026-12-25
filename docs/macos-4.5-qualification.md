@@ -379,9 +379,39 @@ attempt, archive digest and every approved file before staging. The diagnostic
 workflow repeats that origin check after execution; JSON claims alone do not
 qualify a candidate. Its reports always retain `productionQualified:false`.
 
-The publisher now explicitly refuses 4.5.1 and later at both preparation and
-write boundaries until combined Windows/macOS qualification is implemented.
-Windows-only success, even for a prerelease, cannot silently carry forward 3.3.1.
+Publication-v1 remains restricted to releases through 4.5.0. From 4.5.1,
+publication-v2 requires a Windows release qualification, one signed native Mac
+candidate pair from the same attempt, and all six genuine Mac upgrade scenarios
+from one successful run. Reused jobs keep their original producing attempts and
+artifact timestamps; separate failed matrices cannot be combined into a PASS.
+Candidate archives, report bytes, mandatory checks and API origins are validated
+again before sealing. Neither preparation nor the dependency-free writer accepts
+legacy 3.3.1 carry-forward for a new release, including a prerelease.
+
+Manual publication supplies `macos_candidate_run_id` and `macos_upgrade_run_id`
+alongside the Windows `qualification_run_id`. Windows-only automatic events do
+not supply these inputs and cannot publish a new combined release.
+The reviewed hardware receipt must also exist in the trusted tooling checkout at
+`docs/release-evidence/macos-<version>-hardware.json`, using schema
+`linka-macos-hardware-evidence-v1`. It binds the candidate run/attempt, both API
+artifact digests, exact native ZIP hashes and the ARM app.asar hash.
+Every check in `MAC_HARDWARE_CHECKS` is mandatory by default. The release owner
+may explicitly defer only primary-display change/restore: the receipt then uses
+`LIMITED_ACCEPTANCE`, keeps those two checks `NOT_TESTED` and includes an
+owner-approved, timestamped deferral. No other hardware check can be waived.
+The publisher must append “Переключение основного монитора не проверено” to the
+public release notes and preserve the original candidate notes as a separate
+asset. Cancelled reports themselves remain cancelled; they are not relabelled.
+Only bounded JSON evidence names/hashes are recorded, not gaze coordinates,
+screenshots, documents or local profile paths. No passing hardware receipt is
+created from synthetic test fixtures.
+
+The native Python witness and its regression fixtures share a bounded 30-second
+startup budget. The witness still requires exact process ownership and old-ASAR
+proof before replacement; its 365-second exit deadline is unchanged. Fake-clock
+tests cover readiness after the former five-second limit, missing readiness and
+exit failure. This hardens the observed bootstrap boundary; it does not establish
+why a particular hosted Intel runner exceeded five seconds.
 
 ## Required before publication
 

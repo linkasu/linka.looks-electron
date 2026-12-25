@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import AdmZip from "adm-zip";
+import { NATIVE_PROCESS_START_TIMEOUT_MS } from "./macos-upgrade-bubble.mjs";
 import {
   baselineDefaultProfile,
   command,
@@ -706,7 +707,11 @@ subprocess.check_output = fail
       const result = spawnSync(
         "/usr/bin/python3",
         ["-c", inject + stopProcessesPython, root, String(process.getuid())],
-        { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] }
+        {
+          encoding: "utf8",
+          timeout: NATIVE_PROCESS_START_TIMEOUT_MS,
+          stdio: ["ignore", "pipe", "pipe"]
+        }
       );
       assert.equal(result.error, undefined);
       assert.equal(result.status, 1);
@@ -743,7 +748,11 @@ os.kill = forbidden
     const result = spawnSync(
       "/usr/bin/python3",
       ["-c", inject + stopProcessesPython, root, String(process.getuid())],
-      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] }
+      {
+        encoding: "utf8",
+        timeout: NATIVE_PROCESS_START_TIMEOUT_MS,
+        stdio: ["ignore", "pipe", "pipe"]
+      }
     );
     assert.equal(result.error, undefined);
     assert.equal(result.status, 0, result.stderr);
@@ -756,7 +765,7 @@ test(
   "owned-process cleanup terminates only its native fixture",
   {
     skip: process.platform !== "darwin",
-    timeout: 30000
+    timeout: 2 * NATIVE_PROCESS_START_TIMEOUT_MS + 20000
   },
   async (t) => {
     const root = temporary(t);
@@ -771,11 +780,15 @@ test(
         ["-e", 'process.stdout.write("fixture-ready"); process.stdin.resume();'],
         { stdio: ["pipe", "pipe", "ignore"] }
       );
-      const exited = once(child, "exit", { signal: AbortSignal.timeout(25000) });
+      const exited = once(child, "exit", {
+        signal: AbortSignal.timeout(2 * NATIVE_PROCESS_START_TIMEOUT_MS + 15000)
+      });
       children.push({ child, exited, executable });
       await once(child, "spawn");
       const ready = await Promise.race([
-        once(child.stdout, "data", { signal: AbortSignal.timeout(5000) }),
+        once(child.stdout, "data", {
+          signal: AbortSignal.timeout(NATIVE_PROCESS_START_TIMEOUT_MS)
+        }),
         exited.then(() => {
           throw new Error("Native fixture exited before readiness");
         })

@@ -5,6 +5,8 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
+export const NATIVE_PROCESS_START_TIMEOUT_MS = 30000;
+
 export function loadBubbleControl(root) {
   const require = createRequire(import.meta.url);
   const esbuild = createRequire(import.meta.resolve("vite"))("esbuild");
@@ -109,6 +111,7 @@ export async function observeBubbleExit({ pid, uid, executable, bundle, asarSha2
   void exited.catch(() => undefined);
   let output = "";
   let finished = false;
+  let phase = "startup";
   const fail = (status = null, signal = null) => {
     if (finished) return;
     finished = true;
@@ -116,6 +119,7 @@ export async function observeBubbleExit({ pid, uid, executable, bundle, asarSha2
     clearTimeout(exitDeadline);
     const error = Object.assign(new Error("Bubble exit witness failed"), {
       operation: "bubble-exit-witness",
+      phase,
       status,
       signal
     });
@@ -123,13 +127,14 @@ export async function observeBubbleExit({ pid, uid, executable, bundle, asarSha2
     rejectExit(error);
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
   };
-  const startDeadline = setTimeout(fail, 5000);
+  const startDeadline = setTimeout(fail, NATIVE_PROCESS_START_TIMEOUT_MS);
   const exitDeadline = setTimeout(fail, 365000);
   child.once("error", () => fail());
   child.stdout.on("data", (bytes) => {
     output += bytes.toString("utf8");
     if (output.length > 128) return fail();
     if (output.startsWith("LINKA_BUBBLE_EXIT_READY\n")) {
+      phase = "exit";
       clearTimeout(startDeadline);
       resolveReady();
     }

@@ -1,4 +1,4 @@
-name: Publish qualified Windows release
+name: Publish qualified release
 
 on:
   workflow_run:
@@ -10,6 +10,16 @@ on:
       qualification_run_id:
         description: "Exact successful qualification run ID (not a candidate or diagnostic run)"
         required: true
+        type: string
+      macos_candidate_run_id:
+        description: "Required for 4.5.1+: exact signed native Mac candidate run"
+        required: false
+        default: ""
+        type: string
+      macos_upgrade_run_id:
+        description: "Required for 4.5.1+: one successful six-scenario genuine Mac upgrade run"
+        required: false
+        default: ""
         type: string
       prerelease:
         description: "Publish a qualified prerelease without changing Latest or the public mirror"
@@ -56,6 +66,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           QUALIFICATION_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.qualification_run_id }}
+          MACOS_CANDIDATE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_candidate_run_id || '' }}
+          MACOS_UPGRADE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_upgrade_run_id || '' }}
           PUBLICATION_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease == true && 'true' || 'false' }}
         run: node scripts/ci/release-publication.cjs prepare "$QUALIFICATION_RUN_ID" "$RUNNER_TEMP/publication"
       - uses: actions/upload-artifact@v4

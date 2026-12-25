@@ -10,6 +10,8 @@ const {
   verifyPrepared,
   verifyNotes,
   notesRequirePrerelease,
+  requiresCombinedQualification,
+  MAC_HARDWARE_LIMITATION,
   extractQualification
 } = require("./release-publication.cjs");
 const prefix = `/repos/${REPOSITORY}`;
@@ -239,7 +241,12 @@ async function prepare(runId, directory, options = {}) {
   qualification.validateQualificationOrigin(q, { run, artifact, jobs });
   const resolved = await candidateIo.resolveCandidate(q.candidateId);
   const c = resolved.candidate;
-  require("./release-publication.cjs").requireLegacyPublicationVersion(c.version);
+  const combined = requiresCombinedQualification(c.version);
+  if (combined)
+    assert(
+      positiveId(options.macCandidateRunId) && positiveId(options.macUpgradeRunId),
+      "4.5.1+ requires combined Windows/macOS qualification; explicit Mac candidate and upgrade run IDs required"
+    );
   qualification.requireReleaseQualification(q, resolved);
   qualification.verifyQualificationFiles(q, receiptDirectory, resolved);
   const producingAttempts = new Map();
@@ -276,12 +283,13 @@ async function prepare(runId, directory, options = {}) {
     path.join(stage, "windows")
   );
   const source = path.join(stage, "sources");
-  const notes = verifyNotes(
+  const candidateNotes = verifyNotes(
     fs.readFileSync(path.join(source, "release-notes.md"), "utf8"),
     c.version
   );
   // A reviewed candidate may restrict its channel; neither automatic nor manual publication can widen it.
-  const prerelease = requestedPrerelease || notesRequirePrerelease(notes);
+  const prerelease = requestedPrerelease || notesRequirePrerelease(candidateNotes);
+  let notes = candidateNotes;
   const windows = path.join(stage, "windows");
   const { verifyCandidate } = require("./real-upgrade-contract.cjs");
   verifyCandidate(windows, {
@@ -292,6 +300,50 @@ async function prepare(runId, directory, options = {}) {
     sha256: c.installer.sha256
   });
   require("./release-artifacts.cjs").verifyMetadata(windows, "windows", c.version);
+  let mac;
+  if (combined) {
+    let hardwareEvidence = options.hardwareEvidence;
+    if (hardwareEvidence === undefined) {
+      const file = path.join(
+        __dirname,
+        "../../docs/release-evidence",
+        `macos-${c.version}-hardware.json`
+      );
+      const stat = fs.lstatSync(file);
+      assert(
+        stat.isFile() && stat.size > 0 && stat.size <= 64 * 1024,
+        "reviewed bounded hardware receipt in trusted tooling checkout required"
+      );
+      hardwareEvidence = JSON.parse(fs.readFileSync(file));
+    }
+    mac = await (options.macIo || require("./macos-qualification-io.cjs")).qualifyMac(
+      {
+        candidateRunId: options.macCandidateRunId,
+        upgradeRunId: options.macUpgradeRunId,
+        appSha: c.appSha,
+        version: c.version,
+        hardwareEvidence,
+        directory: path.join(stage, "macos")
+      },
+      { request: read, list }
+    );
+    assert.equal(mac.qualification.appSha, c.appSha);
+    assert.equal(mac.qualification.version, c.version);
+    assert.equal(mac.qualification.candidatePair.runId, options.macCandidateRunId);
+    assert.equal(mac.qualification.upgrade.runId, options.macUpgradeRunId);
+    const contract = require("./macos-qualification-contract.cjs");
+    contract.validateMatrix(mac.qualification.cells);
+    contract.validateHardwareEvidence(mac.qualification.hardware, mac.qualification.candidatePair, {
+      appSha: c.appSha,
+      version: c.version
+    });
+    for (const file of mac.files)
+      assert.deepEqual(fileRecord(mac.directory, file.name), file, "qualified Mac bytes changed");
+    if (mac.qualification.hardware.status === "LIMITED_ACCEPTANCE")
+      notes =
+        candidateNotes.trimEnd() +
+        `\n\n## Ограничения квалификации\n\n${MAC_HARDWARE_LIMITATION}.\n`;
+  }
   fs.mkdirSync(directory);
   for (const kind of ["windows", "sources"])
     for (const file of c.artifacts[kind].files) {
@@ -302,21 +354,31 @@ async function prepare(runId, directory, options = {}) {
         fs.constants.COPYFILE_EXCL
       );
     }
-  fs.copyFileSync(
-    path.join(source, "release-notes.md"),
-    path.join(directory, "release-notes.md"),
-    fs.constants.COPYFILE_EXCL
-  );
-  await (options.macCompatibility || require("./release-artifacts-mac-compat.cjs")).download(
-    directory
-  );
+  fs.writeFileSync(path.join(directory, "release-notes.md"), notes, { flag: "wx" });
+  if (notes !== candidateNotes)
+    fs.copyFileSync(
+      path.join(source, "release-notes.md"),
+      path.join(directory, "candidate-release-notes.md"),
+      fs.constants.COPYFILE_EXCL
+    );
+  if (mac) {
+    for (const file of mac.files)
+      fs.copyFileSync(
+        path.join(mac.directory, file.name),
+        path.join(directory, file.name),
+        fs.constants.COPYFILE_EXCL
+      );
+  } else
+    await (options.macCompatibility || require("./release-artifacts-mac-compat.cjs")).download(
+      directory
+    );
   const files = fs
     .readdirSync(directory)
     .filter((name) => name !== "release-notes.md")
     .sort()
     .map((name) => fileRecord(directory, name));
   const provenance = {
-    schema: "linka-release-provenance-v1",
+    schema: combined ? "linka-release-provenance-v2" : "linka-release-provenance-v1",
     repository: REPOSITORY,
     version: c.version,
     tag: `v${c.version}`,
@@ -339,9 +401,16 @@ async function prepare(runId, directory, options = {}) {
     scope: {
       platform: "windows-x64",
       signing: "unsigned",
-      hardware: "NOT_TESTED",
-      macOS: "unchanged 3.3.1 compatibility bytes"
+      hardware: combined
+        ? mac.qualification.hardware.status === "LIMITED_ACCEPTANCE"
+          ? "ET5 arm64 only; primary-display switching and Intel hardware NOT_TESTED"
+          : "ET5 arm64 only; Intel hardware not tested"
+        : "NOT_TESTED",
+      macOS: combined
+        ? "signed native arm64 and x64; exact qualified bytes"
+        : "unchanged 3.3.1 compatibility bytes"
     },
+    ...(mac ? { macOS: mac.qualification } : {}),
     notes: fileRecord(directory, "release-notes.md"),
     files
   };
@@ -352,7 +421,7 @@ async function prepare(runId, directory, options = {}) {
   );
   files.push(fileRecord(directory, "release-provenance.json"));
   const manifest = {
-    schema: "linka-release-publication-v1",
+    schema: combined ? "linka-release-publication-v2" : "linka-release-publication-v1",
     prerelease,
     repository: REPOSITORY,
     version: c.version,
@@ -364,20 +433,53 @@ async function prepare(runId, directory, options = {}) {
     qualificationRunAttempt: q.runAttempt,
     qualificationArtifactId: String(artifact.id),
     qualificationSha256: provenance.qualification.sha256,
+    ...(mac
+      ? {
+          macOS: {
+            candidateRunId: mac.qualification.candidatePair.runId,
+            candidateRunAttempt: mac.qualification.candidatePair.runAttempt,
+            upgradeRunId: mac.qualification.upgrade.runId,
+            upgradeRunAttempt: mac.qualification.upgrade.runAttempt,
+            qualificationSha256: fileRecord(directory, "macos-qualification.json").sha256,
+            hardwareEvidenceSha256: mac.qualification.hardwareEvidenceSha256
+          }
+        }
+      : {}),
     notes: provenance.notes,
     files
   };
+  const finalRun = await read(`${prefix}/actions/runs/${runId}`);
+  assert.equal(finalRun.run_attempt, run.run_attempt, "qualification rerun raced preparation");
+  assert.equal(finalRun.head_sha, run.head_sha);
+  assert.equal(finalRun.status, "completed");
+  assert.equal(finalRun.conclusion, "success");
+  if (mac)
+    for (const [runId, attempt, tooling] of [
+      [
+        manifest.macOS.candidateRunId,
+        manifest.macOS.candidateRunAttempt,
+        mac.qualification.cells[0].candidateToolingSha
+      ],
+      [
+        manifest.macOS.upgradeRunId,
+        manifest.macOS.upgradeRunAttempt,
+        mac.qualification.upgrade.harnessSha
+      ]
+    ]) {
+      const current = await read(`${prefix}/actions/runs/${runId}`);
+      assert.equal(String(current.id), runId);
+      assert.equal(current.run_attempt, attempt, "Mac rerun raced publication preparation");
+      assert.equal(current.head_sha, tooling);
+      assert.equal(current.status, "completed");
+      assert.equal(current.conclusion, "success");
+    }
+  // Do not leave a publishable manifest behind when the final origin recheck fails.
   fs.writeFileSync(
     path.join(directory, "publication.json"),
     JSON.stringify(manifest, null, 2) + "\n",
     { flag: "wx" }
   );
   verifyPrepared(directory);
-  const finalRun = await read(`${prefix}/actions/runs/${runId}`);
-  assert.equal(finalRun.run_attempt, run.run_attempt, "qualification rerun raced preparation");
-  assert.equal(finalRun.head_sha, run.head_sha);
-  assert.equal(finalRun.status, "completed");
-  assert.equal(finalRun.conclusion, "success");
   if (process.env.GITHUB_OUTPUT)
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
