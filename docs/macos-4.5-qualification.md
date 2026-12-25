@@ -499,6 +499,15 @@ are unchanged. Selected-source release notes explicitly limit Mac USB support
 to ET5 and describe Bubble as disabled by default and independent of the main
 application, without system input.
 
+The root third-party notices now distinguish the current pinned GPL-licensed
+Tobii 0.2.20 package from the historical 0.2.16 archive. A read-only inspection of
+the exact signed ARM64 baseline ZIP confirmed eighteen external SDK
+corresponding-source files and the in-ASAR package LICENSE, notices and
+corresponding-source tree. These include the upstream LICENSE, Zig sources,
+build scripts and provenance. No application was launched during that check.
+Existing proprietary Tobii notices/owner risk disclosures remain intact; this
+is not a new rights grant or independent legal certification.
+
 Exact-source CI/runtime evidence, final Windows/Mac candidate bytes, the complete
 native upgrade matrix, hardware/manual acceptance and combined publication are
 still required. The source-version commit is not release approval.
