@@ -4,11 +4,10 @@ This is an evidence ledger, not release approval. Public delivery remains Window
 4.5.0 / macOS 3.3.1 until signed candidates, genuine upgrade and publication gates
 succeed. Target application release: 4.5.1.
 
-The source version temporarily remains 4.5.0 to produce a signed, build-only
-Bubble upgrade baseline from the new code and Tobii 0.2.20. No release or tag is
-created for that baseline; the existing public v4.5.0 remains immutable. After
-capturing that baseline's exact origin and bytes, the final source version must
-be advanced to 4.5.1 before final candidate qualification and publication.
+The signed, build-only Bubble upgrade baseline was captured as 4.5.0 from the
+new code and Tobii 0.2.20. No release or tag was created for it; the existing public
+v4.5.0 remains immutable. Source version is now 4.5.1 for final candidate builds.
+That version change does not qualify or publish any final bytes.
 
 ## Confirmed on 24 December 2026
 
@@ -479,6 +478,27 @@ checks or changed preference hashes. Focused native fixtures prove the exit
 witness accepts an old ASAR and rejects premature replacement without signalling
 the watched process. The focused smoke/probe/workflow suites passed 44/44 locally,
 including real metadata/receipt program negative controls. These are harness
-checks, not a genuine Bubble update or final 4.5.1 qualification. Source version
-and public artifacts are unchanged; hosted CI and final-byte execution remain
-required.
+checks, not a genuine Bubble update or final 4.5.1 qualification. The harness
+change left the source version and public artifacts untouched; its hosted CI
+result and the subsequent version preparation are recorded below.
+
+## Final source version preparation
+
+PR 211 passed CI `51711524457` at head
+`46ec60fffbab50a026964d95596e751a377eea9e`, including fast, unit, Windows and the
+required aggregate gate, and merged as `65ba0f51dbc3175fb2bc58458ec944d9ccbf92f9`.
+The Bubble on/off harness is therefore available on trusted main; its genuine
+final-byte matrix remains unexecuted.
+
+Before the source bump, the complete release/draft inventory and remote tags
+were checked again: no v4.5.1 release, draft or tag exists. Public Latest remains
+v4.5.0, release ID `492837035`; unrelated old drafts were left untouched.
+Only the application version and two root lock versions advance to 4.5.1.
+Dependency nodes, frozen signed 4.5.0 baseline and the legacy publication guard
+are unchanged. Selected-source release notes explicitly limit Mac USB support
+to ET5 and describe Bubble as disabled by default and independent of the main
+application, without system input.
+
+Exact-source CI/runtime evidence, final Windows/Mac candidate bytes, the complete
+native upgrade matrix, hardware/manual acceptance and combined publication are
+still required. The source-version commit is not release approval.
