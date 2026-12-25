@@ -279,14 +279,9 @@ jobs:
       - name: Plain executable startup
         timeout-minutes: 2
         run: node scripts/ci/plain-app-startup.mjs
-      - name: Diagnose isolated task example
-        timeout-minutes: 3
-        run: >-
-          npx playwright test tests/e2e/visual-refresh.spec.ts
-          --grep "task examples show the fourth quiz question and matching choices without communication output"
-          --reporter=list --trace retain-on-failure
       - name: Electron E2E
-        timeout-minutes: 8
+        # The measured full suite takes about 7m25s; retain scheduling headroom.
+        timeout-minutes: 10
         run: npx playwright test --reporter=list --trace retain-on-failure
       - name: Browser-only keyboard and caret regressions
         run: |

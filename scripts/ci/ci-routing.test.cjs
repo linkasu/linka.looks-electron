@@ -335,7 +335,7 @@ test("locked Electron is installed once before parallel unit imports and native 
   assert.equal(nativeSetup.with.native, "true");
   assert.equal(
     workflow.jobs.windows.steps.find((step) => step.name === "Electron E2E")["timeout-minutes"],
-    8
+    10
   );
   assert.equal(
     workflow.jobs.windows.steps.find((step) => step.name === "Electron E2E").run,
