@@ -189,6 +189,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
+      - name: Prepare locked Electron before parallel imports
+        timeout-minutes: 5
+        run: node node_modules/electron/install.js
       - name: Build dependency needed by unit imports (TypeScript only)
         run: npm rebuild pictures.bank-api
       - name: Checkout pinned synthetic test runtime source
