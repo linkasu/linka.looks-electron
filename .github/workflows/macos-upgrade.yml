@@ -30,7 +30,7 @@ jobs:
         arch: [arm64, x64]
         scenario: [legacy, bubble-off, bubble-on]
         include:
-          - runner: macos-26
+          - runner: macos-15
             arch: arm64
           - runner: macos-15-intel
             arch: x64
