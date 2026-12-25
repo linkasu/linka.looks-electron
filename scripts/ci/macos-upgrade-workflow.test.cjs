@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const yaml = require("yaml");
 const vm = require("node:vm");
+const os = require("node:os");
+const { spawnSync } = require("node:child_process");
 
 const source = fs.readFileSync(
   path.join(__dirname, "../../.github/workflows/macos-upgrade.yml"),
@@ -47,10 +49,12 @@ test("upgrade evidence is own-main manual only with read-only permissions and no
 });
 
 test("matrix is native hosted arm64 and Intel with immutable trusted tooling checkout", () => {
-  assert.equal(job.name, "upgrade-${{ matrix.arch }}");
+  assert.equal(job.name, "upgrade-${{ matrix.scenario }}-${{ matrix.arch }}");
   assert.equal(job["runs-on"], "${{ matrix.runner }}");
   assert.equal(job["timeout-minutes"], 45);
   assert.equal(job.strategy["fail-fast"], false);
+  assert.deepEqual(job.strategy.matrix.arch, ["arm64", "x64"]);
+  assert.deepEqual(job.strategy.matrix.scenario, ["legacy", "bubble-off", "bubble-on"]);
   assert.deepEqual(job.strategy.matrix.include, [
     { runner: "macos-26", arch: "arm64" },
     { runner: "macos-15-intel", arch: "x64" }
@@ -97,7 +101,7 @@ test("native owned-process regression runs before any candidate download", () =>
   const probe = step("Verify owned-process cleanup on the native runner");
   assert.equal(
     probe.run,
-    'node --test --test-name-pattern="owned-process cleanup" scripts/ci/macos-upgrade-smoke.test.mjs'
+    'node --test --test-name-pattern="owned-process cleanup|native Bubble exit witness" scripts/ci/macos-upgrade-smoke.test.mjs scripts/ci/macos-upgrade-bubble.test.mjs'
   );
   assert.equal(probe.if, undefined);
   assert.equal(probe["continue-on-error"], undefined);
@@ -118,13 +122,11 @@ test("complete metadata pagination is bounded, duplicate-free and selects the ex
   assert.match(fetcher, /filter=latest&/);
   assert.match(
     fetcher,
-    /macos-candidate-\$\{process\.env\.EXPECTED_ARCH\}-\$\{process\.env\.CANDIDATE_RUN_ID\}-\$\{run\.run_attempt\}/
+    /macos-candidate-\$\{process\.env\.EXPECTED_ARCH\}-\$\{runId\}-\$\{run\.run_attempt\}/
   );
   assert.match(fetcher, /matches\.length, 1/);
-  assert.match(
-    fetcher,
-    /save\("artifact\.json", read\(`\$\{base\}\/artifacts\/\$\{artifactId\}`\)\)/
-  );
+  assert.match(fetcher, /const artifact = read\(`\$\{base\}\/artifacts\/\$\{artifactId\}`\)/);
+  assert.match(fetcher, /save\("artifact\.json", artifact\)/);
   assert.match(fetcher, /"GET"/);
   assert.match(fetcher, /flag: "wx"/);
 });
@@ -157,11 +159,15 @@ test("the shared origin verifier and tooling ancestry run before any artifact ZI
   assert.match(fetch, /--output-parent "\$UPGRADE_ROOT\/staged"/);
   assert.doesNotMatch(fetch, /export CANDIDATE_DIR="\$\(/);
   assert.match(fetch, /fs\.realpathSync\(directory\)/);
-  assert.equal((source.match(/--origin-only true/g) || []).length, 2);
+  assert.equal((source.match(/--origin-only true/g) || []).length, 4);
 });
 
 test("only pinned published baseline and the guarded native MJS exercise the genuine updater", () => {
   const baseline = step("Download exact published historical baseline").run;
+  assert.equal(
+    step("Download exact published historical baseline").if,
+    "matrix.scenario == 'legacy'"
+  );
   assert.match(baseline, /curl --fail --location/);
   assert.match(
     baseline,
@@ -174,13 +180,274 @@ test("only pinned published baseline and the guarded native MJS exercise the gen
     "--candidate-dir",
     "--expected-version",
     "--arch",
+    "--scenario",
     "--report"
   ])
     assert(smoke.includes(flag));
   assert.match(smoke, /"\$UPGRADE_ROOT\/evidence\/upgrade-report\.json"/);
+  assert.match(smoke, /--baseline-zip "\$BASELINE_ZIP"/);
+  assert.match(smoke, /--scenario "\$SCENARIO"/);
   assert.doesNotMatch(
     source,
     /IS_TEST|TEST_USER_DATA_DIR|LINKA_HOME_DIR|--local|--skip|quarantine/
+  );
+});
+
+test("Bubble baseline is the frozen signed artifact with independent origin checks before and after", () => {
+  const baseline = require("./macos-bubble-baseline.cjs");
+  assert.equal(baseline.runId, "51646493220");
+  assert.equal(baseline.runAttempt, 1);
+  assert.equal(baseline.appSha, "0d8eb2502007182f3ad69f68b1c4ef666d6e293f");
+  assert.equal(baseline.toolingSha, "3043bdacb7bdc33352c912ecb3d77c60d961dc67");
+  assert.equal(baseline.version, "4.5.0");
+  assert.deepEqual(Object.keys(baseline.artifacts).sort(), ["arm64", "x64"]);
+  const fetcher = step("Prepare bounded read-only metadata fetcher").run;
+  for (const expression of [
+    "baseline.runAttempt",
+    "baseline.toolingSha",
+    "pinned.id",
+    "pinned.bytes",
+    "pinned.digest"
+  ])
+    assert(fetcher.includes(expression), `missing frozen baseline check: ${expression}`);
+  const stage = step("Verify frozen signed Bubble baseline origin and stage exact API bytes");
+  assert.equal(stage.if, "matrix.scenario != 'legacy'");
+  assert.match(stage.run, /git merge-base --is-ancestor "\$BASELINE_TOOLING_SHA" "\$GITHUB_SHA"/);
+  assert.match(stage.run, /--app-sha "\$BASELINE_APP_SHA"/);
+  assert.match(stage.run, /--tooling-sha "\$BASELINE_TOOLING_SHA"/);
+  assert.match(stage.run, /--run-id "\$BASELINE_RUN_ID"/);
+  const origin = stage.run.indexOf("--origin-only true");
+  const download = stage.run.indexOf('/artifacts/$validated_id/zip"');
+  assert(origin > 0 && download > origin);
+  assert.match(stage.run, /--zip "\$UPGRADE_ROOT\/baseline-api\.zip"/);
+  assert.match(stage.run, /BASELINE_ZIP=/);
+  const recheck = step("Recheck frozen Bubble baseline after PASS");
+  assert.equal(recheck.if, "success() && matrix.scenario != 'legacy'");
+  assert.match(recheck.run, /fetch-metadata\.cjs" "\$UPGRADE_ROOT\/baseline-rechecked"/);
+  assert.match(recheck.run, /--origin-only true/);
+  assert.doesNotMatch(recheck.run, /\/zip/);
+});
+
+test("the actual metadata fetcher rejects every mutable frozen-baseline identity field", () => {
+  const baseline = require("./macos-bubble-baseline.cjs");
+  const program = step("Prepare bounded read-only metadata fetcher").run.match(
+    /<<'NODE'\n([\s\S]*?)\nNODE/
+  )[1];
+  for (const arch of ["arm64", "x64"]) {
+    const pinned = baseline.artifacts[arch];
+    const original = {
+      run: { id: Number(baseline.runId), run_attempt: 1, head_sha: baseline.toolingSha },
+      artifact: {
+        id: pinned.id,
+        name: `macos-candidate-${arch}-${baseline.runId}-1`,
+        size_in_bytes: pinned.bytes,
+        digest: pinned.digest
+      }
+    };
+    const execute = (mutate) => {
+      const fixture = structuredClone(original);
+      fixture.listed = structuredClone(fixture.artifact);
+      mutate(fixture);
+      const saved = new Map();
+      const read = (endpoint) => {
+        if (endpoint.endsWith(`/runs/${baseline.runId}`)) return fixture.run;
+        if (endpoint.includes("/artifacts?"))
+          return { total_count: 1, artifacts: [fixture.listed] };
+        if (endpoint.includes("/jobs?")) return { total_count: 1, jobs: [{ id: 1 }] };
+        if (endpoint.endsWith(`/artifacts/${fixture.listed.id}`)) return fixture.artifact;
+        throw new Error("unexpected metadata endpoint");
+      };
+      vm.runInNewContext(program, {
+        require(name) {
+          if (name.endsWith("/macos-bubble-baseline.cjs")) return baseline;
+          if (name === "node:fs")
+            return {
+              mkdirSync() {},
+              writeFileSync(file, value) {
+                saved.set(path.basename(file), value);
+              }
+            };
+          if (name === "node:child_process")
+            return {
+              execFileSync(binary, args) {
+                assert.equal(binary, "gh");
+                assert.deepEqual(Array.from(args.slice(0, 5)), [
+                  "api",
+                  "--hostname",
+                  "github.com",
+                  "--method",
+                  "GET"
+                ]);
+                return JSON.stringify(read(args[5]));
+              }
+            };
+          return require(name);
+        },
+        process: {
+          argv: ["node", "/metadata.cjs", "/upgrade/baseline-initial"],
+          env: {
+            UPGRADE_ROOT: "/upgrade",
+            EXPECTED_ARCH: arch,
+            GITHUB_REPOSITORY: "linkasu/linka.looks-electron"
+          },
+          cwd: () => path.resolve(__dirname, "../..")
+        }
+      });
+      assert.equal(saved.get("selected-id"), String(pinned.id));
+    };
+    execute(() => {});
+    for (const mutate of [
+      (f) => {
+        f.run.run_attempt++;
+      },
+      (f) => {
+        f.run.head_sha = "b".repeat(40);
+      },
+      (f) => {
+        f.run.id++;
+      },
+      (f) => {
+        f.listed.id++;
+      },
+      (f) => {
+        f.listed.size_in_bytes++;
+      },
+      (f) => {
+        f.listed.digest = "sha256:" + "a".repeat(64);
+      },
+      (f) => {
+        f.artifact.id++;
+      },
+      (f) => {
+        f.artifact.size_in_bytes++;
+      },
+      (f) => {
+        f.artifact.digest = "sha256:" + "a".repeat(64);
+      }
+    ])
+      assert.throws(() => execute(mutate));
+  }
+});
+
+test("the actual receipt writer accepts every scenario and refuses missing required Bubble checks", async (t) => {
+  const { newReport } = await import("./macos-upgrade-smoke.mjs");
+  const { createHash } = require("node:crypto");
+  const frozen = require("./macos-bubble-baseline.cjs");
+  const program = step(
+    "Recheck current attempt after PASS and write diagnostic origin receipt"
+  ).run.match(/<<'NODE'\n([\s\S]*?)\nNODE/)[1];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "linka-upgrade-receipt-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const execute = (scenario, mutate = () => {}) => {
+    const directory = fs.mkdtempSync(path.join(root, "case-"));
+    const save = (name, value) =>
+      fs.writeFileSync(path.join(directory, name), JSON.stringify(value));
+    for (const name of [
+      "initial",
+      "rechecked",
+      "baseline-initial",
+      "baseline-rechecked",
+      "evidence",
+      "candidate",
+      "baseline"
+    ])
+      fs.mkdirSync(path.join(directory, name));
+    const report = newReport("4.5.1", "arm64", scenario);
+    report.status = "PASS";
+    report.phase = "complete";
+    for (const key of Object.keys(report.tests)) report.tests[key] = true;
+    const provenance = {
+      files: [{ name: "linka.looks-4.5.1-mac-arm64.zip", sha256: "c".repeat(64) }]
+    };
+    save("candidate/candidate-provenance.json", provenance);
+    report.candidate.provenanceSha256 = sha256(Buffer.from(JSON.stringify(provenance)));
+    report.candidate.zipSha256 = "c".repeat(64);
+    report.digests.baselineZip =
+      scenario === "legacy"
+        ? require("./release-artifacts-mac-compat.cjs").pins.find((p) =>
+            p.name.endsWith("-arm64.zip")
+          ).sha256
+        : frozen.artifacts.arm64.zip.sha256;
+    if (report.bubble) {
+      report.bubble.beforeInstanceId = "old";
+      report.bubble.afterInstanceId = "new";
+      for (const key of Object.keys(report.bubble.preferencesSha256))
+        report.bubble.preferencesSha256[key] = "d".repeat(64);
+    }
+    for (const prefix of ["initial", "rechecked", "baseline-initial", "baseline-rechecked"]) {
+      const isBaseline = prefix.startsWith("baseline");
+      save(`${prefix}/run.json`, {
+        id: isBaseline ? Number(frozen.runId) : 99,
+        head_sha: isBaseline ? frozen.toolingSha : "e".repeat(40),
+        run_attempt: 1
+      });
+      save(`${prefix}/artifact.json`, {
+        id: isBaseline ? frozen.artifacts.arm64.id : 98,
+        digest: isBaseline ? frozen.artifacts.arm64.digest : "sha256:" + "f".repeat(64),
+        size_in_bytes: isBaseline ? frozen.artifacts.arm64.bytes : 10
+      });
+    }
+    save("baseline/candidate-provenance.json", {});
+    mutate(report);
+    save("evidence/upgrade-report.json", report);
+    const result = spawnSync(process.execPath, ["-e", program], {
+      cwd: path.resolve(__dirname, "../.."),
+      env: {
+        PATH: process.env.PATH,
+        SYSTEMROOT: process.env.SYSTEMROOT,
+        UPGRADE_ROOT: directory,
+        CANDIDATE_DIR: path.join(directory, "candidate"),
+        BASELINE_DIR: path.join(directory, "baseline"),
+        EXPECTED_VERSION: "4.5.1",
+        EXPECTED_ARCH: "arm64",
+        APP_SHA: "a".repeat(40),
+        GITHUB_SHA: "b".repeat(40),
+        GITHUB_RUN_ID: "100",
+        GITHUB_RUN_ATTEMPT: "1",
+        SCENARIO: scenario
+      },
+      timeout: 10000,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    assert.equal(result.error, undefined);
+    const file = path.join(directory, "evidence/upgrade-origin.json");
+    if (result.status !== 0) {
+      assert.equal(fs.existsSync(file), false);
+      return false;
+    }
+    const receipt = JSON.parse(fs.readFileSync(file));
+    assert.equal(receipt.scenario, scenario);
+    assert.equal(receipt.upgradeReportSha256, sha256(Buffer.from(JSON.stringify(report))));
+    assert.equal(receipt.productionQualified, false);
+    assert.equal(receipt.hardwareQualified, false);
+    return true;
+  };
+  for (const scenario of ["legacy", "bubble-off", "bubble-on"])
+    assert.equal(execute(scenario), true);
+  assert.equal(
+    execute("bubble-on", (report) => {
+      delete report.tests.bubbleStoppedBeforeReplacement;
+    }),
+    false
+  );
+  assert.equal(
+    execute("bubble-off", (report) => {
+      report.tests.bubbleRestoredOnce = false;
+    }),
+    false
+  );
+  assert.equal(
+    execute("bubble-on", (report) => {
+      report.bubble.preferencesSha256.afterHandoff = "0".repeat(64);
+    }),
+    false
+  );
+  assert.equal(
+    execute("bubble-on", (report) => {
+      report.bubble.preferencesSha256 = {};
+    }),
+    false
   );
 });
 
@@ -221,7 +488,7 @@ test("receipt binds PASS, all boolean tests and byte digests but makes no produc
     /Object\.values\(report\.tests\)\.every\(\(value\) => typeof value === "boolean" && value === true\)/
   );
   assert.match(receipt, /report\.tests\.nativeArchitecture, true/);
-  assert.match(receipt, /schema: "linka-macos-upgrade-evidence-v1"/);
+  assert.match(receipt, /schema: "linka-macos-upgrade-evidence-v2"/);
   assert.match(receipt, /productionQualified: false, hardwareQualified: false/);
   for (const field of [
     "appSha",
@@ -241,12 +508,16 @@ test("receipt binds PASS, all boolean tests and byte digests but makes no produc
     assert(receipt.includes(field), `missing receipt field ${field}`);
   assert.match(receipt, /report\.candidate\.provenanceSha256, provenanceSha256/);
   assert.match(receipt, /upgradeReportSha256: sha256\(reportBytes\)/);
+  assert.match(receipt, /snapshot\("baseline-rechecked"\), snapshot\("baseline-initial"\)/);
+  assert.match(receipt, /newReport\(report.version, report.arch, report.scenario\).tests/);
   const literal = receipt.match(/const receipt = \{([\s\S]*?)\n\};/)[1];
   assert.doesNotMatch(literal, /\.\.\./);
   const fields = [...literal.matchAll(/\b([A-Za-z]\w*)\s*:/g)].map((match) => match[1]);
-  // The only shorthand is a locally computed digest, never API/profile object spreading.
+  // Shorthand fields are locally validated values, never API/profile object spreading.
   assert.match(literal, /, provenanceSha256,/);
-  fields.push("provenanceSha256");
+  assert.match(literal, /, baseline,/);
+  assert.match(literal, /baselineVersion, scenario:/);
+  fields.push("provenanceSha256", "baseline", "baselineVersion");
   assert.deepEqual(
     fields.sort(),
     [
@@ -254,6 +525,8 @@ test("receipt binds PASS, all boolean tests and byte digests but makes no produc
       "productionQualified",
       "hardwareQualified",
       "baselineVersion",
+      "baseline",
+      "scenario",
       "appSha",
       "version",
       "arch",
@@ -279,7 +552,7 @@ test("embedded Node programs parse without running metadata fetches or native ap
       count++;
     }
   }
-  assert.equal(count, 4);
+  assert.equal(count, 5);
 });
 
 test("success and failure uploads cannot publish raw logs, API metadata or mixed diagnostic receipts", () => {
@@ -289,7 +562,7 @@ test("success and failure uploads cannot publish raw logs, API metadata or mixed
   assert.equal(success.if, "success()");
   assert.equal(
     success.with.name,
-    "macos-upgrade-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
+    "macos-upgrade-${{ matrix.scenario }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
   );
   assert.deepEqual(success.with.path.trim().split("\n"), [
     "${{ runner.temp }}/macos-upgrade/evidence/upgrade-report.json",
@@ -299,7 +572,7 @@ test("success and failure uploads cannot publish raw logs, API metadata or mixed
   assert.equal(failure.if, "failure()");
   assert.equal(
     failure.with.name,
-    "macos-upgrade-failed-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
+    "macos-upgrade-failed-${{ matrix.scenario }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
   );
   assert.equal(failure.with.path, "${{ runner.temp }}/macos-upgrade/evidence/upgrade-report.json");
   assert.equal(failure.with["if-no-files-found"], "warn");

@@ -1,6 +1,6 @@
 name: macOS genuine upgrade evidence
 
-# Diagnostic only: active-Bubble upgrade, hardware and full software gates remain separate.
+# Diagnostic only: the complete upgrade matrix does not qualify hardware or publication.
 on:
   workflow_dispatch:
     inputs:
@@ -23,10 +23,12 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'linkasu/linka.looks-electron' &&
       github.ref == 'refs/heads/main'
-    name: upgrade-${{ matrix.arch }}
+    name: upgrade-${{ matrix.scenario }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
+        arch: [arm64, x64]
+        scenario: [legacy, bubble-off, bubble-on]
         include:
           - runner: macos-26
             arch: arm64
@@ -38,6 +40,7 @@ jobs:
       APP_SHA: ${{ inputs.app_sha }}
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       EXPECTED_ARCH: ${{ matrix.arch }}
+      SCENARIO: ${{ matrix.scenario }}
     defaults:
       run:
         shell: bash
@@ -77,6 +80,11 @@ jobs:
           assert.notEqual(pkg.version, "3.3.1");
           assert.equal(pkg.version, lock.version);
           assert.equal(pkg.version, lock.packages[""].version);
+          const baseline = require("./scripts/ci/macos-bubble-baseline.cjs");
+          for (const [name, value] of Object.entries({
+            BASELINE_VERSION: baseline.version, BASELINE_APP_SHA: baseline.appSha,
+            BASELINE_TOOLING_SHA: baseline.toolingSha, BASELINE_RUN_ID: baseline.runId
+          })) fs.appendFileSync(process.env.GITHUB_ENV, `${name}=${value}\n`);
           fs.appendFileSync(process.env.GITHUB_ENV, `EXPECTED_VERSION=${pkg.version}\n`);
           fs.appendFileSync(process.env.GITHUB_ENV, `UPGRADE_ROOT=${process.env.RUNNER_TEMP}/macos-upgrade\n`);
           NODE
@@ -85,7 +93,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Verify owned-process cleanup on the native runner
         run: >-
-          node --test --test-name-pattern="owned-process cleanup" scripts/ci/macos-upgrade-smoke.test.mjs
+          node --test --test-name-pattern="owned-process cleanup|native Bubble exit witness"
+          scripts/ci/macos-upgrade-smoke.test.mjs scripts/ci/macos-upgrade-bubble.test.mjs
       - name: Prepare bounded read-only metadata fetcher
         run: |
           set -euo pipefail
@@ -96,10 +105,13 @@ jobs:
           const fs = require("node:fs");
           const path = require("node:path");
           const { execFileSync } = require("node:child_process");
+          const baseline = require(path.join(process.cwd(), "scripts/ci/macos-bubble-baseline.cjs"));
           const directory = process.argv[2];
           assert(path.isAbsolute(directory));
           assert.equal(path.dirname(directory), process.env.UPGRADE_ROOT);
-          assert(["initial", "rechecked"].includes(path.basename(directory)));
+          assert(["initial", "rechecked", "baseline-initial", "baseline-rechecked"].includes(path.basename(directory)));
+          const isBaseline = path.basename(directory).startsWith("baseline-");
+          const runId = isBaseline ? baseline.runId : process.env.CANDIDATE_RUN_ID;
           fs.mkdirSync(directory);
           const base = `repos/${process.env.GITHUB_REPOSITORY}/actions`;
           const read = (endpoint) => JSON.parse(execFileSync("gh",
@@ -107,16 +119,21 @@ jobs:
             { timeout: 30000, maxBuffer: 16 * 1024 ** 2, stdio: ["ignore", "pipe", "pipe"] }));
           const save = (name, value) => fs.writeFileSync(path.join(directory, name),
             JSON.stringify(value), { flag: "wx" });
-          const run = read(`${base}/runs/${process.env.CANDIDATE_RUN_ID}`);
+          const run = read(`${base}/runs/${runId}`);
           assert(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0);
           assert(/^[a-f0-9]{40}$/.test(run.head_sha));
+          if (isBaseline) {
+            assert.equal(String(run.id), baseline.runId);
+            assert.equal(run.run_attempt, baseline.runAttempt);
+            assert.equal(run.head_sha, baseline.toolingSha);
+          }
           save("run.json", run);
           const list = (kind) => {
             const items = [];
             let count;
             for (let page = 1; page <= 10; page++) {
               const filter = kind === "jobs" ? "filter=latest&" : "";
-              const result = read(`${base}/runs/${process.env.CANDIDATE_RUN_ID}/${kind}?${filter}per_page=100&page=${page}`);
+              const result = read(`${base}/runs/${runId}/${kind}?${filter}per_page=100&page=${page}`);
               assert(Number.isSafeInteger(result.total_count) && result.total_count > 0 &&
                 result.total_count <= 1000, "bounded complete listing required");
               if (count === undefined) count = result.total_count;
@@ -135,12 +152,21 @@ jobs:
           const artifacts = list("artifacts");
           save("artifacts.json", artifacts);
           save("jobs.json", list("jobs"));
-          const name = `macos-candidate-${process.env.EXPECTED_ARCH}-${process.env.CANDIDATE_RUN_ID}-${run.run_attempt}`;
+          const name = `macos-candidate-${process.env.EXPECTED_ARCH}-${runId}-${run.run_attempt}`;
           const matches = artifacts.artifacts.filter((item) => item.name === name);
           assert.equal(matches.length, 1, "one exact current-attempt artifact required");
           const artifactId = matches[0].id;
           assert(Number.isSafeInteger(artifactId) && artifactId > 0);
-          save("artifact.json", read(`${base}/artifacts/${artifactId}`));
+          const artifact = read(`${base}/artifacts/${artifactId}`);
+          if (isBaseline) {
+            const pinned = baseline.artifacts[process.env.EXPECTED_ARCH];
+            for (const item of [matches[0], artifact]) {
+              assert.equal(item.id, pinned.id);
+              assert.equal(item.size_in_bytes, pinned.bytes);
+              assert.equal(item.digest, pinned.digest);
+            }
+          }
+          save("artifact.json", artifact);
           fs.writeFileSync(path.join(directory, "selected-id"), String(artifactId), { flag: "wx" });
           fs.writeFileSync(path.join(directory, "tooling-sha"), run.head_sha, { flag: "wx" });
           NODE
@@ -176,22 +202,65 @@ jobs:
           NODE
           printf 'CANDIDATE_ARTIFACT_ID=%s\n' "$validated_id" >> "$GITHUB_ENV"
       - name: Download exact published historical baseline
+        if: matrix.scenario == 'legacy'
         run: |
           set -euo pipefail
           curl --fail --location --proto '=https' --proto-redir '=https' \
             --connect-timeout 30 --max-time 300 \
             "https://github.com/linkasu/linka.looks-electron/releases/download/v3.3.1/linka.looks-3.3.1-mac-$EXPECTED_ARCH.zip" \
             --output "$UPGRADE_ROOT/baseline.zip"
+          printf 'BASELINE_ZIP=%s\n' "$UPGRADE_ROOT/baseline.zip" >> "$GITHUB_ENV"
+      - name: Verify frozen signed Bubble baseline origin and stage exact API bytes
+        if: matrix.scenario != 'legacy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASELINE_TOOLING_SHA" "$GITHUB_SHA"
+          node "$UPGRADE_ROOT/fetch-metadata.cjs" "$UPGRADE_ROOT/baseline-initial"
+          args=(--run "$UPGRADE_ROOT/baseline-initial/run.json" --artifact "$UPGRADE_ROOT/baseline-initial/artifact.json"
+            --artifacts "$UPGRADE_ROOT/baseline-initial/artifacts.json" --jobs "$UPGRADE_ROOT/baseline-initial/jobs.json"
+            --app-sha "$BASELINE_APP_SHA" --tooling-sha "$BASELINE_TOOLING_SHA" --version "$BASELINE_VERSION"
+            --arch "$EXPECTED_ARCH" --repository "$GITHUB_REPOSITORY" --run-id "$BASELINE_RUN_ID")
+          validated_id="$(node scripts/ci/macos-candidate-input.cjs "${args[@]}" --origin-only true)"
+          gh api --hostname github.com --method GET \
+            "repos/$GITHUB_REPOSITORY/actions/artifacts/$validated_id/zip" > "$UPGRADE_ROOT/baseline-api.zip"
+          baseline_dir="$(node scripts/ci/macos-candidate-input.cjs "${args[@]}" --zip "$UPGRADE_ROOT/baseline-api.zip" --output-parent "$UPGRADE_ROOT/staged")"
+          export BASELINE_DIR="$baseline_dir"
+          node <<'NODE'
+          const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
+          const directory = process.env.BASELINE_DIR;
+          assert(directory && !/[\r\n]/.test(directory) && path.isAbsolute(directory));
+          assert(fs.lstatSync(directory).isDirectory());
+          assert.equal(path.dirname(fs.realpathSync(directory)),
+            fs.realpathSync(path.join(process.env.UPGRADE_ROOT, "staged")));
+          fs.appendFileSync(process.env.GITHUB_ENV, `BASELINE_DIR=${directory}\n`);
+          fs.appendFileSync(process.env.GITHUB_ENV,
+            `BASELINE_ZIP=${directory}/linka.looks-${process.env.BASELINE_VERSION}-mac-${process.env.EXPECTED_ARCH}.zip\n`);
+          NODE
       - name: Exercise genuine updater on fresh hosted default profile
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node scripts/ci/macos-upgrade-smoke.mjs \
-            --baseline-zip "$UPGRADE_ROOT/baseline.zip" \
+            --baseline-zip "$BASELINE_ZIP" \
             --candidate-dir "$CANDIDATE_DIR" \
             --expected-version "$EXPECTED_VERSION" \
             --arch "$EXPECTED_ARCH" \
+            --scenario "$SCENARIO" \
             --report "$UPGRADE_ROOT/evidence/upgrade-report.json"
+      - name: Recheck frozen Bubble baseline after PASS
+        if: success() && matrix.scenario != 'legacy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node "$UPGRADE_ROOT/fetch-metadata.cjs" "$UPGRADE_ROOT/baseline-rechecked"
+          args=(--run "$UPGRADE_ROOT/baseline-rechecked/run.json" --artifact "$UPGRADE_ROOT/baseline-rechecked/artifact.json"
+            --artifacts "$UPGRADE_ROOT/baseline-rechecked/artifacts.json" --jobs "$UPGRADE_ROOT/baseline-rechecked/jobs.json"
+            --app-sha "$BASELINE_APP_SHA" --tooling-sha "$BASELINE_TOOLING_SHA" --version "$BASELINE_VERSION"
+            --arch "$EXPECTED_ARCH" --repository "$GITHUB_REPOSITORY" --run-id "$BASELINE_RUN_ID")
+          node scripts/ci/macos-candidate-input.cjs "${args[@]}" --origin-only true
       - name: Recheck current attempt after PASS and write diagnostic origin receipt
         if: success()
         env:
@@ -227,23 +296,63 @@ jobs:
           assert.equal(report.status, "PASS");
           assert.equal(report.productionQualified, false);
           assert.equal(report.version, process.env.EXPECTED_VERSION);
-          assert.equal(report.arch, process.env.EXPECTED_ARCH);
-          assert.deepEqual(report.fromTo, { from: "3.3.1", to: process.env.EXPECTED_VERSION });
+           assert.equal(report.arch, process.env.EXPECTED_ARCH);
+          const scenario = process.env.SCENARIO;
+          assert(["legacy", "bubble-off", "bubble-on"].includes(scenario));
+          assert.equal(report.scenario, scenario);
+          const frozen = require("./scripts/ci/macos-bubble-baseline.cjs");
+          const baselineVersion = scenario === "legacy" ? "3.3.1" : frozen.version;
+          assert.deepEqual(report.fromTo, { from: baselineVersion, to: process.env.EXPECTED_VERSION });
+          assert.equal(report.phase, "complete");
+          assert.deepEqual(report.diagnostics, []);
           assert(report.tests && !Array.isArray(report.tests) && Object.keys(report.tests).length > 0);
           assert(Object.values(report.tests).every((value) => typeof value === "boolean" && value === true));
           assert.equal(report.tests.hostedRunner, true);
           assert.equal(report.tests.nativeArchitecture, true);
           const provenance = fs.readFileSync(path.join(process.env.CANDIDATE_DIR, "candidate-provenance.json"));
           assert(provenance.length > 0 && provenance.length <= 1024 ** 2);
-          const provenanceSha256 = sha256(provenance);
-          assert.equal(report.candidate.provenanceSha256, provenanceSha256);
+           const provenanceSha256 = sha256(provenance);
+           assert.equal(report.candidate.provenanceSha256, provenanceSha256);
+          const candidateRecord = JSON.parse(provenance).files.find(
+            (file) => file.name === `linka.looks-${report.version}-mac-${report.arch}.zip`);
+          assert.equal(report.candidate.zipSha256, candidateRecord.sha256);
+          let baseline;
+          if (scenario === "legacy") {
+            const { pins } = require("./scripts/ci/release-artifacts-mac-compat.cjs");
+            const pin = pins.find((item) => item.name === `linka.looks-3.3.1-mac-${report.arch}.zip`);
+            assert.equal(report.digests.baselineZip, pin.sha256);
+            baseline = { version: baselineVersion, zipSha256: pin.sha256 };
+          } else {
+            assert.deepEqual(snapshot("baseline-rechecked"), snapshot("baseline-initial"),
+              "frozen baseline changed during smoke");
+            const pinned = frozen.artifacts[report.arch];
+            assert.deepEqual(snapshot("baseline-initial"), {
+              runId: Number(frozen.runId), headSha: frozen.toolingSha, attempt: frozen.runAttempt,
+              artifactId: pinned.id, digest: pinned.digest, bytes: pinned.bytes
+            });
+            assert.equal(report.digests.baselineZip, pinned.zip.sha256);
+            const bytes = fs.readFileSync(path.join(process.env.BASELINE_DIR, "candidate-provenance.json"));
+            assert(bytes.length > 0 && bytes.length <= 1024 ** 2);
+            baseline = {
+              version: frozen.version, appSha: frozen.appSha, toolingSha: frozen.toolingSha,
+              runId: frozen.runId, runAttempt: frozen.runAttempt, artifactId: String(pinned.id),
+              digest: pinned.digest, bytes: pinned.bytes, zipSha256: pinned.zip.sha256,
+              provenanceSha256: sha256(bytes)
+            };
+            assert.notEqual(report.bubble.beforeInstanceId, report.bubble.afterInstanceId);
+            assert.deepEqual(Object.keys(report.bubble.preferencesSha256).sort(),
+              ["afterClose", "afterHandoff", "before"]);
+            assert(Object.values(report.bubble.preferencesSha256).every(
+              (value) => /^[a-f0-9]{64}$/.test(value) && value === report.bubble.preferencesSha256.before));
+          }
           assert(/^[1-9]\d{0,15}$/.test(process.env.GITHUB_RUN_ID));
           assert(Number.isSafeInteger(Number(process.env.GITHUB_RUN_ID)));
           assert(/^[1-9]\d{0,8}$/.test(process.env.GITHUB_RUN_ATTEMPT));
           const receipt = {
-            schema: "linka-macos-upgrade-evidence-v1",
-            productionQualified: false, hardwareQualified: false,
-            baselineVersion: "3.3.1", appSha: process.env.APP_SHA,
+            schema: "linka-macos-upgrade-evidence-v2",
+             productionQualified: false, hardwareQualified: false,
+            baselineVersion, scenario: scenario, baseline,
+            appSha: process.env.APP_SHA,
             version: process.env.EXPECTED_VERSION, arch: process.env.EXPECTED_ARCH,
             harnessSha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID,
             runAttempt: Number(process.env.GITHUB_RUN_ATTEMPT),
@@ -251,14 +360,18 @@ jobs:
             candidateToolingSha: initial.headSha, candidateArtifactId: String(initial.artifactId),
             digest: initial.digest, provenanceSha256, upgradeReportSha256: sha256(reportBytes)
           };
-          fs.writeFileSync(path.join(root, "evidence/upgrade-origin.json"),
-            JSON.stringify(receipt, null, 2) + "\n", { flag: "wx" });
+          void import("./scripts/ci/macos-upgrade-smoke.mjs").then(({ newReport }) => {
+            assert.deepEqual(Object.keys(report.tests).sort(),
+              Object.keys(newReport(report.version, report.arch, report.scenario).tests).sort());
+            fs.writeFileSync(path.join(root, "evidence/upgrade-origin.json"),
+              JSON.stringify(receipt, null, 2) + "\n", { flag: "wx" });
+          });
           NODE
       - name: Upload successful diagnostic evidence only
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-upgrade-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: macos-upgrade-${{ matrix.scenario }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/macos-upgrade/evidence/upgrade-report.json
             ${{ runner.temp }}/macos-upgrade/evidence/upgrade-origin.json
@@ -268,7 +381,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-upgrade-failed-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: macos-upgrade-failed-${{ matrix.scenario }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/macos-upgrade/evidence/upgrade-report.json
           if-no-files-found: warn
           retention-days: 7
