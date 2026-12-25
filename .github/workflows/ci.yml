@@ -189,6 +189,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
+      - name: Prepare locked Electron before parallel imports
+        timeout-minutes: 5
+        run: node node_modules/electron/install.js
       - name: Build dependency needed by unit imports (TypeScript only)
         run: npm rebuild pictures.bank-api
       - name: Checkout pinned synthetic test runtime source
@@ -277,8 +280,9 @@ jobs:
         timeout-minutes: 2
         run: node scripts/ci/plain-app-startup.mjs
       - name: Electron E2E
-        timeout-minutes: 8
-        run: npx playwright test --trace retain-on-failure
+        # The measured full suite takes about 7m25s; retain scheduling headroom.
+        timeout-minutes: 10
+        run: npx playwright test --reporter=list --trace retain-on-failure
       - name: Browser-only keyboard and caret regressions
         run: |
           npx playwright install chrome

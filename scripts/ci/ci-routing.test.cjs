@@ -25,7 +25,6 @@ test("docs have a required check but no app/runtime build", () => {
 test("CI, upgrade harness and metadata changes stay static, without model/runtime", () => {
   for (const file of [
     ".github/workflows/ci.yml",
-    ".github/actions/setup-app/action.yml",
     "scripts/ci/real-upgrade.ps1",
     "scripts/ci/qualification-runner.cjs",
     "scripts/ci/ci-routing.cjs",
@@ -41,6 +40,13 @@ test("CI, upgrade harness and metadata changes stay static, without model/runtim
     assert.deepEqual(result.jobs, ["route", "fast", "windows-contracts"]);
     assert(result.reasons.length);
   }
+});
+
+test("application setup changes require real unit and Windows consumers without an installer build", () => {
+  const result = route([".github/actions/setup-app/action.yml"]);
+  assert.deepEqual(result.jobs, ["route", "fast", "unit", "windows"]);
+  assert.equal(result.builds, 1);
+  assert.equal(result.packaging, false);
 });
 
 test("app, unknown and E2E inputs use at most one Windows build", () => {
@@ -308,6 +314,32 @@ test("shared setup only rebuilds the approved lifecycle whitelist", () => {
   assert.match(native.if, /inputs.native == 'true'/);
   assert.match(
     native.run,
-    /^npm rebuild pictures.bank-api esbuild electron\nnode scripts\/ci\/provision-eyelog.cjs\n?$/
+    /^npm rebuild pictures.bank-api esbuild electron\nnode node_modules\/electron\/install\.js\nnode scripts\/ci\/provision-eyelog\.cjs\n?$/
+  );
+});
+
+test("locked Electron is installed once before parallel unit imports and native E2E", () => {
+  const install = "node node_modules/electron/install.js";
+  assert(fs.statSync(require.resolve("electron/install.js")).isFile());
+  const workflow = yaml.parse(fs.readFileSync(".github/workflows/ci.yml", "utf8"));
+  const steps = workflow.jobs.unit.steps;
+  const setup = steps.findIndex((step) => step.uses === "./.github/actions/setup-app");
+  const prepared = steps.findIndex((step) => step.run === install);
+  const tests = steps.findIndex((step) => step.run === "npm run test:unit");
+  assert(prepared > setup && prepared < tests, "serial binary setup must precede parallel imports");
+  assert.equal(steps.filter((step) => step.run === install).length, 1);
+  assert(!workflow.jobs.fast.steps.some((step) => step.run?.includes(install)));
+  const nativeSetup = workflow.jobs.windows.steps.find(
+    (step) => step.uses === "./.github/actions/setup-app"
+  );
+  assert.equal(nativeSetup.with.native, "true");
+  assert.equal(
+    workflow.jobs.windows.steps.find((step) => step.name === "Electron E2E")["timeout-minutes"],
+    10
+  );
+  assert.equal(
+    workflow.jobs.windows.steps.find((step) => step.name === "Electron E2E").run,
+    "npx playwright test --reporter=list --trace retain-on-failure",
+    "keep the complete gate and print per-test timings"
   );
 });

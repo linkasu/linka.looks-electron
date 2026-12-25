@@ -25,7 +25,7 @@ function route(paths) {
       ) ||
       (/updat(er|e)/i.test(file) && file.startsWith("src/"));
     const metadata =
-      file.startsWith(".github/") ||
+      (file.startsWith(".github/") && file !== ".github/actions/setup-app/action.yml") ||
       file === "scripts/ci/model-import-origin.cjs" ||
       /^scripts\/ci\/.*\.test\.(cjs|mjs)$/.test(file) ||
       /^scripts\/mirror\/(update|public-verify)(\.test)?\.cjs$/.test(file) ||
