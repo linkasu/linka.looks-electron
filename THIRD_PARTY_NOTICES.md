@@ -1,5 +1,29 @@
 # Уведомления о лицензиях и сторонних правах
 
+## Текущая интеграция Tobii 0.2.20 и Darwin-компоненты
+
+Приложение использует закреплённый архив `@linkasu/tobii-electron` 0.2.20:
+https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz.
+SHA256: `998f0e7c2e4653f3a089ba6b9987d0b13bf167a295837c010703c706a955c337`.
+Его собственный код опубликован под GPL-3.0-or-later; лицензия, исходники и
+уведомления входят в пакет. Это не перелицензирует прежние архивы или сторонние
+компоненты.
+
+Источник взгляда на macOS использует helper `tools/tobiifree-helper/`, нативный
+адаптер `native/tobiifree-native/` и TobiiFree SDK `tools/tobiifree-sdk/`.
+Для встроенного WASM закреплён upstream
+`Aetherall/tobiifree@713af3760650254947b5999785a1199d0dd38129` (GPL-3.0).
+Исходный LICENSE, Zig-исходники, build scripts, атрибуция и provenance включены
+в `tools/tobiifree-sdk/corresponding-source/`; описание находится в его
+`SOURCE.md` и `PROVENANCE.json`. Текущие TypeScript-исходники SDK также входят
+в пакет; их полная идентичность upstream не заявляется.
+
+Упаковка сохраняет эти материалы внутри
+`app.asar/node_modules/@linkasu/tobii-electron/` и копию SDK в
+`extraResources/bin/tobiifree-sdk/`. Сторонние права на DLL Tobii, описанные ниже,
+остаются отдельными; GPL-декларация их не заменяет. Проверка файлов не является
+независимой юридической экспертизой или новым разрешением Tobii.
+
 ## Bubble: backend Tobii для Windows
 
 Backend `Linka.TobiiBackend.exe` (net48, x64) использует проприетарный SDK Tobii:
@@ -23,7 +47,7 @@ https://github.com/linkasu/linka.predictor-rust/tree/a83c727b4497471740b4ee31ad0
 `predictor-resources/MODEL_NOTICE.md`. Tiny-модель synthetic CC0 предназначена
 только для тестов; права и notices production-модели должны быть проверены отдельно.
 
-- Используемый архив `@linkasu/tobii-electron` версии 0.2.16 имеет собственные
+- Историческая проверка архива `@linkasu/tobii-electron` версии 0.2.16: он имеет собственные
   условия, не изменяемые GPL этого приложения. В проверенной копии этого архива
   из `linka.plays-electron` манифест содержит `UNLICENSED`, текста лицензии нет,
   присутствуют `EyeLog.exe` и DLL Tobii. Права на фактически загружаемый архив и
