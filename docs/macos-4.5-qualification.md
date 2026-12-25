@@ -229,7 +229,31 @@ archives, staged members and `verified-baseline.json` were also retained locally
 under the session's temporary directory. Do not rebuild or overwrite this baseline
 when advancing the application version.
 
-## Upgrade diagnostic: handoff confirmed, preservation pending
+## Upgrade diagnostic: paired signed-baseline PASS
+
+Run `51696852802`, attempt 1, passed on native ARM64 (2m50s) and Intel (4m57s)
+with harness `4c7168f45d6d50e0037db52326662c3977bff19c`, app `0d8eb25` and
+the unchanged signed candidate run `51646493220`. Both reports passed all nineteen
+mandatory checks: genuine handoff, same-path replacement, native packaged IPC,
+legacy set/media visibility, no automatic speech, settings/consent preservation,
+both calibration files unchanged after handoff and close, and strict cleanup.
+
+The exact evidence API ZIPs and both members were verified locally through the
+bounded archive decoder. Receipts match their report hashes, candidate ZIP and
+provenance, run/attempt, app SHA and harness SHA. The two artifacts are:
+
+```text
+arm64 artifact 17813232614, 1659 bytes
+API ZIP SHA-256 5f17767fc49062d79854029d7b67749cb46b84f8fc4d8b54ced9e5675779b5cf
+report SHA-256  a06246cb0efd75fe58d1c9b7a6ed058816f6b256c060c1b5dbd800040eac533f
+x64 artifact 17813731405, 1666 bytes
+API ZIP SHA-256 ac2ac561b4d130f657ef5b58c80a4bbfe1c5680f4a4f1fcba8186f8587759e4b
+report SHA-256  9e8ccdaf5e1deb2a9614b35e508ee0054d13621dab51c139fa6cbff2e09cf122
+```
+
+This qualifies neither final 4.5.1 bytes nor active-Bubble/interrupted upgrades:
+the reports/receipts retain `productionQualified:false` and `hardwareQualified:false`.
+The following paragraphs retain the earlier failures and their corrections.
 
 Manual read-only run `51667764887`, attempt 1, was dispatched from trusted main
 `3043bdacb7bdc33352c912ecb3d77c60d961dc67` with app SHA `0d8eb25` and exact
@@ -382,3 +406,23 @@ Windows-only success, even for a prerelease, cannot silently carry forward 3.3.1
 Intel native CI is not a physical Intel/Tobii test. ET4C, physical Intel gaze,
 minimum-OS installation and all monitor arrangements are not claimed as tested.
 The existing Mac USB helper targets Eye Tracker 5; no new ET4C driver is included.
+
+## Interrupted-download retry gate
+
+The shared harness now first interrupts every ZIP body (not metadata, HEAD or
+one-byte probes) until an explicit retry. The complete declared Content-Length is
+retained, only part of the body is sent, and the connection closes. Such responses
+are recorded separately, never as completed downloads. This is a deterministic
+loopback fixture, not a production feed change.
+
+The old application must log a download failure after availability without
+downloaded/handoff events and remain alive with its original app.asar. Only the
+test-owned installation is then stopped; signature/version and the full existing
+profile/archive/media/consent/calibration checks must still pass. The fixture
+resumes normal ZIP delivery and manually starts the same old application again.
+Only the entire genuine replacement/UI/preservation path can mark retry success.
+
+`downloadInterrupted`, `baselineSurvivedInterruption` and `retrySucceeded` start
+false and become additional mandatory report gates. Ordinary local execution
+remains forbidden. Pure stream truncation/resume checks do not qualify the native
+interruption/retry path; its first trusted-main execution is still required.
