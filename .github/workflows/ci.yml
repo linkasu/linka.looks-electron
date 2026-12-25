@@ -121,6 +121,7 @@ jobs:
           scripts/ci/macos-candidate.test.cjs
           scripts/ci/macos-artifacts.test.cjs
           scripts/ci/macos-candidate-input.test.cjs
+          scripts/ci/macos-qualification-io.test.cjs
           scripts/ci/macos-upgrade-smoke.test.mjs
           scripts/ci/macos-upgrade-bubble.test.mjs
           scripts/ci/macos-upgrade-workflow.test.cjs

@@ -6,10 +6,98 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const vm = require("node:vm");
-const { RUNTIMES, verifyFile } = require("./provision-bubble-runtime.cjs");
+const {
+  RUNTIMES,
+  verifyFile,
+  runtimeFailureDiagnostic
+} = require("./provision-bubble-runtime.cjs");
 
 const bytes = Buffer.from("synthetic offline installer fixture");
 const expected = { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+
+test("runtime failure diagnostics identify a bounded stage without raw errors or credentials", () => {
+  const http = Object.assign(new Error("runtime download failed"), {
+    actual: 503,
+    runtimeStage: "download"
+  });
+  assert.deepEqual(runtimeFailureDiagnostic(http), {
+    code: "RUNTIME_DOWNLOAD_HTTP",
+    stage: "download",
+    httpStatus: 503
+  });
+  const transport = Object.assign(new TypeError("fetch failed"), {
+    runtimeStage: "download",
+    cause: { code: "ECONNRESET" }
+  });
+  assert.deepEqual(runtimeFailureDiagnostic(transport), {
+    code: "RUNTIME_PROVISION_FAILED",
+    stage: "download",
+    transportCode: "ECONNRESET"
+  });
+  for (const [message, code] of [
+    ["runtime size mismatch", "RUNTIME_SIZE_INVALID"],
+    ["runtime download is truncated", "RUNTIME_DOWNLOAD_TRUNCATED"],
+    ["runtime SHA-256 mismatch", "RUNTIME_DIGEST_INVALID"],
+    ["RUNTIME_SIGNATURE_INVALID", "RUNTIME_SIGNATURE_INVALID"]
+  ])
+    assert.equal(runtimeFailureDiagnostic(new Error(message)).code, code);
+  const secret = "PRIVATE_URL_TOKEN_AND_LOCAL_PATH";
+  const unknown = {
+    message: secret,
+    runtimeStage: secret,
+    actual: secret,
+    cause: { code: secret }
+  };
+  assert.deepEqual(runtimeFailureDiagnostic(unknown), {
+    code: "RUNTIME_PROVISION_FAILED",
+    stage: "prepare"
+  });
+  assert(!JSON.stringify(runtimeFailureDiagnostic(unknown)).includes(secret));
+});
+
+test("runtime HTTP failure identifies its stage and preserves the existing file", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "runtime-http-failure-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, "build/prerequisites");
+  await fs.mkdir(directory, { recursive: true });
+  const target = path.join(directory, "ndp48.exe");
+  await fs.writeFile(target, "untouched existing bytes");
+  const module = { exports: {} };
+  let downloads = 0;
+  const source = await fs.readFile(path.join(__dirname, "provision-bubble-runtime.cjs"), "utf8");
+  vm.runInNewContext(source, {
+    module,
+    Buffer,
+    AbortController,
+    AbortSignal,
+    __dirname: path.join(root, "scripts/ci"),
+    process: { env: {} },
+    console: { log() {} },
+    fetch: async () => {
+      downloads++;
+      return new Response(null, { status: 503 });
+    },
+    require: (name) =>
+      name === "node:child_process"
+        ? {
+            spawnSync() {
+              assert.fail("HTTP failure must not reach signature subprocess");
+            }
+          }
+        : require(name)
+  });
+  await assert.rejects(module.exports.provision({ platform: "win32" }), (error) => {
+    assert.deepEqual(runtimeFailureDiagnostic(error), {
+      code: "RUNTIME_DOWNLOAD_HTTP",
+      stage: "download",
+      httpStatus: 503
+    });
+    return true;
+  });
+  assert.equal(downloads, 1);
+  assert.equal(await fs.readFile(target, "utf8"), "untouched existing bytes");
+  assert.deepEqual(await fs.readdir(directory), ["ndp48.exe"]);
+});
 
 test("signature verification never waits for stdin and still requires a valid Microsoft signature", async () => {
   const source = await fs.readFile(path.join(__dirname, "provision-bubble-runtime.cjs"), "utf8");

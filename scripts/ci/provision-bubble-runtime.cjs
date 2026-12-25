@@ -19,6 +19,55 @@ const RUNTIMES = Object.freeze([
   })
 ]);
 
+function runtimeFailureDiagnostic(error) {
+  const codes = {
+    "runtime download failed": "RUNTIME_DOWNLOAD_HTTP",
+    "runtime size mismatch": "RUNTIME_SIZE_INVALID",
+    "runtime download exceeds expected size": "RUNTIME_SIZE_INVALID",
+    "runtime download is truncated": "RUNTIME_DOWNLOAD_TRUNCATED",
+    "runtime SHA-256 mismatch": "RUNTIME_DIGEST_INVALID",
+    RUNTIME_SIGNATURE_TIMEOUT: "RUNTIME_SIGNATURE_TIMEOUT",
+    RUNTIME_SIGNATURE_INVALID: "RUNTIME_SIGNATURE_INVALID"
+  };
+  const message = typeof error?.message === "string" ? error.message.split(/\r?\n/, 1)[0] : "";
+  const code = Object.hasOwn(codes, message) ? codes[message] : "RUNTIME_PROVISION_FAILED";
+  const stage = ["download", "hash", "signature", "rename"].includes(error?.runtimeStage)
+    ? error.runtimeStage
+    : "prepare";
+  const diagnostic = { code, stage };
+  if (
+    code === "RUNTIME_DOWNLOAD_HTTP" &&
+    Number.isInteger(error.actual) &&
+    error.actual >= 100 &&
+    error.actual <= 599
+  )
+    diagnostic.httpStatus = error.actual;
+  const transportCode = error?.cause?.code || error?.code;
+  if (
+    [
+      "ETIMEDOUT",
+      "ECONNRESET",
+      "ENOTFOUND",
+      "EAI_AGAIN",
+      "ECONNREFUSED",
+      "EACCES",
+      "EPERM",
+      "ENOENT",
+      "ENOSPC",
+      "EIO",
+      "CERT_HAS_EXPIRED",
+      "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+      "ERR_TLS_CERT_ALTNAME_INVALID",
+      "UND_ERR_CONNECT_TIMEOUT",
+      "UND_ERR_SOCKET",
+      "UND_ERR_HEADERS_TIMEOUT",
+      "UND_ERR_BODY_TIMEOUT"
+    ].includes(transportCode)
+  )
+    diagnostic.transportCode = transportCode;
+  return diagnostic;
+}
+
 async function verifyFile(filename, expected) {
   assert.match(expected.sha256, /^[a-f0-9]{64}$/, "runtime SHA-256 pin is required");
   const stat = await fs.lstat(filename);
@@ -95,6 +144,7 @@ async function provisionRuntime(runtime, directory) {
   const temporary = path.join(directory, `.${runtime.filename}-${randomUUID()}.exe`);
   const handle = await fs.open(temporary, "wx");
   const controller = new AbortController();
+  let runtimeStage = "download";
   try {
     try {
       const response = await fetch(runtime.url, {
@@ -116,11 +166,17 @@ async function provisionRuntime(runtime, directory) {
       controller.abort();
       await handle.close();
     }
+    runtimeStage = "hash";
     await verifyFile(temporary, runtime);
+    runtimeStage = "signature";
     verifyAuthenticode(temporary);
+    runtimeStage = "rename";
     await fs.rename(temporary, target);
     console.log(`Provisioned verified ${runtime.filename}; not executed`);
     return target;
+  } catch (error) {
+    if (error && typeof error === "object") error.runtimeStage = runtimeStage;
+    throw error;
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -138,14 +194,13 @@ async function provision({ platform = process.platform } = {}) {
   }
 }
 
-module.exports = { RUNTIMES, verifyFile, verifyAuthenticode, provision };
+module.exports = { RUNTIMES, verifyFile, verifyAuthenticode, provision, runtimeFailureDiagnostic };
 
 if (require.main === module) {
   provision().catch((error) => {
-    const code = ["RUNTIME_SIGNATURE_TIMEOUT", "RUNTIME_SIGNATURE_INVALID"].includes(error.message)
-      ? error.message
-      : "RUNTIME_PROVISION_FAILED";
-    console.error(`Pinned Bubble runtime provisioning failed (${code}); build must stop`);
+    console.error(
+      `Pinned Bubble runtime provisioning failed ${JSON.stringify(runtimeFailureDiagnostic(error))}; build must stop`
+    );
     process.exitCode = 1;
   });
 }

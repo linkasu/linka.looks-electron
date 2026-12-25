@@ -1,0 +1,62 @@
+{
+  "schema": "linka-macos-hardware-evidence-v1",
+  "appSha": "b8c174e52244b138ecc731e0688aaa8778fa05dd",
+  "version": "4.5.1",
+  "status": "LIMITED_ACCEPTANCE",
+  "device": "ET5",
+  "arch": "arm64",
+  "candidate": {
+    "runId": "51719909071",
+    "runAttempt": 3,
+    "arm64": {
+      "artifactId": "17841835022",
+      "digest": "sha256:d96b7a9e94781170571b242be1d6adf8d1ff77d2f1a9b663339d5c639d69b580",
+      "zipSha256": "bdc7b59c68fe6d3dd3aeb93b6f4c49a61ab6dae90d842b86bfa558406138e6b0",
+      "candidateAsarSha256": "a3edca04f8f561fea09aee8cec72283418f4c889b4fcc3db74008be73d48c219"
+    },
+    "x64": {
+      "artifactId": "17840617887",
+      "digest": "sha256:a82b0a9398e653bf5a535ce639466ccee57faa1e2817c68252a5d9760cd824e8",
+      "zipSha256": "1898a71c9b638c09196462539b6dd40bc45777a4cfd0c85104f65dd54577b640"
+    }
+  },
+  "checks": {
+    "freshGaze": true,
+    "sharedTracker": true,
+    "disconnectHides": true,
+    "reconnectFreshSameAgent": true,
+    "bubbleIndependentAfterMainExit": true,
+    "reopenSingleAgent": true,
+    "clickThrough": true,
+    "noFocusSteal": true,
+    "noSystemInput": true,
+    "primaryDisplayChanged": "NOT_TESTED",
+    "primaryDisplayRestored": "NOT_TESTED",
+    "ownedCleanup": true,
+    "signatureUnchanged": true
+  },
+  "evidence": [
+    {
+      "name": "session-acceptance.json",
+      "sha256": "18543022961f0e496439116673ed2dc0b3521dd227cf0202702abea5a614eadb"
+    },
+    {
+      "name": "disconnect-reconnect-round3.json",
+      "sha256": "e3bbd923c4c21d53ecde19bf142ba25170a3e772a7577cf525defd0bb4f7c136"
+    },
+    {
+      "name": "live-focus-round6.json",
+      "sha256": "3880e042b4b13b8cc66d51695fbd10ab988c25fb52b9d6fba2ce94ae04a3f7c0"
+    },
+    {
+      "name": "native-focus-round6.json",
+      "sha256": "b48129e85f11e14379c99f4cb2c2be2585deb3d62a7963013d673d456357063e"
+    }
+  ],
+  "deferral": {
+    "checks": ["primaryDisplayChanged", "primaryDisplayRestored"],
+    "approvedBy": "release-owner",
+    "recordedAt": "2026-12-25T12:53:59.056Z",
+    "disclosure": "Переключение основного монитора не проверено"
+  }
+}
