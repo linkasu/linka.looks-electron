@@ -494,43 +494,85 @@ test("real subprocess failure exposes its exit status but never stderr or argume
   assert(!JSON.stringify(failureDiagnostic("stop-relaunched", error)).includes(secret));
 });
 
-test("Python cleanup diagnostics expose only fixed exception names and bounded errno", () => {
+test("Python cleanup diagnostics decode fixed markers without copying raw errors", () => {
   const secret = "PRIVATE_PYTHON_PATH_AND_MESSAGE";
-  for (const [exception, errno] of [
-    ["PermissionError", 1],
-    ["FileNotFoundError", 2],
-    ["ProcessLookupError", 3],
-    ["InterruptedError", 4],
-    ["OSError", 22],
-    ["OSError", 255]
+  for (const [marker, expected] of [
+    [
+      "1 SUBPROCESS 0 1 0",
+      { stage: "census", category: "SUBPROCESS", errno: null, returnCode: 1, assertion: null }
+    ],
+    [
+      "2 OS 3 0 0",
+      { stage: "register", category: "OS", errno: 3, returnCode: null, assertion: null }
+    ],
+    [
+      "4 OS 255 0 0",
+      { stage: "wait-term", category: "OS", errno: 255, returnCode: null, assertion: null }
+    ],
+    [
+      "1 SUBPROCESS 0 -64 0",
+      { stage: "census", category: "SUBPROCESS", errno: null, returnCode: -64, assertion: null }
+    ],
+    [
+      "7 ASSERTION 0 0 1",
+      {
+        stage: "verify-pending",
+        category: "ASSERTION",
+        errno: null,
+        returnCode: null,
+        assertion: "owned process exit deadline"
+      }
+    ],
+    [
+      "8 ASSERTION 0 0 2",
+      {
+        stage: "verify-empty",
+        category: "ASSERTION",
+        errno: null,
+        returnCode: null,
+        assertion: "owned processes survived"
+      }
+    ]
   ]) {
     const diagnostic = failureDiagnostic("stop-relaunched", {
       operation: "owned-process-cleanup",
       status: 1,
-      stderr: `Traceback: ${secret}\n${exception}: [Errno ${errno}] ${secret}\n`
+      stderr: `ignored ${secret}\nLINKA_OWNED_CLEANUP ${marker}\r\n`
     });
-    assert.deepEqual(diagnostic.python, { exception, errno, assertion: null });
-    assert(!JSON.stringify(diagnostic).includes(secret));
-  }
-  for (const errno of [0, -1, 256, 999, "1.5", secret]) {
-    const diagnostic = failureDiagnostic("cleanup", {
-      operation: "owned-process-cleanup",
-      stderr: `OSError: [Errno ${errno}] ${secret}`
-    });
-    assert.deepEqual(diagnostic.python, { exception: "OSError", errno: null, assertion: null });
+    assert.deepEqual(diagnostic.python, expected);
     assert(!JSON.stringify(diagnostic).includes(secret));
   }
 });
 
-test("Python cleanup diagnostics reject unknown output and redact assertion text", () => {
+test("Python cleanup diagnostics reject malformed or out-of-range markers", () => {
   const secret = "PRIVATE_PYTHON_OUTPUT";
+  for (const marker of [
+    "9 OS 1 0 0",
+    "1 PRIVATE 1 0 0",
+    "1 OS -1 0 0",
+    "1 OS 256 0 0",
+    "1 OS 1.5 0 0",
+    "1 OS 01 0 0",
+    "1 SUBPROCESS 0 -65 0",
+    "1 SUBPROCESS 0 256 0",
+    "1 ASSERTION 0 0 3",
+    `1 OS 1 0 0 ${secret}`
+  ]) {
+    assert.equal(
+      failureDiagnostic("cleanup", {
+        operation: "owned-process-cleanup",
+        stderr: `LINKA_OWNED_CLEANUP ${marker}`
+      }).python,
+      undefined
+    );
+  }
   for (const stderr of [
     secret,
-    `UnknownError: ${secret}`,
-    `${secret} PermissionError: [Errno 1] ${secret}`,
-    `PermissionError: [Errno 1] ${secret}\n${secret}`,
-    "PermissionError: " + secret.repeat(100000),
-    Buffer.from(`PermissionError: [Errno 1] ${secret}`)
+    `PermissionError: [Errno 1] ${secret}`,
+    `${secret} LINKA_OWNED_CLEANUP 1 OS 1 0 0`,
+    `LINKA_OWNED_CLEANUP 1 OS 1 0 0\n${secret}`,
+    secret.repeat(100000) + "\nLINKA_OWNED_CLEANUP 1 OS 1 0 0",
+    Buffer.from("LINKA_OWNED_CLEANUP 1 OS 1 0 0")
   ]) {
     const diagnostic = failureDiagnostic("cleanup", {
       operation: "owned-process-cleanup",
@@ -542,23 +584,53 @@ test("Python cleanup diagnostics reject unknown output and redact assertion text
   assert.equal(
     failureDiagnostic("cleanup", {
       operation: "bubble-control",
-      stderr: `PermissionError: [Errno 1] ${secret}`
+      stderr: "LINKA_OWNED_CLEANUP 1 OS 1 0 0"
     }).python,
     undefined
   );
-  for (const assertion of ["owned process exit deadline", "owned processes survived", secret]) {
-    const diagnostic = failureDiagnostic("cleanup", {
-      operation: "owned-process-cleanup",
-      stderr: `AssertionError: ${assertion}\r\n`
-    });
-    assert.deepEqual(diagnostic.python, {
-      exception: "AssertionError",
-      errno: null,
-      assertion: assertion === secret ? null : assertion
-    });
-    assert(!JSON.stringify(diagnostic).includes(secret));
-  }
 });
+
+test(
+  "owned-process cleanup reports Python failures without raw output",
+  { skip: process.platform !== "darwin" },
+  (t) => {
+    const root = temporary(t);
+    const secret = "PRIVATE_PYTHON_COMMAND_AND_MESSAGE";
+    for (const [expression, expected] of [
+      [
+        `subprocess.CalledProcessError(1, ["${secret}"])`,
+        { category: "SUBPROCESS", errno: null, returnCode: 1 }
+      ],
+      [`PermissionError(1, "${secret}")`, { category: "OS", errno: 1, returnCode: null }],
+      [
+        `UnicodeDecodeError("utf-8", b"\\xff", 0, 1, "${secret}")`,
+        { category: "UNICODE", errno: null, returnCode: null }
+      ]
+    ]) {
+      const inject = `import subprocess
+def fail(*args, **kwargs):
+    raise ${expression}
+subprocess.check_output = fail
+`;
+      const result = spawnSync(
+        "/usr/bin/python3",
+        ["-c", inject + stopProcessesPython, root, String(process.getuid())],
+        { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] }
+      );
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, 1);
+      assert.deepEqual(
+        failureDiagnostic("cleanup", {
+          operation: "owned-process-cleanup",
+          status: result.status,
+          stderr: result.stderr
+        }).python,
+        { stage: "census", ...expected, assertion: null }
+      );
+      assert(!(result.stdout + result.stderr).includes(secret));
+    }
+  }
+);
 
 test(
   "owned-process cleanup terminates only its native fixture",
@@ -595,6 +667,26 @@ test(
       const bundle = path.join(root, "Owned fixture");
       await launch(bundle);
       const unrelated = await launch(path.join(root, "Other fixture"));
+      assert.throws(
+        () =>
+          command("/usr/bin/python3", [
+            "-c",
+            stopProcessesPython,
+            bundle,
+            String(process.getuid() + 1)
+          ]),
+        (error) => {
+          assert.equal(error.status, 1);
+          assert.deepEqual(failureDiagnostic("cleanup", error).python, {
+            stage: "validate",
+            category: "ASSERTION",
+            errno: null,
+            returnCode: null,
+            assertion: null
+          });
+          return true;
+        }
+      );
       const stop = () => {
         const result = spawnSync(
           "/usr/bin/python3",

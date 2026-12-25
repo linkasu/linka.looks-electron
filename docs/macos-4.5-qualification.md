@@ -295,6 +295,26 @@ output add no fields; messages, paths and raw output are never emitted. This
 changes diagnostics only, not process cleanup or updater behavior. Another native
 replay against the same signed baseline remains required.
 
+Run `51687701343` repeated the Intel PASS. ARM64 again confirmed replacement and
+relaunch, failed its first cleanup and passed final cleanup. Its stderr did not
+match the text exception filter, so no Python detail was recorded; the remaining
+ARM cause is still unknown.
+
+The cleanup subprocess now emits a fixed failure marker through its own
+`sys.excepthook`, without traceback, message, arguments or paths. The marker has
+only one of nine stages, one of seven categories, bounded errno/return code and
+one of two fixed assertion labels. JavaScript rejects unknown markers, malformed
+fields, out-of-range numbers and oversized output. The previous traceback-name
+parser is removed. Exception propagation, fresh census, ownership checks, signals,
+deadlines and success assertions are unchanged.
+
+The native regression exercises the real Python-to-JSON failure path with an
+invalid UID before any census or signal. Additional real Python fixtures cover
+subprocess failure, OS error and Unicode error, including secret command/message
+text that must never appear in emitted output. These native checks run before
+candidate download. Another genuine ARM replay is still mandatory; this
+diagnostic change does not qualify 4.5.1 or active-Bubble upgrades.
+
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
 relaunch without test-profile environment variables, so only a fresh native
 GitHub-hosted Mac may use its disposable default profile. Disabled V3 telemetry
