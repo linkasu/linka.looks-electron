@@ -315,6 +315,23 @@ text that must never appear in emitted output. These native checks run before
 candidate download. Another genuine ARM replay is still mandatory; this
 diagnostic change does not qualify 4.5.1 or active-Bubble upgrades.
 
+Run `51692138781` finally identified the remaining failure on Intel too:
+`python.stage:census / category:UNICODE`. Replacement/relaunch were confirmed
+and final cleanup succeeded. ARM64 acquired no runner and executed no steps.
+The census used `subprocess.check_output(..., text=True)`, which strictly decodes
+OS process data using a text/locale codec. Such output is not guaranteed to be
+decodable that way; this is a shared harness bug, not an ARM-only updater defect.
+
+The one-line fix reads bytes and applies `os.fsdecode()`, preserving raw filename
+bytes through the filesystem codec's surrogateescape behavior. It does not ignore
+or replace bad bytes, accept partial/nonzero `ps` results or relax UID/path checks.
+The native regression supplies a real Python byte producer in place of `ps`:
+the row contains the selected root followed by `0xff` and `/fixture-node`, which
+is a foreign path, not a child of the selected root. Watch and signal operations
+are forbidden in that fixture. The original code failed with the same census
+`UNICODE` marker; the corrected code returns an empty census without claiming the
+foreign PID. A genuine native replay with this fix remains required.
+
 The genuine-upgrade script refuses local or self-hosted execution. ShipIt can
 relaunch without test-profile environment variables, so only a fresh native
 GitHub-hosted Mac may use its disposable default profile. Disabled V3 telemetry

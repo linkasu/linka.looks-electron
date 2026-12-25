@@ -633,6 +633,35 @@ subprocess.check_output = fail
 );
 
 test(
+  "owned-process cleanup preserves undecodable bytes in foreign OS paths",
+  { skip: process.platform !== "darwin" },
+  (t) => {
+    const root = temporary(t);
+    const inject = String.raw`import os, select, subprocess, sys
+original_check_output = subprocess.check_output
+def foreign_ps(args, **kwargs):
+    assert args == ["/bin/ps", "-axww", "-o", "pid=,uid=,comm="]
+    producer = r'import os,sys; sys.stdout.buffer.write(b"2147483647 "+str(os.getuid()).encode("ascii")+b" "+os.fsencode(sys.argv[1])+b"\xff/fixture-node\n")'
+    return original_check_output([sys.executable, "-c", producer, root], **kwargs)
+def forbidden(*args, **kwargs):
+    raise AssertionError("foreign OS path must never be claimed")
+subprocess.check_output = foreign_ps
+select.kqueue = forbidden
+os.kill = forbidden
+`;
+    const result = spawnSync(
+      "/usr/bin/python3",
+      ["-c", inject + stopProcessesPython, root, String(process.getuid())],
+      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] }
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "");
+  }
+);
+
+test(
   "owned-process cleanup terminates only its native fixture",
   {
     skip: process.platform !== "darwin",

@@ -597,7 +597,7 @@ assert uid == os.getuid() and os.path.isabs(root) and root != "/"
 def owned():
     global cleanup_stage
     cleanup_stage = 1
-    rows = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,uid=,comm="], text=True, stderr=subprocess.PIPE)
+    rows = os.fsdecode(subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,uid=,comm="], stderr=subprocess.PIPE))
     result = {}
     for row in rows.splitlines():
         fields = row.strip().split(None, 2)
