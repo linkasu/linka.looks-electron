@@ -337,4 +337,9 @@ test("locked Electron is installed once before parallel unit imports and native 
     workflow.jobs.windows.steps.find((step) => step.name === "Electron E2E")["timeout-minutes"],
     8
   );
+  assert.equal(
+    workflow.jobs.windows.steps.find((step) => step.name === "Electron E2E").run,
+    "npx playwright test --reporter=list --trace retain-on-failure",
+    "keep the complete gate and print per-test timings"
+  );
 });
