@@ -425,4 +425,60 @@ Only the entire genuine replacement/UI/preservation path can mark retry success.
 `downloadInterrupted`, `baselineSurvivedInterruption` and `retrySucceeded` start
 false and become additional mandatory report gates. Ordinary local execution
 remains forbidden. Pure stream truncation/resume checks do not qualify the native
-interruption/retry path; its first trusted-main execution is still required.
+interruption/retry path; its first trusted-main execution was still required at
+that point.
+
+Run `51702577269`, attempt 1, then passed all **22** Intel checks with harness
+`132620a51e5f8bc64196461b1dc8e62ef8b774e0` and the unchanged signed 4.5.0 baseline.
+This includes interrupted download, surviving old application/profile and a
+successful genuine manual retry. Exact evidence was verified locally:
+
+```text
+x64 artifact 17815383144, 1698 bytes
+API ZIP SHA-256 c4e8af2a7ef330331ce65d896497a1fc1c515942913e65254460c5a8ad309c30
+report SHA-256  53723962961101433bd4c44e659667926a12e08014af506f2fbcc7388d7aed4e
+origin SHA-256  0a0962c0774cbf8d6cade13d1185c21d562561616f584d687f0d291702bc9c02
+```
+
+The API ZIP, both members, origin/report hashes, candidate/provenance bindings
+and both calibration snapshots matched. ARM64 attempt 1 and targeted attempt 2
+(job `159834369661`) acquired no runner: runner ID 0, zero steps and explicit
+hosted-capacity annotations. Attempt 1 is not a paired PASS. The mandatory ARM
+interruption/retry run remains required against final 4.5.1 bytes; no paid runner
+was selected.
+
+## Bubble on/off upgrade harness
+
+The upgrade workflow now defines independent fresh native jobs for `legacy`,
+`bubble-off` and `bubble-on`. Each runs the full interruption/manual-retry and
+existing data/media/consent/calibration checks against the same candidate bytes.
+The Bubble scenarios accept only the frozen signed 4.5.0 ZIPs, not arbitrary
+lower-version builds or the public Windows v4.5.0 release. Baseline origin,
+attempt, artifact ID, API length/digest and ZIP size/hash are pinned; origin is
+checked before download and rechecked after PASS.
+
+Bubble preferences are changed through the packaged application's real IPC, not
+by replacing its settings file. All four values and the schema-1 file hash must
+survive interruption and update. The old standalone agent must survive the old
+main process's exit before manual retry. A read-only native kqueue witness,
+registered before retry with UID/executable guards, observes that agent's OS exit
+and verifies the old app.asar is still installed. A real `UPDATE_PREPARING`
+notification and remote control EOF are also required; cleanup cannot stand in
+for updater preparation.
+
+Immediately after ShipIt relaunch, **before deliberate test shutdown**, the probe
+only connects through the existing production control-channel implementation.
+It must find a different session, exactly one installation-owned agent PID,
+revision 0, all saved preferences and no remaining resume ticket. Closing the
+subsequent inspection main process must again leave its agent alive. Hosted
+absence of a tracker is never classified as hardware/gaze/focus acceptance.
+
+The new report checks default to false. V2 origin receipts bind the explicit
+scenario, frozen baseline and exact candidate, and reject missing mandatory
+checks or changed preference hashes. Focused native fixtures prove the exit
+witness accepts an old ASAR and rejects premature replacement without signalling
+the watched process. The focused smoke/probe/workflow suites passed 44/44 locally,
+including real metadata/receipt program negative controls. These are harness
+checks, not a genuine Bubble update or final 4.5.1 qualification. Source version
+and public artifacts are unchanged; hosted CI and final-byte execution remain
+required.

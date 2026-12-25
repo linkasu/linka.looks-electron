@@ -170,6 +170,40 @@ test("CLI requires every unique explicit absolute input and exact version/archit
     assert.throws(() => parseArguments(invalid));
 });
 
+test("signed Bubble baseline scenarios are explicit and require a newer target", () => {
+  for (const scenario of ["legacy", "bubble-off", "bubble-on"])
+    assert.equal(
+      parseArguments([...args("/absolute"), "--scenario", scenario])["--scenario"],
+      scenario
+    );
+  assert.equal(parseArguments(args("/absolute"))["--scenario"], "legacy");
+  assert.throws(() => parseArguments([...args("/absolute"), "--scenario", "automatic"]));
+  for (const version of ["4.4.99", "4.5.0"])
+    assert.throws(() =>
+      parseArguments([
+        ...args("/absolute").map((value) => (value === "4.5.1" ? version : value)),
+        "--scenario",
+        "bubble-on"
+      ])
+    );
+  assert.throws(() => verifyBaseline("/missing", "arm64", "unknown"));
+  for (const scenario of ["bubble-off", "bubble-on"]) {
+    const report = newReport("4.5.1", "arm64", scenario);
+    assert.equal(report.scenario, scenario);
+    assert.deepEqual(report.fromTo, { from: "4.5.0", to: "4.5.1" });
+    for (const name of [
+      "bubbleConnected",
+      "bubbleSurvivedInterruption",
+      "bubbleIndependentBeforeRetry",
+      "bubbleStoppedBeforeReplacement",
+      "bubbleRestoredOnce",
+      "bubbleIndependentAfterClose",
+      "bubblePreferencesPreserved"
+    ])
+      assert.equal(report.tests[name], false);
+  }
+});
+
 test("regular input rejects symlinks, directories, missing and oversized files", (t) => {
   const root = temporary(t);
   const file = path.join(root, "file");
@@ -197,6 +231,13 @@ test("default profile comes from baseline ASAR package metadata, never a guessed
   for (const productName of ["..", "../outside", "/absolute", "bad\\name", "bad:name"])
     assert.throws(() => baselineDefaultProfile({ ...metadata, productName }, "/Users/runner"));
   assert.throws(() => baselineDefaultProfile({ ...metadata, version: "4.5.0" }, "/Users/runner"));
+  assert.equal(
+    baselineDefaultProfile({ ...metadata, version: "4.5.0" }, "/Users/runner", "4.5.0"),
+    "/Users/runner/Library/Application Support/linka.looks"
+  );
+  assert.throws(() =>
+    baselineDefaultProfile({ ...metadata, version: "4.5.1" }, "/Users/runner", "4.5.1")
+  );
   assert.throws(() => baselineDefaultProfile(metadata, "relative"));
 });
 

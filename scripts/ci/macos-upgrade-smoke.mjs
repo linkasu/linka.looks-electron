@@ -12,6 +12,13 @@ import { inflateRawSync } from "node:zlib";
 import AdmZip from "adm-zip";
 import macArtifacts from "./macos-artifacts.cjs";
 import compatibility from "./release-artifacts-mac-compat.cjs";
+import bubbleBaseline from "./macos-bubble-baseline.cjs";
+import {
+  connectBubbleProbe,
+  loadBubbleControl,
+  observeBubbleExit,
+  singleBubbleAgent
+} from "./macos-upgrade-bubble.mjs";
 
 const { pins } = compatibility;
 const builderRequire = createRequire(import.meta.resolve("electron-builder"));
@@ -29,10 +36,13 @@ const diagnosticPhases = new Set([
   "prepare-fixtures",
   "interrupted-download",
   "verify-interruption",
+  "observe-bubble-exit",
   "stop-interrupted-baseline",
   "update-handoff",
   "verify-replacement",
   "wait-relaunch",
+  "verify-bubble-relaunch",
+  "verify-bubble-independent",
   "stop-relaunched",
   "verify-calibration-handoff",
   "launch-candidate",
@@ -111,9 +121,12 @@ export function failureDiagnostic(phase, error) {
   }
   return {
     phase: diagnosticPhases.has(phase) ? phase : "unknown",
-    operation: ["bubble-control", "owned-process-cleanup", "platform-command"].includes(
-      error?.operation
-    )
+    operation: [
+      "bubble-control",
+      "bubble-exit-witness",
+      "owned-process-cleanup",
+      "platform-command"
+    ].includes(error?.operation)
       ? error.operation
       : null,
     code: diagnosticCodes.has(error?.code) ? error.code : "UNKNOWN",
@@ -146,15 +159,30 @@ export function parseArguments(args) {
   const keys = ["--baseline-zip", "--candidate-dir", "--expected-version", "--arch", "--report"];
   const options = {};
   for (let i = 0; i < args.length; i += 2) {
-    assert(keys.includes(args[i]) && args[i + 1] && !Object.hasOwn(options, args[i]));
+    assert(
+      [...keys, "--scenario"].includes(args[i]) && args[i + 1] && !Object.hasOwn(options, args[i])
+    );
     options[args[i]] = args[i + 1];
   }
+  const scenario = options["--scenario"] ?? "legacy";
+  delete options["--scenario"];
   assert.deepEqual(Object.keys(options).sort(), [...keys].sort(), "all explicit inputs required");
   for (const key of ["--baseline-zip", "--candidate-dir", "--report"])
     assert(path.isAbsolute(options[key]), "absolute paths required");
   assert(["arm64", "x64"].includes(options["--arch"]), "native architecture required");
   assert(/^[1-9]\d*\.\d+\.\d+$/.test(options["--expected-version"]));
   assert.notEqual(options["--expected-version"], "3.3.1");
+  assert(["legacy", "bubble-off", "bubble-on"].includes(scenario), "unknown upgrade scenario");
+  if (scenario !== "legacy") {
+    const version = options["--expected-version"].split(".").map(Number);
+    assert(version.every(Number.isSafeInteger));
+    assert(
+      version[0] > 4 ||
+        (version[0] === 4 && (version[1] > 5 || (version[1] === 5 && version[2] > 0))),
+      "Bubble upgrade requires a target newer than the frozen 4.5.0 baseline"
+    );
+  }
+  options["--scenario"] = scenario;
   return options;
 }
 
@@ -194,8 +222,12 @@ export function verifyCalibration(profile, expected) {
   );
 }
 
-export function verifyBaseline(file, arch) {
-  const pin = pins.find((item) => item.name === `linka.looks-3.3.1-mac-${arch}.zip`);
+export function verifyBaseline(file, arch, scenario = "legacy") {
+  assert(["legacy", "bubble-off", "bubble-on"].includes(scenario));
+  const pin =
+    scenario === "legacy"
+      ? pins.find((item) => item.name === `linka.looks-3.3.1-mac-${arch}.zip`)
+      : bubbleBaseline.artifacts[arch]?.zip;
   assert(pin, "published baseline architecture required");
   const bytes = regularBytes(file, pin.size);
   assert.equal(bytes.length, pin.size, "baseline size mismatch");
@@ -250,8 +282,9 @@ export function verifyCandidate(directory, version, arch) {
   return { files, zip: files.get(`${stem}.zip`), provenanceSha256: digest(receipt) };
 }
 
-export function baselineDefaultProfile(packageJson, home) {
-  assert.equal(packageJson.version, "3.3.1", "only the pinned historical baseline is supported");
+export function baselineDefaultProfile(packageJson, home, version = "3.3.1") {
+  assert(["3.3.1", bubbleBaseline.version].includes(version), "pinned baseline version required");
+  assert.equal(packageJson.version, version, "only the pinned historical baseline is supported");
   const name = packageJson.productName || packageJson.name;
   assert(
     typeof name === "string" &&
@@ -716,17 +749,26 @@ async function exitOwned(child) {
   await bounded(new Promise((resolve) => child.once("exit", resolve)), 30000);
 }
 
-export function newReport(version = null, arch = null) {
+export function newReport(version = null, arch = null, scenario = "legacy") {
   return {
     schema: 1,
     status: "FAIL",
     productionQualified: false,
     version,
     arch,
+    scenario,
     phase: "validate-arguments",
     diagnostics: [],
     candidate: { zipSha256: null, provenanceSha256: null },
-    fromTo: { from: "3.3.1", to: version },
+    fromTo: { from: scenario === "legacy" ? "3.3.1" : bubbleBaseline.version, to: version },
+    bubble:
+      scenario === "legacy"
+        ? null
+        : {
+            beforeInstanceId: null,
+            afterInstanceId: null,
+            preferencesSha256: { before: null, afterHandoff: null, afterClose: null }
+          },
     tests: {
       hostedRunner: false,
       inputs: false,
@@ -749,7 +791,18 @@ export function newReport(version = null, arch = null) {
       calibrationPreserved: false,
       dataPreserved: false,
       retrySucceeded: false,
-      cleanup: false
+      cleanup: false,
+      ...(scenario === "legacy"
+        ? {}
+        : {
+            bubbleConnected: false,
+            bubbleSurvivedInterruption: false,
+            bubbleIndependentBeforeRetry: false,
+            bubbleStoppedBeforeReplacement: false,
+            bubbleRestoredOnce: false,
+            bubbleIndependentAfterClose: false,
+            bubblePreferencesPreserved: false
+          })
     },
     digests: {
       baselineZip: null,
@@ -767,6 +820,8 @@ export function newReport(version = null, arch = null) {
 
 export async function runSmoke(options, report) {
   const arch = options["--arch"];
+  const withBubble = options["--scenario"] !== "legacy";
+  const baselineVersion = withBubble ? bubbleBaseline.version : "3.3.1";
   report.phase = "validate-runner";
   guardRunner(process.env, process.platform, process.arch, arch);
   report.tests.hostedRunner = true;
@@ -777,7 +832,7 @@ export async function runSmoke(options, report) {
   assert.equal(armHardware, arch === "arm64", "Intel must run on Intel, not under Rosetta");
   report.tests.nativeArchitecture = true;
   report.phase = "verify-inputs";
-  const baseline = verifyBaseline(options["--baseline-zip"], arch);
+  const baseline = verifyBaseline(options["--baseline-zip"], arch, options["--scenario"]);
   const candidate = verifyCandidate(options["--candidate-dir"], report.version, arch);
   validateAppArchive(baseline.bytes);
   validateAppArchive(candidate.zip);
@@ -791,7 +846,10 @@ export async function runSmoke(options, report) {
   let child;
   let installed;
   let executable;
+  let old;
   let feed;
+  let bubbleProbe;
+  let exitWitness;
   let candidateInstalled = false;
   let failure;
   const environment = {};
@@ -815,7 +873,7 @@ export async function runSmoke(options, report) {
     installed = extract(baseline.bytes, "baseline.zip", path.join(root, "Applications"));
     const reference = extract(candidate.zip, "candidate.zip", path.join(root, "candidate"));
     report.phase = "verify-bundles";
-    const old = verifyBundle(installed, "3.3.1", arch);
+    old = verifyBundle(installed, baselineVersion, arch);
     const expected = verifyBundle(reference, report.version, arch);
     executable = path.join(installed, path.relative(reference, expected.executable));
     report.tests.signedBundles = true;
@@ -824,10 +882,60 @@ export async function runSmoke(options, report) {
     const packageJson = JSON.parse(
       asar.extractFile(path.join(installed, "Contents/Resources/app.asar"), "package.json")
     );
-    const profile = baselineDefaultProfile(packageJson, os.homedir());
+    const profile = baselineDefaultProfile(packageJson, os.homedir(), baselineVersion);
     // Exclusive leaf claim rejects any pre-existing default profile before launching code.
     fs.mkdirSync(path.dirname(profile), { recursive: true });
     fs.mkdirSync(profile, { mode: 0o700 });
+    const bubbleDirectory = path.join(profile, "bubble-agent");
+    const bubblePreferencesFile = path.join(bubbleDirectory, "preferences.json");
+    const bubblePreferences = {
+      enabled: options["--scenario"] === "bubble-on",
+      diameter: 62,
+      brightness: 37,
+      smoothness: 83
+    };
+    let bubblePreferencesSha256;
+    const control = withBubble ? loadBubbleControl(root) : undefined;
+    const agentPid = () =>
+      singleBubbleAgent(installedProcesses(installed), executable, (pid) =>
+        command("/bin/ps", ["-p", String(pid), "-o", "args="])
+      );
+    const connectInstalledBubble = () =>
+      waitForChange(
+        profile,
+        async () => {
+          let probe;
+          try {
+            probe = await connectBubbleProbe(
+              control.connectBubbleControl,
+              bubbleDirectory,
+              digest(Buffer.from(path.join(installed, "Contents/Resources/app.asar")))
+            );
+            assert.deepEqual(probe.state.preferences, bubblePreferences);
+            assert.notEqual(probe.state.errorCode, "SETTINGS_UNREADABLE");
+            assert.notEqual(probe.state.errorCode, "UPDATE_PREPARING");
+            if (!bubblePreferences.enabled) assert.equal(probe.state.tracker, "not-requested");
+            assert.equal(probe.state.displayed, false, "hosted runner must not display gaze");
+            probe.pid = agentPid();
+            return probe;
+          } catch (error) {
+            probe?.connection.close();
+            if (["ENOENT", "ECONNREFUSED"].includes(error.code)) return false;
+            throw error;
+          }
+        },
+        45000
+      );
+    const verifyLiveBubble = async (probe) => {
+      assert.equal(probe.closed, false);
+      const result = await probe.connection.request("watch");
+      assert.equal(result.ok, true);
+      assert.equal(result.state.instanceId, probe.instanceId);
+      assert.deepEqual(result.state.preferences, bubblePreferences);
+      assert.equal(agentPid(), probe.pid);
+      assert.equal(digest(regularBytes(bubblePreferencesFile, MiB)), bubblePreferencesSha256);
+      return result.state;
+    };
     const preferenceFile = path.join(profile, "telemetry-preference-v3.json");
     fs.writeFileSync(preferenceFile, JSON.stringify({ schemaVersion: 3, preference: "disabled" }), {
       flag: "wx",
@@ -862,7 +970,7 @@ export async function runSmoke(options, report) {
       })),
       30000
     );
-    assert(discovered.packaged && discovered.version === "3.3.1");
+    assert(discovered.packaged && discovered.version === baselineVersion);
     assert.equal(discovered.app, path.join(installed, "Contents/Resources/app.asar"));
     assert.equal(discovered.home, os.homedir());
     assert.equal(discovered.profile, profile, "Electron default profile contract changed");
@@ -881,10 +989,29 @@ export async function runSmoke(options, report) {
     assert.equal(discoveryConsent, "disabled");
     assert.equal(digest(regularBytes(preferenceFile)), seededPreference);
     report.tests.telemetryDisabled = true;
+    if (withBubble) {
+      const changed = await bounded(
+        discoveryPage.evaluate(async (preferences) => {
+          const ipc = globalThis.require("electron").ipcRenderer;
+          const initial = await ipc.invoke("bubble:getState");
+          if (!initial.ok || !initial.state) throw new Error("baseline Bubble unavailable");
+          return ipc.invoke("bubble:change", { ...initial.state, patch: preferences });
+        }, bubblePreferences),
+        30000
+      );
+      assert.equal(changed.ok, true);
+      assert.deepEqual(changed.state.preferences, bubblePreferences);
+      assert.deepEqual(JSON.parse(regularBytes(bubblePreferencesFile, MiB)), {
+        schema: 1,
+        preferences: bubblePreferences
+      });
+      bubblePreferencesSha256 = digest(regularBytes(bubblePreferencesFile, MiB));
+      report.bubble.preferencesSha256.before = bubblePreferencesSha256;
+    }
     report.phase = "stop-baseline-discovery";
     await bounded(application.close(), 20000);
     application = undefined;
-    stopInstalled(installed, environment);
+    stopInstalled(installed, environment, withBubble ? old.executable : undefined);
     report.phase = "prepare-fixtures";
     // CardsStorage uses os.homedir()/Documents/LINKa, not Electron's localized documents path.
     const sets = path.join(discovered.home, "Documents/LINKa");
@@ -983,6 +1110,8 @@ export async function runSmoke(options, report) {
       const configBytes = regularBytes(configFile);
       const config = JSON.parse(configBytes);
       for (const [key, value] of Object.entries(settings)) assert.deepEqual(config[key], value);
+      if (withBubble)
+        assert.equal(digest(regularBytes(bubblePreferencesFile, MiB)), bubblePreferencesSha256);
       return {
         configSha256: digest(configBytes),
         calibration: verifyCalibration(discovered.profile, report.digests.calibration.before)
@@ -1039,14 +1168,34 @@ export async function runSmoke(options, report) {
       digest(regularBytes(path.join(installed, "Contents/Resources/app.asar"))),
       old.asar
     );
+    if (withBubble) {
+      bubbleProbe = await connectInstalledBubble();
+      await verifyLiveBubble(bubbleProbe);
+      report.bubble.beforeInstanceId = bubbleProbe.instanceId;
+      report.tests.bubbleConnected = true;
+      report.tests.bubbleSurvivedInterruption = true;
+    }
     report.phase = "stop-interrupted-baseline";
-    stopInstalled(installed, environment);
+    if (withBubble) child.kill("SIGTERM");
+    else stopInstalled(installed, environment);
     await exitOwned(child);
     report.phase = "verify-interruption";
     assert(!prematureInstall.test(regularBytes(interruptedLog, 8 * MiB).toString("utf8")));
-    assert.equal(verifyBundle(installed, "3.3.1", arch).asar, old.asar);
+    assert.equal(verifyBundle(installed, baselineVersion, arch).asar, old.asar);
     verifyPreservedData();
     report.tests.baselineSurvivedInterruption = true;
+    if (withBubble) {
+      await verifyLiveBubble(bubbleProbe);
+      report.tests.bubbleIndependentBeforeRetry = true;
+      report.phase = "observe-bubble-exit";
+      exitWitness = await observeBubbleExit({
+        pid: bubbleProbe.pid,
+        uid: process.getuid(),
+        executable,
+        bundle: installed,
+        asarSha256: old.asar
+      });
+    }
     feed.resumeDownloads();
     feed.served.clear();
     const log = path.join(root, "updater.log");
@@ -1073,6 +1222,15 @@ export async function runSmoke(options, report) {
     );
     await exitOwned(child);
     report.tests.oldExited = true;
+    if (withBubble) {
+      report.phase = "observe-bubble-exit";
+      await exitWitness.exited;
+      assert.equal(bubbleProbe.closed, true, "old Bubble control did not reach EOF");
+      assert.equal(bubbleProbe.state.errorCode, "UPDATE_PREPARING");
+      report.tests.bubbleStoppedBeforeReplacement = true;
+      bubbleProbe.connection.close();
+      bubbleProbe = undefined;
+    }
     report.phase = "verify-replacement";
     await waitForChange(
       path.dirname(installed),
@@ -1102,6 +1260,25 @@ export async function runSmoke(options, report) {
     assert(feed.served.has("latest-mac.yml"));
     assert(feed.served.has(`linka.looks-${report.version}-mac-${arch}.zip`));
     report.tests.loopbackFeed = true;
+    if (withBubble) {
+      report.phase = "verify-bubble-relaunch";
+      bubbleProbe = await connectInstalledBubble();
+      assert.notEqual(bubbleProbe.instanceId, report.bubble.beforeInstanceId);
+      assert.equal(bubbleProbe.state.revision, 0, "new agent must reload persisted preferences");
+      await waitForChange(
+        bubbleDirectory,
+        () => !fs.existsSync(path.join(bubbleDirectory, "resume-after-update.json")),
+        10000
+      );
+      await verifyLiveBubble(bubbleProbe);
+      report.bubble.afterInstanceId = bubbleProbe.instanceId;
+      report.bubble.preferencesSha256.afterHandoff = digest(
+        regularBytes(bubblePreferencesFile, MiB)
+      );
+      report.tests.bubbleRestoredOnce = true;
+      bubbleProbe.connection.close();
+      bubbleProbe = undefined;
+    }
     report.phase = "stop-relaunched";
     stopInstalled(installed, environment, executable);
     report.phase = "verify-calibration-handoff";
@@ -1133,11 +1310,17 @@ export async function runSmoke(options, report) {
     assert.equal(actualPaths.profile, discovered.profile);
     assert.equal(actualPaths.app, discovered.app);
     report.tests.packagedIpc = true;
-    // Await any agent startup before later control shutdown; never enable Bubble.
-    await bounded(
+    // Await normal startup; the diagnostic probe never starts an agent.
+    const candidateBubble = await bounded(
       page.evaluate(() => globalThis.require("electron").ipcRenderer.invoke("bubble:getState")),
       30000
     );
+    if (withBubble) {
+      assert.equal(candidateBubble.ok, true);
+      assert.deepEqual(candidateBubble.state.preferences, bubblePreferences);
+      bubbleProbe = await connectInstalledBubble();
+      assert.equal(bubbleProbe.instanceId, candidateBubble.state.instanceId);
+    }
     report.phase = "verify-preserved-media";
     await bounded(
       page.evaluate(() => {
@@ -1229,6 +1412,13 @@ export async function runSmoke(options, report) {
     } finally {
       application = undefined;
     }
+    if (withBubble) {
+      report.phase = "verify-bubble-independent";
+      await verifyLiveBubble(bubbleProbe);
+      report.tests.bubbleIndependentAfterClose = true;
+      bubbleProbe.connection.close();
+      bubbleProbe = undefined;
+    }
     stopInstalled(installed, environment, executable);
     report.phase = "verify-preserved-data";
     const preserved = verifyPreservedData();
@@ -1237,11 +1427,18 @@ export async function runSmoke(options, report) {
     report.tests.calibrationPreserved = true;
     report.tests.dataPreserved = true;
     report.tests.retrySucceeded = true;
+    if (withBubble) {
+      report.bubble.preferencesSha256.afterClose = digest(regularBytes(bubblePreferencesFile, MiB));
+      assert.equal(report.bubble.preferencesSha256.afterClose, bubblePreferencesSha256);
+      report.tests.bubblePreferencesPreserved = true;
+    }
   } catch (error) {
     failure = error;
     report.diagnostics.push(failureDiagnostic(report.phase, error));
   }
   report.phase = "cleanup";
+  bubbleProbe?.connection.close();
+  exitWitness?.cancel();
   try {
     let cleanupError;
     try {
@@ -1267,8 +1464,15 @@ export async function runSmoke(options, report) {
       cleanupError = error;
     }
     try {
-      if (installed)
-        stopInstalled(installed, environment, candidateInstalled ? executable : undefined);
+      let cleanupExecutable = candidateInstalled ? executable : undefined;
+      if (!cleanupExecutable && withBubble && old && installed) {
+        const asarFile = path.join(installed, "Contents/Resources/app.asar");
+        if (fs.existsSync(asarFile) && digest(regularBytes(asarFile)) === old.asar) {
+          verifyBundle(installed, baselineVersion, arch);
+          cleanupExecutable = old.executable;
+        }
+      }
+      if (installed) stopInstalled(installed, environment, cleanupExecutable);
     } catch (error) {
       cleanupError = error;
     }
@@ -1311,7 +1515,7 @@ export async function main(args) {
   let fd;
   try {
     const options = parseArguments(args);
-    report = newReport(options["--expected-version"], options["--arch"]);
+    report = newReport(options["--expected-version"], options["--arch"], options["--scenario"]);
     fd = fs.openSync(options["--report"], "wx", 0o600);
     await runSmoke(options, report);
     assert(Object.values(report.tests).every((value) => value === true));
