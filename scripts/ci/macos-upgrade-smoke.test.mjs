@@ -106,12 +106,20 @@ function request(server, target, headers = {}, method = "GET") {
         port: server.address().port,
         path: target,
         method,
-        headers
+        headers,
+        signal: AbortSignal.timeout(5000)
       },
       (response) => {
         const chunks = [];
         response.on("data", (chunk) => chunks.push(chunk));
-        response.on("error", reject);
+        response.on("error", (error) =>
+          reject(
+            Object.assign(error, {
+              receivedBytes: Buffer.concat(chunks).length,
+              expectedBytes: Number(response.headers["content-length"])
+            })
+          )
+        );
         response.on("end", () =>
           resolve({
             status: response.statusCode,
@@ -223,6 +231,8 @@ test("candidate bytes are bound locally; JSON does not grant production qualific
   const verified = verifyCandidate(root, "4.5.1", "arm64");
   assert.deepEqual(verified.zip, files.get("linka.looks-4.5.1-mac-arm64.zip"));
   assert.equal(newReport("4.5.1", "arm64").productionQualified, false);
+  for (const name of ["downloadInterrupted", "baselineSurvivedInterruption", "retrySucceeded"])
+    assert.equal(newReport("4.5.1", "arm64").tests[name], false);
   fs.writeFileSync(path.join(root, "linka.looks-4.5.1-mac-arm64.dmg"), "wrong DMG len");
   assert.throws(() => verifyCandidate(root, "4.5.1", "arm64"), /mismatch/);
 });
@@ -386,6 +396,46 @@ test("loopback feed serves exact bytes with bounded ranges, never traversal or a
   }
   assert.equal((await request(feed.server, "/asset.zip", {}, "POST")).status, 404);
   assert.equal((await request(feed.server, "/asset.zip", {}, "HEAD")).bytes.length, 0);
+});
+
+test("loopback ZIP interruption persists until explicit retry and never counts a complete download", async (t) => {
+  const zip = Buffer.from("0123456789");
+  const feed = createFeedServer(
+    new Map([
+      ["asset.zip", zip],
+      ["latest-mac.yml", Buffer.from("metadata")],
+      ["asset.dmg", Buffer.from("disk image")]
+    ])
+  );
+  await new Promise((resolve) => feed.server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    feed.server.closeAllConnections();
+    return new Promise((resolve) => feed.server.close(resolve));
+  });
+  feed.enable();
+  feed.interruptDownloads();
+  assert.equal((await request(feed.server, "/asset.zip", {}, "HEAD")).bytes.length, 0);
+  assert.equal(
+    (await request(feed.server, "/asset.zip", { Range: "bytes=0-0" })).bytes.toString(),
+    "0"
+  );
+  assert.equal(feed.interrupted.size, 0);
+  assert.equal((await request(feed.server, "/latest-mac.yml")).bytes.toString(), "metadata");
+  assert.equal((await request(feed.server, "/asset.dmg")).bytes.toString(), "disk image");
+  feed.served.clear();
+  for (const headers of [{}, {}, { Range: "bytes=2-5" }]) {
+    await assert.rejects(request(feed.server, "/asset.zip", headers), (error) => {
+      assert.equal(error.code, "ECONNRESET");
+      assert.equal(error.expectedBytes, headers.Range ? 4 : zip.length);
+      assert.equal(error.receivedBytes, error.expectedBytes / 2);
+      return true;
+    });
+    assert.equal(feed.served.has("asset.zip"), false);
+    assert.equal(feed.interrupted.has("asset.zip"), true);
+  }
+  feed.resumeDownloads();
+  assert.deepEqual((await request(feed.server, "/asset.zip")).bytes, zip);
+  assert.equal(feed.served.has("asset.zip"), true);
 });
 
 test("event-driven wait has success, finite timeout and immediate predicate failure", async (t) => {

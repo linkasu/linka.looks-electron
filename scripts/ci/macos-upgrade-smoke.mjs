@@ -27,6 +27,9 @@ const diagnosticPhases = new Set([
   "discover-profile",
   "stop-baseline-discovery",
   "prepare-fixtures",
+  "interrupted-download",
+  "verify-interruption",
+  "stop-interrupted-baseline",
   "update-handoff",
   "verify-replacement",
   "wait-relaunch",
@@ -412,7 +415,9 @@ export function validateAppArchive(bytes) {
 
 export function createFeedServer(files) {
   const served = new Set();
+  const interrupted = new Set();
   let enabled = false;
+  let interruptingDownloads = false;
   const server = http.createServer((request, response) => {
     const raw = request.url?.split("?")[0];
     const bytes = enabled && raw?.startsWith("/") ? files.get(raw.slice(1)) : undefined;
@@ -442,19 +447,28 @@ export function createFeedServer(files) {
         return;
       }
     }
+    const truncate =
+      interruptingDownloads && request.method === "GET" && raw.endsWith(".zip") && end > start;
+    if (truncate) interrupted.add(raw.slice(1));
     response.writeHead(request.headers.range ? 206 : 200, {
       "Content-Type": raw.endsWith(".yml") ? "application/yaml" : "application/octet-stream",
       "Content-Length": end - start + 1,
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
+      ...(truncate ? { Connection: "close" } : {}),
       ...(request.headers.range ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` } : {})
     });
     response.on("error", () => response.destroy());
     response.once("finish", () => {
-      if (request.method === "GET") served.add(raw.slice(1));
+      if (request.method === "GET" && !truncate) served.add(raw.slice(1));
     });
     if (request.method === "HEAD") response.end();
-    else response.end(bytes.subarray(start, end + 1));
+    else {
+      const bodyEnd = truncate
+        ? start + Math.min(64 * 1024, Math.floor((end - start + 1) / 2))
+        : end + 1;
+      response.end(bytes.subarray(start, bodyEnd));
+    }
   });
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
@@ -466,6 +480,13 @@ export function createFeedServer(files) {
   return {
     server,
     served,
+    interrupted,
+    interruptDownloads: () => {
+      interruptingDownloads = true;
+    },
+    resumeDownloads: () => {
+      interruptingDownloads = false;
+    },
     enable: () => {
       enabled = true;
     }
@@ -714,6 +735,8 @@ export function newReport(version = null, arch = null) {
       defaultProfile: false,
       telemetryDisabled: false,
       loopbackFeed: false,
+      downloadInterrupted: false,
+      baselineSurvivedInterruption: false,
       updateAvailable: false,
       updateDownloaded: false,
       quitAndInstall: false,
@@ -725,6 +748,7 @@ export function newReport(version = null, arch = null) {
       noAutospeech: false,
       calibrationPreserved: false,
       dataPreserved: false,
+      retrySucceeded: false,
       cleanup: false
     },
     digests: {
@@ -952,16 +976,82 @@ export async function runSmoke(options, report) {
     report.digests.fixture = originalSet;
     report.digests.media = digest(media);
     report.digests.configBefore = digest(regularBytes(configFile));
-    const log = path.join(root, "updater.log");
-    fs.writeFileSync(log, "", { flag: "wx" });
-    environment.UPDATE_LOG_PATH = log;
-    report.phase = "update-handoff";
-    feed.enable();
-    child = spawn(old.executable, [], { env: environment, stdio: "ignore" });
+    const verifyPreservedData = () => {
+      assert.equal(digest(regularBytes(setFile)), originalSet, "original set bytes changed");
+      assert.equal(digest(new AdmZip(setFile).readFile("media/cat.png")), digest(media));
+      assert.equal(digest(regularBytes(preferenceFile)), originalPreference);
+      const configBytes = regularBytes(configFile);
+      const config = JSON.parse(configBytes);
+      for (const [key, value] of Object.entries(settings)) assert.deepEqual(config[key], value);
+      return {
+        configSha256: digest(configBytes),
+        calibration: verifyCalibration(discovered.profile, report.digests.calibration.before)
+      };
+    };
     let launchError;
-    child.once("error", (error) => {
-      launchError = error;
-    });
+    const startBaseline = (log) => {
+      fs.writeFileSync(log, "", { flag: "wx" });
+      environment.UPDATE_LOG_PATH = log;
+      launchError = undefined;
+      child = spawn(old.executable, [], { env: environment, stdio: "ignore" });
+      child.once("error", (error) => {
+        launchError = error;
+      });
+    };
+    const interruptedLog = path.join(root, "interrupted.log");
+    const prematureInstall = /\] update_(?:downloaded|test_quit_and_install)\b/;
+    report.phase = "interrupted-download";
+    feed.enable();
+    feed.interruptDownloads();
+    startBaseline(interruptedLog);
+    await waitForChange(
+      root,
+      () => {
+        if (launchError) throw launchError;
+        const text = regularBytes(interruptedLog, 8 * MiB, true).toString("utf8");
+        assert(!prematureInstall.test(text), "interrupted download reached installation");
+        assert.equal(child.exitCode, null, "baseline exited during interrupted download");
+        assert.equal(child.signalCode, null, "baseline terminated during interrupted download");
+        const available = text.search(/\] update_available\b/);
+        const failed = text.search(/\] update_(?:error|download_error)\b/);
+        if (failed >= 0)
+          assert(
+            available >= 0 && failed > available,
+            "download failed before update was available"
+          );
+        assert(!/\] update_(?:check_error|prepare_failed)\b/.test(text));
+        report.tests.downloadInterrupted =
+          failed > available &&
+          available >= 0 &&
+          feed.interrupted.has(`linka.looks-${report.version}-mac-${arch}.zip`);
+        return report.tests.downloadInterrupted;
+      },
+      240000
+    );
+    report.phase = "verify-interruption";
+    assert(
+      installedProcesses(installed).some(
+        (item) => item.pid === child.pid && item.executable === old.executable
+      ),
+      "baseline is not running after interrupted download"
+    );
+    assert.equal(
+      digest(regularBytes(path.join(installed, "Contents/Resources/app.asar"))),
+      old.asar
+    );
+    report.phase = "stop-interrupted-baseline";
+    stopInstalled(installed, environment);
+    await exitOwned(child);
+    report.phase = "verify-interruption";
+    assert(!prematureInstall.test(regularBytes(interruptedLog, 8 * MiB).toString("utf8")));
+    assert.equal(verifyBundle(installed, "3.3.1", arch).asar, old.asar);
+    verifyPreservedData();
+    report.tests.baselineSurvivedInterruption = true;
+    feed.resumeDownloads();
+    feed.served.clear();
+    const log = path.join(root, "updater.log");
+    report.phase = "update-handoff";
+    startBaseline(log);
     await waitForChange(
       root,
       () => {
@@ -1141,18 +1231,12 @@ export async function runSmoke(options, report) {
     }
     stopInstalled(installed, environment, executable);
     report.phase = "verify-preserved-data";
-    assert.equal(digest(regularBytes(setFile)), originalSet, "original set bytes changed");
-    assert.equal(digest(new AdmZip(setFile).readFile("media/cat.png")), digest(media));
-    assert.equal(digest(regularBytes(preferenceFile)), originalPreference);
-    const config = JSON.parse(regularBytes(configFile));
-    for (const [key, value] of Object.entries(settings)) assert.deepEqual(config[key], value);
-    report.digests.configAfter = digest(regularBytes(configFile));
-    report.digests.calibration.afterClose = verifyCalibration(
-      discovered.profile,
-      report.digests.calibration.before
-    );
+    const preserved = verifyPreservedData();
+    report.digests.configAfter = preserved.configSha256;
+    report.digests.calibration.afterClose = preserved.calibration;
     report.tests.calibrationPreserved = true;
     report.tests.dataPreserved = true;
+    report.tests.retrySucceeded = true;
   } catch (error) {
     failure = error;
     report.diagnostics.push(failureDiagnostic(report.phase, error));
