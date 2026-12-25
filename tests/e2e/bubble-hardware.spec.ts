@@ -1,9 +1,18 @@
 import { expect, test, type ElectronApplication } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { lstatSync, realpathSync, unlinkSync } from "node:fs";
+import {
+  copyFileSync,
+  lstatSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
 import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { connectBubbleControl } from "../../src/electron/bubble/controlChannel";
 import {
@@ -135,6 +144,7 @@ function signalOwnedHelper(pid: number, signal: "SIGTERM" | "SIGKILL", identity:
     const field = (column: string) =>
       execFileSync("/bin/ps", ["-ww", "-p", String(pid), "-o", `${column}=`], {
         encoding: "utf8",
+        env: { ...process.env, LC_ALL: "en_US.UTF-8" },
         stdio: ["ignore", "pipe", "pipe"],
         timeout: 1000,
         maxBuffer: 64 * 1024
@@ -211,6 +221,47 @@ test("helper cleanup matches only the exact owned process identity (synthetic)",
     { ...snapshot, args: snapshot.args.trim() + " --other" }
   ]) {
     expect(matchesOwnedHelper(other, identity)).toBe(false);
+  }
+});
+
+test("native helper cleanup preserves non-ASCII identity under C locale", async () => {
+  test.skip(process.platform !== "darwin", "Native macOS ps locale regression");
+  const root = mkdtempSync(join(tmpdir(), "linka-helper-кириллица-"));
+  const executable = join(root, "node");
+  const helper = join(root, "helper.mjs");
+  copyFileSync(process.execPath, executable);
+  writeFileSync(helper, 'process.stdout.write("ready\\n"); process.stdin.resume();');
+  const child = spawn(executable, [helper, "--service", "--socket", join(root, "tracker.sock")], {
+    stdio: "pipe"
+  });
+  const previous = process.env.LC_ALL;
+  let exited: Promise<unknown[]> | undefined;
+  try {
+    await once(child, "spawn", { signal: AbortSignal.timeout(5000) });
+    const [ready] = await once(child.stdout, "data", { signal: AbortSignal.timeout(5000) });
+    expect(ready.toString()).toBe("ready\n");
+    const uid = process.getuid?.();
+    expect(uid).toBeDefined();
+    if (uid === undefined || child.pid === undefined) throw ownershipError();
+    process.env.LC_ALL = "C";
+    exited = once(child, "exit", { signal: AbortSignal.timeout(5000) });
+    signalOwnedHelper(child.pid, "SIGTERM", {
+      uid,
+      executable,
+      helper,
+      socket: join(root, "tracker.sock")
+    });
+    expect(await exited).toEqual([null, "SIGTERM"]);
+  } finally {
+    if (previous === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = previous;
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, "exit", { signal: AbortSignal.timeout(5000) });
+      child.kill("SIGKILL");
+      await stopped;
+    }
+    await exited?.catch(() => undefined);
+    rmSync(root, { force: true, recursive: true });
   }
 });
 
