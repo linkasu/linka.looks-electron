@@ -23,11 +23,13 @@ function consumerTar(consumerRequire) {
   return consumerRequire("tar");
 }
 
-const rebuildRequire = createRequire(require.resolve("@electron/rebuild"));
+const electronBuilderRequire = createRequire(require.resolve("electron-builder"));
+const builderRequire = createRequire(electronBuilderRequire.resolve("app-builder-lib"));
+const rebuildRequire = createRequire(builderRequire.resolve("@electron/rebuild"));
 const consumers = [
   ["node-gyp", createRequire(require.resolve("node-gyp"))],
   ["@electron/rebuild/node-gyp", createRequire(rebuildRequire.resolve("node-gyp"))],
-  ["app-builder-lib", createRequire(require.resolve("app-builder-lib"))]
+  ["app-builder-lib", builderRequire]
 ];
 
 async function extractDownload(tar, body, options, onChunk = () => {}, afterExtract = () => {}) {

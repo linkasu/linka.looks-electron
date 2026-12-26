@@ -3,7 +3,9 @@ const { createRequire } = require("node:module");
 const test = require("node:test");
 const lock = require("../../package-lock.json");
 const advisories = require("./fixtures/dependency-advisories.json");
-const semver = createRequire(require.resolve("app-builder-lib"))("semver");
+const electronBuilderRequire = createRequire(require.resolve("electron-builder"));
+const builderRequire = createRequire(electronBuilderRequire.resolve("app-builder-lib"));
+const semver = builderRequire("semver");
 
 function copies(packages, name) {
   return Object.entries(packages).filter(([location]) => location.endsWith(`node_modules/${name}`));

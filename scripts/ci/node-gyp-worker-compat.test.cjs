@@ -7,7 +7,9 @@ const path = require("node:path");
 const test = require("node:test");
 const lock = require("../../package-lock.json");
 const root = path.resolve(__dirname, "../..");
-const rebuildEntry = require.resolve("@electron/rebuild");
+const electronBuilderRequire = createRequire(require.resolve("electron-builder"));
+const builderRequire = createRequire(electronBuilderRequire.resolve("app-builder-lib"));
+const rebuildEntry = builderRequire.resolve("@electron/rebuild");
 const rebuildRequire = createRequire(rebuildEntry);
 const consumers = [
   ["root", require],

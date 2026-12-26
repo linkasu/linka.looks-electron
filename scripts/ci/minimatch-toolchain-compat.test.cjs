@@ -18,10 +18,11 @@ function consumerMatcher(consumerRequire) {
   return consumerRequire("minimatch");
 }
 
-const builderRequire = createRequire(require.resolve("app-builder-lib"));
+const electronBuilderRequire = createRequire(require.resolve("electron-builder"));
+const builderRequire = createRequire(electronBuilderRequire.resolve("app-builder-lib"));
 const { Minimatch } = consumerMatcher(builderRequire);
-const { hasMagic, createFilter } = require("app-builder-lib/out/util/filter.js");
-const { FileMatcher } = require("app-builder-lib/out/fileMatcher.js");
+const { hasMagic, createFilter } = builderRequire("./util/filter.js");
+const { FileMatcher } = builderRequire("./fileMatcher.js");
 const source = path.resolve("contract-resources");
 const stat = (directory = false) => ({ isDirectory: () => directory });
 
@@ -87,7 +88,9 @@ test("actual FileMatcher applies current extraResources filters and normalized W
 });
 
 test("universal named minimatch preserves nested matchBase for native modules", () => {
-  const { minimatch } = consumerMatcher(createRequire(require.resolve("@electron/universal")));
+  const { minimatch } = consumerMatcher(
+    createRequire(builderRequire.resolve("@electron/universal"))
+  );
   assert.equal(minimatch("nested/目录/addon.node", "*.node", { matchBase: true }), true);
   assert.equal(minimatch("nested/目录/addon.dll", "*.node", { matchBase: true }), false);
 });

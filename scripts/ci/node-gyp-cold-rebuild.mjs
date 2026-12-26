@@ -212,7 +212,9 @@ async function main() {
     report.lockSha256 = createHash("sha256").update(lockBytes).digest("hex");
     const lock = JSON.parse(lockBytes);
     const require = createRequire(import.meta.url);
-    const rebuildEntry = require.resolve("@electron/rebuild");
+    const electronBuilderRequire = createRequire(require.resolve("electron-builder"));
+    const builderRequire = createRequire(electronBuilderRequire.resolve("app-builder-lib"));
+    const rebuildEntry = builderRequire.resolve("@electron/rebuild");
     const rebuildRequire = createRequire(rebuildEntry);
     const lockedPackage = (location) => {
       const version = require(location).version;
