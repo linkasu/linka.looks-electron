@@ -223,6 +223,10 @@ jobs:
           install -m 755 predictor-resources/source/target/release/lp-electron predictor-resources/lp-electron
           cp predictor-resources/source/artifacts/tiny/runtime-v1.lpk predictor-resources/model.lpk
       - run: npm run test:unit
+      - name: Renderer TTS with installation tokens enabled
+        env:
+          TTS_INSTALLATION_TOKENS_ENABLED: "true"
+        run: npx --no-install vitest run src/frontend/tests/unit/TTSServer.spec.ts --maxWorkers=1
 
   windows:
     needs: route
