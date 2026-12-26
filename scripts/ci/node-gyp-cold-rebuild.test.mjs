@@ -58,7 +58,7 @@ test("nonzero real child fails; cleans a confirmed group or retains an unconfirm
   }
 });
 
-test("timeout stops the real child before private fixture cleanup", async () => {
+test("timeout stops the real child before private fixture cleanup", async (t) => {
   let directory;
   await assert.rejects(
     withTemp(async (temp) => {
@@ -77,7 +77,17 @@ test("timeout stops the real child before private fixture cleanup", async () => 
         assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
       }
     }),
-    /timed out/
+    (error) => {
+      t.diagnostic(
+        `timeout-cleanup ${JSON.stringify({
+          message: error.message,
+          cleanupUnsafe: error.cleanupUnsafe === true,
+          retainedFixture: error.retainedFixture ?? null
+        })}`
+      );
+      assert.match(error.message, /timed out/);
+      return true;
+    }
   );
   await assert.rejects(access(directory), { code: "ENOENT" });
 });
@@ -189,3 +199,84 @@ test("SIGTERM handler fails the child and cleans its confirmed private fixture",
   assert.equal(process.listenerCount("SIGTERM"), listeners);
   await assert.rejects(access(directory), { code: "ENOENT" });
 });
+
+for (const persistent of [false, true]) {
+  const name = `group-probe EPERM is ${persistent ? "persistent: retain" : "transient: await ESRCH"}`;
+  test(name, { timeout: 15000 }, async (t) => {
+    const realKill = process.kill.bind(process);
+    let directory;
+    let ownedGroup;
+    let probes = 0;
+    let firstProbeAt;
+    let confirmedAbsent = false;
+    let childGone = false;
+    const kill = t.mock.method(process, "kill", (pid, signal) => {
+      if (pid < 0 && signal === "SIGKILL") ownedGroup = pid;
+      if (pid === ownedGroup && signal === 0) {
+        firstProbeAt ??= performance.now();
+        probes++;
+        if (persistent || probes <= 3) {
+          throw Object.assign(new Error("synthetic owned-group probe EPERM"), { code: "EPERM" });
+        }
+        try {
+          return realKill(pid, signal);
+        } catch (error) {
+          if (error.code === "ESRCH") confirmedAbsent = true;
+          throw error;
+        }
+      }
+      return realKill(pid, signal);
+    });
+    try {
+      let failure;
+      await assert.rejects(
+        withTemp(async (temp) => {
+          directory = temp;
+          try {
+            await runChild(
+              process.execPath,
+              [
+                "-e",
+                'require("node:fs").writeFileSync("pid",String(process.pid));setInterval(()=>{},1000)'
+              ],
+              { cwd: temp, timeoutMs: 2000 }
+            );
+          } finally {
+            kill.mock.restore();
+            const pid = Number(await readFile(path.join(temp, "pid"), "utf8"));
+            if (process.platform !== "win32") assert.equal(ownedGroup, -pid);
+            assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+            childGone = true;
+          }
+        }),
+        (error) => {
+          failure = error;
+          assert.match(error.message, /timed out/);
+          return true;
+        }
+      );
+      if (process.platform === "win32") {
+        assert.equal(probes, 0, "native Windows timeout path must not use POSIX group probes");
+        assert.notEqual(failure.cleanupUnsafe, true);
+        await assert.rejects(access(directory), { code: "ENOENT" });
+      } else if (persistent) {
+        assert.equal(failure.cleanupUnsafe, true);
+        assert.equal(failure.retainedFixture, directory);
+        await access(directory);
+        assert.ok(probes > 1, "uncertain EPERM must be retried");
+        assert.ok(performance.now() - firstProbeAt >= 4900, "poll until the cleanup deadline");
+        assert.equal(confirmedAbsent, false);
+      } else {
+        assert.ok(probes >= 4, "retry transient EPERM before the real group probe");
+        assert.equal(confirmedAbsent, true, "only real ESRCH confirms group disappearance");
+        assert.notEqual(failure.cleanupUnsafe, true);
+        await assert.rejects(access(directory), { code: "ENOENT" });
+      }
+    } finally {
+      kill.mock.restore();
+      // This real direct child spawns no descendants; its ESRCH was checked without the mock.
+      if (childGone) await rm(directory, { recursive: true, force: true });
+      else if (directory) t.diagnostic(`test child termination unconfirmed; retained ${directory}`);
+    }
+  });
+}

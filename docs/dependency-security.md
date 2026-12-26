@@ -118,6 +118,10 @@ unreaped zombies, is unconfirmed after the bounded deadline. Windows attempts
 An already-exited parent or unsuccessful tree termination is **not** proof that
 its descendants stopped.
 
+On Darwin, [XNU's group walk](https://raw.githubusercontent.com/apple-oss-distributions/xnu/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_sig.c)
+can report `EPERM` for a zombie-only group; initial-kill `EPERM` and uncertain
+probes remain unconfirmed and are polled until `ESRCH` or the cleanup deadline.
+
 Unconfirmed termination always rejects with `cleanupUnsafe` and retains the
 private fixture. This is a failing gate, not a successful cleanup or waived
 compilation failure. The hosted runner ultimately owns any remaining processes;

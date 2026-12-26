@@ -92,12 +92,24 @@ export async function runChild(command, args, { cwd, env = process.env, timeoutM
             if (killed.error || killed.status !== 0)
               throw new Error("owned process-tree kill failed");
           } else {
-            process.kill(-child.pid, "SIGKILL");
+            try {
+              process.kill(-child.pid, "SIGKILL");
+            } catch (killError) {
+              if (killError.code !== "EPERM") throw killError;
+            }
             const deadline = performance.now() + 5000;
             while (true) {
-              process.kill(-child.pid, 0);
+              let probeError;
+              try {
+                process.kill(-child.pid, 0);
+              } catch (error) {
+                if (error.code === "ESRCH") throw error;
+                probeError = error;
+              }
               const remaining = deadline - performance.now();
-              if (remaining <= 0) throw new Error("owned process group termination unconfirmed");
+              if (remaining <= 0) {
+                throw probeError || new Error("owned process group termination unconfirmed");
+              }
               await delay(Math.min(25, remaining));
             }
           }

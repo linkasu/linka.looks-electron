@@ -64,13 +64,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
-      - name: Dependency security and consumer contracts (no compiler or network)
-        run: >-
-          node --test scripts/ci/dependency-security.test.cjs
-          scripts/ci/tar-toolchain-compat.test.cjs
-          scripts/ci/minimatch-toolchain-compat.test.cjs
-          scripts/ci/node-gyp-worker-compat.test.cjs
-          scripts/ci/node-gyp-cold-rebuild.test.mjs
       - run: npm run format:check
         id: formatting
       - name: Capture formatter patch without changing the failed verdict
@@ -147,6 +140,13 @@ jobs:
           scripts/ci/eslint-scope.test.cjs
           scripts/mirror/update.test.cjs
           scripts/mirror/public-verify.test.cjs
+      - name: Dependency security and consumer contracts (no compiler or network)
+        run: >-
+          node --test scripts/ci/dependency-security.test.cjs
+          scripts/ci/tar-toolchain-compat.test.cjs
+          scripts/ci/minimatch-toolchain-compat.test.cjs
+          scripts/ci/node-gyp-worker-compat.test.cjs
+          scripts/ci/node-gyp-cold-rebuild.test.mjs
       - name: Strict payload negative controls
         if: needs.route.outputs.contracts == 'true'
         run: |
