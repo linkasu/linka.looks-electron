@@ -9,10 +9,12 @@ import {
   withTestBubbleCleanup
 } from "./helpers";
 import { ownedProcessIds, remainingProcessIds } from "./process-census.cjs";
+import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 
 for (const cycles of [2, 50]) {
   test(`eye typing route preserves the main BrowserWindow on enter, back and reenter (${cycles} cycles)`, async () => {
     test.setTimeout(240000);
+    assertElectronDesktopAllowed();
     const started = performance.now();
     const context = createE2EContext();
     if (cycles === 50) {
@@ -193,6 +195,7 @@ for (const layout of ["A", "B", "C", "invalid-old-layout"]) {
       })
     );
     async function launch() {
+      assertElectronDesktopAllowed();
       const application = await electron.launch({
         args: ["-r", resolve("tests/e2e/typing-tracker-fixture.cjs"), resolve(".")],
         env: {

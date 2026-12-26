@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { BubbleResult } from "../../src/common/bubble/contract";
 import { connectBubbleControl } from "../../src/electron/bubble/controlChannel";
+import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 
 export const devServerUrl = process.env.E2E_DEV_SERVER_URL || "http://127.0.0.1:5174";
 // A main-only quit does not guarantee immediate fixed-port reuse on Windows.
@@ -97,6 +98,7 @@ export async function launchTestElectron(
   context: E2EContext,
   realTracker = false
 ): Promise<ElectronApplication> {
+  assertElectronDesktopAllowed();
   const executablePath = realTracker ? process.env.TOBII_ELECTRON_EXECUTABLE : undefined;
   if (executablePath !== undefined) {
     try {

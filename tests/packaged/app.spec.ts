@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import AdmZip from "adm-zip";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 import {
   cleanupE2EContext,
   createE2EContext,
@@ -13,6 +14,7 @@ import {
 } from "../e2e/helpers";
 
 async function launch(context: E2EContext) {
+  assertElectronDesktopAllowed();
   const executablePath =
     process.env.PACKAGED_EXECUTABLE ||
     (process.platform === "win32"

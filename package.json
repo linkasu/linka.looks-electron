@@ -27,7 +27,7 @@
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "test:unit": "node --test scripts/generate-contributors.test.mjs && vitest run && vitest run --config vitest.node.config.ts",
     "test:unit:coverage": "vitest run --coverage && vitest run --config vitest.node.config.ts --coverage",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "node scripts/ci/electron-test-permission.cjs && npm run build && playwright test",
     "native:build": "npm --prefix node_modules/@linkasu/tobii-electron run native:build",
     "native:test-load": "npm --prefix node_modules/@linkasu/tobii-electron run native:test-load",
     "bubble:backend:check": "node scripts/ci/build-bubble-backend.cjs --check",

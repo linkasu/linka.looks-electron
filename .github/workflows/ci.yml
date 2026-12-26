@@ -136,6 +136,8 @@ jobs:
           scripts/ci/release-security-audit.test.cjs
           scripts/ci/verify-predictor-resources.test.cjs
           scripts/ci/windows-sdk-launch.test.cjs
+          scripts/ci/electron-test-permission.test.cjs
+          scripts/ci/eslint-scope.test.cjs
           scripts/mirror/update.test.cjs
           scripts/mirror/public-verify.test.cjs
       - name: Strict payload negative controls
@@ -221,6 +223,10 @@ jobs:
           install -m 755 predictor-resources/source/target/release/lp-electron predictor-resources/lp-electron
           cp predictor-resources/source/artifacts/tiny/runtime-v1.lpk predictor-resources/model.lpk
       - run: npm run test:unit
+      - name: Renderer TTS with installation tokens enabled
+        env:
+          TTS_INSTALLATION_TOKENS_ENABLED: "true"
+        run: npx --no-install vitest run src/frontend/tests/unit/TTSServer.spec.ts --maxWorkers=1
 
   windows:
     needs: route

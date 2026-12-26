@@ -27,6 +27,35 @@ npm run electron:build
 npm run test:unit
 ```
 
+### Тесты без неожиданных окон Electron
+
+Unit-тесты и browser-only headless suites можно запускать локально без разрешения
+на видимые окна:
+
+```sh
+node --test scripts/ci/electron-test-permission.test.cjs
+npx playwright test --config=playwright.keyboard-prototype.config.ts
+npx playwright test --config=playwright.caret.config.ts
+```
+
+Полный Electron suite запускается в GitHub Actions или на выделенном стенде
+с проверенной готовностью desktop. Намеренный локальный интерактивный запуск:
+
+```sh
+E2E_ALLOW_VISIBLE_DESKTOP=1 npm run test:e2e
+E2E_ALLOW_VISIBLE_DESKTOP=1 npx playwright test --config=playwright.typing.config.ts
+E2E_ALLOW_VISIBLE_DESKTOP=1 npx playwright test --config=playwright.packaged.config.ts
+```
+
+Команды typing/packaged требуют заранее подготовленной сборки и ресурсов.
+В PowerShell opt-in задаётся как `$env:E2E_ALLOW_VISIBLE_DESKTOP="1"` перед командой;
+после запуска удалите его: `Remove-Item Env:E2E_ALLOW_VISIBLE_DESKTOP`.
+Без `GITHUB_ACTIONS=true` или точного opt-in `E2E_ALLOW_VISIBLE_DESKTOP=1`
+Electron-тесты завершаются с `VISIBLE_ELECTRON_REQUIRES_OPT_IN` до build,
+webServer и Electron. Прямой запуск Electron-конфигов Playwright тоже проверяет
+разрешение; один `CI=true` его не даёт. Это UX guard от случайных окон,
+а не граница аутентификации. Полный GUI gate и его CI screenshots/reports сохранены.
+
 ### Customize configuration
 
 Build configuration lives in `vite.config.ts` and `package.json`.
