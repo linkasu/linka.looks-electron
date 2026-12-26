@@ -42,34 +42,66 @@ describe("InstallationTokenTts", () => {
       }
     }
   });
-  it("uses the persisted token and stable installation id", async () => {
+  it("uses a fresh key for sequential syntheses without changing the saved installation id", async () => {
     const store = createStore();
+    store.values.set("ttsInstallationId", "old-installation");
     store.values.set("ttsInstallationToken", {
       token: "stored-token",
       expiresAt: 24 * 60 * 60 * 1000 + 1_501
     });
     const post = vi.fn().mockResolvedValue({ data: new Uint8Array([1, 2]) });
-    const service = new InstallationTokenTts(
-      store,
-      { post },
-      () => 1_500,
-      () => "stable-id"
-    );
+    const createId = vi.fn().mockReturnValueOnce("request-a").mockReturnValueOnce("request-b");
+    const service = new InstallationTokenTts(store, { post }, () => 1_500, createId);
 
     await expect(service.synthesize("hello", "john")).resolves.toEqual(Buffer.from([1, 2]));
+    await expect(service.synthesize("hello", "john")).resolves.toEqual(Buffer.from([1, 2]));
 
-    expect(post).toHaveBeenCalledOnce();
-    expect(post).toHaveBeenCalledWith(
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenNthCalledWith(
+      1,
       "https://backend.linka.su/v1/tts/anonymous",
       { text: "hello", voice: "john" },
       expect.objectContaining({
         headers: {
           "X-TTS-Installation-Token": "stored-token",
-          "Idempotency-Key": "stable-id"
+          "Idempotency-Key": "request-a"
         }
       })
     );
-    expect(store.values.get("ttsInstallationId")).toBe("stable-id");
+    expect(post.mock.calls.map((call) => call[2].headers["Idempotency-Key"])).toEqual([
+      "request-a",
+      "request-b"
+    ]);
+    expect(createId).toHaveBeenCalledTimes(2);
+    expect(store.values.get("ttsInstallationId")).toBe("old-installation");
+    expect(store.set).not.toHaveBeenCalled();
+  });
+
+  it("uses a fresh key for concurrent syntheses before awaiting either request", async () => {
+    const store = createStore();
+    store.values.set("ttsInstallationId", "old-installation");
+    store.values.set("ttsInstallationToken", {
+      token: "stored-token",
+      expiresAt: 99_000_000
+    });
+    const post = vi.fn().mockResolvedValue({ data: new Uint8Array([1]) });
+    const createId = vi.fn().mockReturnValueOnce("request-a").mockReturnValueOnce("request-b");
+    const service = new InstallationTokenTts(store, { post }, () => 0, createId);
+
+    const first = service.synthesize("hello", "john");
+    const second = service.synthesize("hello", "john");
+
+    expect(createId).toHaveBeenCalledTimes(2);
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      Buffer.from([1]),
+      Buffer.from([1])
+    ]);
+    expect(post.mock.calls.map((call) => call[2].headers["Idempotency-Key"])).toEqual([
+      "request-a",
+      "request-b"
+    ]);
+    expect(store.values.get("ttsInstallationId")).toBe("old-installation");
+    expect(store.set).not.toHaveBeenCalled();
   });
 
   it("keeps a token valid for more than 24 hours without refreshing it", async () => {
@@ -225,17 +257,14 @@ describe("InstallationTokenTts", () => {
       .mockRejectedValueOnce(unauthorized)
       .mockResolvedValueOnce({ data: { token: "new-token", expiresAt: 3_000 } })
       .mockResolvedValueOnce({ data: new Uint8Array([3]) });
-    const service = new InstallationTokenTts(
-      store,
-      { post },
-      () => 1_500,
-      () => "stable-id"
-    );
+    const createId = vi.fn().mockReturnValueOnce("request-a").mockReturnValueOnce("request-b");
+    const service = new InstallationTokenTts(store, { post }, () => 1_500, createId);
 
     await expect(service.synthesize("привет", "alena")).resolves.toEqual(Buffer.from([3]));
 
-    expect(post.mock.calls[0][2].headers["Idempotency-Key"]).toBe("stable-id");
-    expect(post.mock.calls[2][2].headers["Idempotency-Key"]).toBe("stable-id");
+    expect(post.mock.calls[0][2].headers["Idempotency-Key"]).toBe("request-a");
+    expect(post.mock.calls[2][2].headers["Idempotency-Key"]).toBe("request-a");
+    expect(createId).toHaveBeenCalledOnce();
     expect(post).toHaveBeenNthCalledWith(
       2,
       "https://backend.linka.su/v1/tts/installations",
