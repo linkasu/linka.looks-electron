@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import { assertElectronDesktopAllowed } from "./scripts/ci/electron-test-permission.cjs";
+
+assertElectronDesktopAllowed();
 
 export default defineConfig({
   testDir: "tests/e2e",

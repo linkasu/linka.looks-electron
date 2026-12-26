@@ -136,6 +136,7 @@ jobs:
           scripts/ci/release-security-audit.test.cjs
           scripts/ci/verify-predictor-resources.test.cjs
           scripts/ci/windows-sdk-launch.test.cjs
+          scripts/ci/electron-test-permission.test.cjs
           scripts/mirror/update.test.cjs
           scripts/mirror/public-verify.test.cjs
       - name: Strict payload negative controls
