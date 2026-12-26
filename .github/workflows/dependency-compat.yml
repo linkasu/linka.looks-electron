@@ -1,0 +1,80 @@
+name: Dependency compatibility
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/ci/dependency-security.test.cjs
+      - scripts/ci/fixtures/dependency-advisories.json
+      - scripts/ci/tar-toolchain-compat.test.cjs
+      - scripts/ci/minimatch-toolchain-compat.test.cjs
+      - scripts/ci/node-gyp-worker-compat.test.cjs
+      - scripts/ci/node-gyp-cold-rebuild.mjs
+      - scripts/ci/node-gyp-cold-rebuild.test.mjs
+      - .github/actions/setup-app/action.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/dependency-compat.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  native:
+    name: Native dependency compatibility (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          node-version: "22.22.2"
+          native: "false"
+      - name: Assert supported native baseline
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          node -e 'const a=require("node:assert/strict");a.equal(process.versions.node,"22.22.2");a.equal(process.platform,"darwin");a.equal(process.arch,process.env.EXPECTED_ARCH)'
+          test "$(npm --version)" = "10.9.7"
+      - name: Prepare locked Electron before imports
+        timeout-minutes: 5
+        run: node node_modules/electron/install.js
+      - name: Dependency security and consumer contracts (no compiler or network)
+        run: >-
+          node --test scripts/ci/dependency-security.test.cjs
+          scripts/ci/tar-toolchain-compat.test.cjs
+          scripts/ci/minimatch-toolchain-compat.test.cjs
+          scripts/ci/node-gyp-worker-compat.test.cjs
+          scripts/ci/node-gyp-cold-rebuild.test.mjs
+      - name: Cold Node and actual Electron worker compile and load (software only)
+        timeout-minutes: 10
+        env:
+          DEPENDENCY_EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/node-gyp-cold-rebuild.mjs
+      - name: Dependency toolchain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-toolchain-${{ runner.os }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/dependency-toolchain/
+          retention-days: 7
