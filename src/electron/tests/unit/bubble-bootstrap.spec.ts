@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -217,7 +218,10 @@ describe("Bubble update resume", () => {
     });
     await import("../../main");
     await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledWith("/test/profile"));
-    expect(mocks.app.setPath).toHaveBeenCalledWith("userData", "/test/profile/bubble-agent");
+    expect(mocks.app.setPath).toHaveBeenCalledWith(
+      "userData",
+      join("/test/profile", "bubble-agent")
+    );
     expect(mocks.app.requestSingleInstanceLock).toHaveBeenCalledTimes(1);
   });
 });
