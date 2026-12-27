@@ -7,18 +7,29 @@
     cancel-text="Отмена"
     :disabled="ui_disabled"
     @confirm="create"
-  />
+  >
+    <v-switch
+      v-model="wrapText"
+      label="Переносить текст"
+      :disabled="ui_disabled"
+      hint="Выключено — одна строка с уменьшением шрифта. Включено — крупнее, с переносами."
+      persistent-hint
+      color="primary"
+    />
+  </input-dialog>
   <v-snackbar v-model="showError" :timeout="6000">
     {{ errorMessage }}
     <template #actions>
-      <v-btn class="retry" :disabled="ui_disabled" @click="create(lastText)">Повторить</v-btn>
+      <v-btn class="retry" :disabled="ui_disabled" @click="create(lastText, lastMode)">
+        Повторить
+      </v-btn>
     </template>
   </v-snackbar>
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
-import type { TextImageSize } from "@/common/textImageLayout";
+import { computed, ref, watch } from "vue";
+import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 import InputDialog from "@/frontend/components/InputDialog.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { useStore } from "vuex";
@@ -34,18 +45,35 @@ const ui_disabled = computed(() => store.state.ui.disabled);
 const showError = ref(false);
 const errorMessage = ref("");
 const lastText = ref("");
+const preferenceKey = "linka.textImage.wrap";
+const wrapText = ref(false);
+try {
+  wrapText.value = localStorage.getItem(preferenceKey) === "true";
+} catch {
+  // Storage may be unavailable in a restricted session.
+}
+watch(wrapText, (enabled) => {
+  try {
+    localStorage.setItem(preferenceKey, String(enabled));
+  } catch {
+    // The selection still applies to this dialog.
+  }
+});
+const lastMode = ref<TextImageMode>("single-line");
 
-async function create(text: string) {
+async function create(text: string, mode: TextImageMode = wrapText.value ? "wrap" : "single-line") {
   const trimmed = text.trim();
   if (!trimmed || ui_disabled.value) return;
   lastText.value = trimmed;
+  lastMode.value = mode;
   showError.value = false;
   store.dispatch("disable_ui");
   try {
     const value = await storageService.createImageFromText(
       props.file,
       trimmed,
-      props.getImageSize?.()
+      props.getImageSize?.(),
+      mode
     );
     if (value) emit("image", value);
   } catch (error) {

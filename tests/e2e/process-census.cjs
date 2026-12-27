@@ -1,6 +1,6 @@
-function ownedProcessIds(output, platform, rootPid) {
-  const validPid = (pid) => Number.isSafeInteger(pid) && pid >= 0;
-  if (!validPid(rootPid) || rootPid === 0) throw new Error("Invalid root process PID");
+const validPid = (pid) => Number.isSafeInteger(pid) && pid >= 0;
+
+function parseProcessCensus(output, platform) {
   let rows;
   if (platform === "win32") {
     const census = JSON.parse(output);
@@ -25,6 +25,12 @@ function ownedProcessIds(output, platform, rootPid) {
   }
   if (rows.length === 0 || rows.some((row) => !row.every(validPid)))
     throw new Error("Invalid or empty process census");
+  return rows;
+}
+
+function ownedProcessIds(output, platform, rootPid) {
+  if (!validPid(rootPid) || rootPid === 0) throw new Error("Invalid root process PID");
+  const rows = parseProcessCensus(output, platform);
   const owned = new Set([rootPid]);
   let previousSize = 0;
   while (previousSize !== owned.size) {
@@ -34,4 +40,10 @@ function ownedProcessIds(output, platform, rootPid) {
   return [...owned];
 }
 
-module.exports = { ownedProcessIds };
+function remainingProcessIds(output, platform, previouslyOwnedPids) {
+  // shortcut: reused PIDs fail conservatively; add creation times if this causes false failures.
+  const livePids = new Set(parseProcessCensus(output, platform).map(([pid]) => pid));
+  return [...previouslyOwnedPids].filter((pid) => livePids.has(pid));
+}
+
+module.exports = { ownedProcessIds, remainingProcessIds };

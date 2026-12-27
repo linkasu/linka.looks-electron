@@ -2,6 +2,8 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createStore } from "vuex";
 import SetExplorerAppbar from "@/frontend/views/SetExplorerView.appbar.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
+import { PageWatcher } from "@linkasu/tobii-electron/renderer";
+import { CardType, type Card } from "@/common/interfaces/ConfigFile";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("path", () => ({ default: { basename: (path: string) => path.split("/").pop() } }));
@@ -14,15 +16,31 @@ vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }
 
 describe("SetExplorer assistant tools", () => {
   function mountAppbar() {
+    const cards: Card[] = [];
     const store = createStore({
       state: {
-        explorer: { config: { pages: [{}] }, page: 0 },
+        explorer: {
+          config: { pages: [{ mode: "standard", columns: 1, rows: 1, cards }] },
+          page: 0,
+          interactionBlocked: false
+        },
         ui: {
           outputLine: true,
+          exitButton: true,
+          disabled: false,
           gazeSuspended: false,
           gazeSuspensions: { tools: false, updater: false }
         },
-        button: { enabled: true },
+        button: {
+          enabled: true,
+          eyeSelect: true,
+          eyeActivation: true,
+          keyboardActivation: true,
+          joystickActivation: true,
+          clickSound: false,
+          timeout: 1000,
+          borders: 1
+        },
         layoutSettings: { isOpened: false }
       },
       mutations: {
@@ -40,6 +58,7 @@ describe("SetExplorer assistant tools", () => {
       }
     });
     const wrapper = mount(SetExplorerAppbar, {
+      attachTo: document.body,
       global: {
         plugins: [store],
         stubs: {
@@ -79,8 +98,118 @@ describe("SetExplorer assistant tools", () => {
   beforeEach(() => {
     push.mockClear();
   });
+  beforeAll(() =>
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [] })
+  );
+  afterAll(() => Reflect.deleteProperty(navigator, "getGamepads"));
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  for (const mode of ["standard", "quiz", "match"]) {
+    it(`keeps a single compact gaze exit after the page indicator in ${mode} regardless of output settings`, async () => {
+      const { wrapper, store } = mountAppbar();
+      const watcher = new PageWatcher({
+        getSettings: () => store.state.button,
+        ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
+      });
+      try {
+        store.state.explorer.config.pages[0].mode = mode;
+        for (const outputLine of [true, false]) {
+          store.state.ui.outputLine = outputLine;
+          await wrapper.vm.$nextTick();
+          const exits = wrapper.findAll('[aria-label="Вернуться к наборам"]');
+          expect(exits).toHaveLength(1);
+          expect(exits[0].element.parentElement?.className).toBe("exit-zone");
+          expect(exits[0].element.parentElement?.previousElementSibling?.className).toBe(
+            "page-indicator"
+          );
+          expect(wrapper.get("header").attributes("height")).toBe("64");
+          expect(exits[0].classes()).toContain("eye");
+          watcher.clickWatch(exits[0].element as HTMLElement, true);
+          await wrapper.vm.$nextTick();
+          expect(push).toHaveBeenLastCalledWith("/§");
+        }
+      } finally {
+        watcher.destroy();
+        wrapper.unmount();
+      }
+    });
+  }
+
+  it("replaces gaze exit with an assistant button during pauses, exercise locks, settings and modal suspensions", async () => {
+    const { wrapper, store } = mountAppbar();
+    try {
+      for (const setBlocked of [
+        (value: boolean) => (store.state.explorer.interactionBlocked = value),
+        (value: boolean) => (store.state.ui.gazeSuspended = value),
+        (value: boolean) => (store.state.ui.disabled = value),
+        (value: boolean) => (store.state.layoutSettings.isOpened = value)
+      ]) {
+        setBlocked(true);
+        await wrapper.vm.$nextTick();
+        const exit = wrapper.get('[aria-label="Вернуться к наборам"]');
+        expect(exit.classes()).not.toContain("eye");
+        expect((exit.element as HTMLButtonElement).disabled).toBe(false);
+        expect(exit.text()).toContain("mdi-folder-outline");
+        (exit.element as HTMLButtonElement).click();
+        expect(push).toHaveBeenLastCalledWith("/§");
+        push.mockClear();
+        setBlocked(false);
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('[aria-label="Вернуться к наборам"]').classes()).toContain("eye");
+      }
+      store.state.button.enabled = false;
+      await wrapper.vm.$nextTick();
+      const exit = wrapper.get('[aria-label="Вернуться к наборам"]');
+      expect(exit.classes()).not.toContain("eye");
+      expect((exit.element as HTMLButtonElement).disabled).toBe(false);
+      await exit.trigger("click");
+      expect(push).toHaveBeenCalledExactlyOnceWith("/§");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("keeps a single emergency gaze exit for an invalid match even with the saved setting off", async () => {
+    const { wrapper, store } = mountAppbar();
+    try {
+      store.state.ui.exitButton = false;
+      store.state.explorer.config.pages[0].mode = "match";
+      store.state.explorer.config.pages[0].cards = [
+        { id: "unpaired", cardType: CardType.AudioCard, title: "Без пары" }
+      ];
+      await wrapper.vm.$nextTick();
+      const exits = wrapper.findAll('[aria-label="Вернуться к наборам"]');
+      expect(exits).toHaveLength(1);
+      expect(exits[0].classes()).toContain("eye");
+      await exits[0].trigger("click");
+      expect(push).toHaveBeenCalledExactlyOnceWith("/§");
+      expect(store.state.ui.exitButton).toBe(false);
+      store.state.button.enabled = false;
+      await wrapper.vm.$nextTick();
+      expect(wrapper.get('[aria-label="Вернуться к наборам"]').classes()).not.toContain("eye");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("keeps a normal assistant exit when the saved gaze-exit setting is off, even on pause", async () => {
+    const { wrapper, store } = mountAppbar();
+    try {
+      store.state.ui.exitButton = false;
+      store.state.button.enabled = false;
+      store.state.explorer.interactionBlocked = true;
+      await wrapper.vm.$nextTick();
+      const exit = wrapper.get('[aria-label="Вернуться к наборам"]');
+      expect(exit.classes()).not.toContain("eye");
+      expect((exit.element as HTMLButtonElement).disabled).toBe(false);
+      await exit.trigger("click");
+      expect(push).toHaveBeenCalledExactlyOnceWith("/§");
+      expect(store.state.ui.exitButton).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("keeps direct controls and exposes nested delete confirmation without losing its handler", async () => {

@@ -15,7 +15,7 @@ import { registerTelemetryIpc } from "./telemetry/ipc";
 import { TelemetryPreferenceStore } from "./telemetry/preference";
 import { registerTtsIpc } from "./tts";
 import { registerTypingIpc } from "./typingIpc";
-import { registerBubbleClient } from "./bubble/client";
+import { prepareBubbleUpdate, registerBubbleClient } from "./bubble/client";
 
 if (process.env.IS_TEST === "1" && process.env.TEST_USER_DATA_DIR) {
   app.setPath("userData", process.env.TEST_USER_DATA_DIR);
@@ -114,6 +114,24 @@ function shouldSkipUpdateCheck(): boolean {
   return elapsed < UPDATE_RESTART_COOLDOWN_MS;
 }
 
+async function installDownloadedUpdate(silent = false): Promise<void> {
+  if (isQuittingForUpdate || !downloadedVersion || !updateState.downloaded) return;
+  isQuittingForUpdate = true;
+  try {
+    if (process.platform === "darwin")
+      await prepareBubbleUpdate(join(app.getPath("userData"), "bubble-agent"));
+    recordUpdateInstallAttempt(downloadedVersion);
+    logUpdate(silent ? "update_test_quit_and_install" : "restart_app");
+    if (silent) autoUpdater.quitAndInstall(true, false);
+    else autoUpdater.quitAndInstall();
+  } catch {
+    isQuittingForUpdate = false;
+    updateState.error = "Не удалось завершить Bubble. Закройте Bubble и повторите обновление.";
+    logUpdate("update_prepare_failed");
+    sendToRenderer("update_error", updateState.error);
+  }
+}
+
 function setupAutoUpdater(): void {
   if (autoUpdaterInitialized || !app.isPackaged) {
     return;
@@ -184,23 +202,12 @@ function setupAutoUpdater(): void {
     updateState.error = "";
     logUpdate("update_downloaded", info);
     sendToRenderer("update_downloaded", info);
-    if (isUpdateTestMode && !isQuittingForUpdate) {
-      isQuittingForUpdate = true;
-      recordUpdateInstallAttempt(downloadedVersion);
-      logUpdate("update_test_quit_and_install");
-      autoUpdater.quitAndInstall(true, false);
-    }
+    if (isUpdateTestMode) void installDownloadedUpdate(true);
   });
 
   ipcMain.removeAllListeners("restart_app");
   ipcMain.on("restart_app", () => {
-    if (isQuittingForUpdate || !downloadedVersion || !updateState.downloaded) {
-      return;
-    }
-    isQuittingForUpdate = true;
-    recordUpdateInstallAttempt(downloadedVersion);
-    logUpdate("restart_app");
-    autoUpdater.quitAndInstall();
+    void installDownloadedUpdate();
   });
 
   autoUpdater.checkForUpdates().catch((error) => {
@@ -238,7 +245,7 @@ async function createWindow() {
   const rendererUrl =
     process.env.VITE_DEV_SERVER_URL || pathToFileURL(join(__dirname, "../dist/index.html")).href;
   registerTypingIpc(win, rendererUrl);
-  registerBubbleClient(win, rendererUrl);
+  registerBubbleClient(win, rendererUrl, () => isQuittingForUpdate);
   win.maximize();
   const openBubble = process.argv.includes("--bubble-settings");
   await win.loadURL(rendererUrl + (openBubble ? "#/settings?section=bubble" : ""));

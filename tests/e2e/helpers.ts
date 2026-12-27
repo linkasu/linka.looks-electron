@@ -1,11 +1,23 @@
 import { _electron as electron, ElectronApplication, expect, Page, test } from "@playwright/test";
 import AdmZip from "adm-zip";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { BubbleResult } from "../../src/common/bubble/contract";
 import { connectBubbleControl } from "../../src/electron/bubble/controlChannel";
+import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 
 export const devServerUrl = process.env.E2E_DEV_SERVER_URL || "http://127.0.0.1:5174";
 // A main-only quit does not guarantee immediate fixed-port reuse on Windows.
@@ -82,16 +94,46 @@ export function writeLinkaSet(
   zip.writeZip(join(homeDir, setName));
 }
 
-export async function launchTestElectron(context: E2EContext): Promise<ElectronApplication> {
+export async function launchTestElectron(
+  context: E2EContext,
+  realTracker = false
+): Promise<ElectronApplication> {
+  assertElectronDesktopAllowed();
+  const executablePath = realTracker ? process.env.TOBII_ELECTRON_EXECUTABLE : undefined;
+  if (executablePath !== undefined) {
+    try {
+      if (!isAbsolute(executablePath) || realpathSync(executablePath) !== executablePath) {
+        throw new Error();
+      }
+      const stat = lstatSync(executablePath);
+      if (!stat.isFile() || stat.size < 4 || !(stat.mode & 0o111)) throw new Error();
+      const fd = openSync(executablePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const magic = Buffer.alloc(4);
+        if (
+          readSync(fd, magic, 0, magic.length, 0) !== magic.length ||
+          ![0xcffaedfe, 0xfeedfacf, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca].includes(
+            magic.readUInt32BE(0)
+          )
+        ) {
+          throw new Error();
+        }
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      throw new Error("TOBII_PACKAGED_EXECUTABLE_INVALID");
+    }
+  }
   const app = await electron.launch({
+    executablePath,
     timeout: 20000,
     args: [
       "-r",
       resolve("scripts/ci/startup-diagnostics.cjs"),
-      "-r",
-      resolve("tests/e2e/typing-tracker-fixture.cjs"),
+      ...(realTracker ? [] : ["-r", resolve("tests/e2e/typing-tracker-fixture.cjs")]),
       `--remote-debugging-port=${testElectronRemoteDebuggingPort}`,
-      "dist-electron/main.js"
+      ...(executablePath ? [] : ["dist-electron/main.js"])
     ],
     env: {
       ...process.env,
@@ -99,24 +141,39 @@ export async function launchTestElectron(context: E2EContext): Promise<ElectronA
       IS_TEST: "1",
       LINKA_HOME_DIR: context.homeDir,
       LOCALAPPDATA: context.root,
-      NODE_ENV: "development",
+      NODE_ENV: executablePath ? "production" : "development",
       NO_PROXY: [process.env.NO_PROXY, "localhost", "127.0.0.1", "::1"].filter(Boolean).join(","),
       TEST_USER_DATA_DIR: context.userDataDir,
-      VITE_DEV_SERVER_URL: devServerUrl
+      TOBIIFREE_SERVICE_SOCKET: join(context.root, "tracker.sock"),
+      TOBIIFREE_HELPER_COMMAND: realTracker ? "" : process.execPath,
+      VITE_DEV_SERVER_URL: executablePath ? "" : devServerUrl
     }
   });
-  return withTestBubbleCleanup(app, context);
+  const wrapped = await withTestBubbleCleanup(app, context);
+  if (!realTracker) {
+    try {
+      await expect
+        .poll(() =>
+          wrapped.evaluate(() => Reflect.get(globalThis, "__LINKA_TRACKER_FIXTURE_READY__"))
+        )
+        .toBe(true);
+    } catch (error) {
+      await wrapped.close();
+      throw error;
+    }
+  }
+  return wrapped;
 }
 
 export async function withTestBubbleCleanup(
   app: ElectronApplication,
   context: E2EContext
 ): Promise<ElectronApplication> {
-  if (process.platform === "win32") {
+  if (["win32", "darwin"].includes(process.platform)) {
     const child = app.process();
     const appRoot = await app.evaluate(({ app }) => app.getAppPath());
     const installationId = createHash("sha256")
-      .update(resolve(appRoot).toLowerCase())
+      .update(process.platform === "win32" ? resolve(appRoot).toLowerCase() : resolve(appRoot))
       .digest("hex");
     const close = app.close.bind(app);
     app.close = async () => {
@@ -161,13 +218,9 @@ async function stopTestBubbleAgent(context: E2EContext, installationId: string) 
 }
 
 export async function readTestBubbleState(app: ElectronApplication): Promise<BubbleResult> {
-  return app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0];
-    if (!window) throw new Error("BUBBLE_TEST_WINDOW_MISSING");
-    return window.webContents.executeJavaScript(
-      "require('electron').ipcRenderer.invoke('bubble:getState')"
-    );
-  });
+  // Hidden image-rendering windows can precede the main window in Electron's list.
+  const page = await app.firstWindow();
+  return page.evaluate(() => globalThis.require("electron").ipcRenderer.invoke("bubble:getState"));
 }
 
 export async function firstTestWindow(electronApp: ElectronApplication): Promise<Page> {

@@ -327,6 +327,41 @@ describe("CardsStorage", () => {
     expect(new AdmZip(source).getEntry("unused.png")).not.to.equal(null);
   });
 
+  it("saves legacy null cards without changing source archive", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const source = join(homeDir, "legacy.linka");
+    const target = join(homeDir, "saved.linka");
+    const validAudioCard = {
+      ...baseConfig().pages![0].cards[0],
+      imagePath: "image.png",
+      audioPath: "voice.mp3"
+    };
+    const config: ConfigFile = JSON.parse(
+      JSON.stringify({
+        version: "2.0",
+        columns: 1,
+        rows: 1,
+        cards: [null, validAudioCard]
+      })
+    );
+    writeLinka(source, config, {
+      "image.png": Buffer.from("image bytes"),
+      "voice.mp3": Buffer.from("audio bytes")
+    });
+    const original = readFileSync(source);
+
+    expect(await storage.saveSet(source, target, config)).to.equal(undefined);
+
+    const cards = readConfig(target).pages!.flatMap((page) => page.cards);
+    expect(cards).to.have.length(1);
+    expect(cards).not.to.include(null);
+    expect(cards[0]).to.include(validAudioCard);
+    expect(storage.getImage(target, cards[0].imagePath ?? "")?.toString()).to.equal("image bytes");
+    expect(storage.getAudio(target, cards[0].audioPath ?? "")?.toString()).to.equal("audio bytes");
+    expect(readFileSync(source)).to.deep.equal(original);
+  });
+
   it("keeps editor media available across saves and can reuse previously unreferenced audio", async () => {
     const homeDir = createHomeDir();
     const storage = await createStorage(homeDir);

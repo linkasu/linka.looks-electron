@@ -22,7 +22,8 @@ function regular(file, maximum) {
   return stat;
 }
 
-function approval(file) {
+function approval(file, target) {
+  const darwin = target !== "win32-x64";
   regular(file, 1024 * 1024);
   const value = JSON.parse(fs.readFileSync(file, "utf8"));
   assert(
@@ -30,15 +31,29 @@ function approval(file) {
     "approved releaseTag required"
   );
   assert(
-    hex(value.modelSha256) && hex(value.binaries?.["win32-x64"]),
-    "approved model and Windows hashes required"
+    hex(value.modelSha256) && hex(value.binaries?.[target]),
+    "approved model and target hashes required"
   );
+  const downloadLimits = { ...limits };
+  if (darwin) {
+    assert.equal(value.releaseTag, "base-ru-v1", "Darwin requires base-ru-v1");
+    assert.deepEqual(Object.keys(value.binaries), [target], "one explicit Darwin target required");
+    assert(
+      Number.isSafeInteger(value.runtimeBytes) &&
+        value.runtimeBytes > 0 &&
+        value.runtimeBytes <= limits["lp-electron.exe"],
+      "invalid approved runtime size"
+    );
+    delete downloadLimits["lp-electron.exe"];
+  } else {
+    assert.equal(value.runtimeBytes, undefined, "Windows approval cannot contain offline runtime");
+  }
   assert.deepEqual(
     Object.keys(value.downloads || {}).sort(),
-    Object.keys(limits).sort(),
-    "four approved downloads required"
+    Object.keys(downloadLimits).sort(),
+    "exact approved downloads required"
   );
-  for (const [name, maximum] of Object.entries(limits)) {
+  for (const [name, maximum] of Object.entries(downloadLimits)) {
     const entry = value.downloads[name];
     assert(
       entry &&
@@ -59,11 +74,12 @@ function approval(file) {
     value.modelSha256,
     "model approval disagreement"
   );
-  assert.equal(
-    value.downloads["lp-electron.exe"].sha256,
-    value.binaries["win32-x64"],
-    "binary approval disagreement"
-  );
+  if (!darwin)
+    assert.equal(
+      value.downloads["lp-electron.exe"].sha256,
+      value.binaries["win32-x64"],
+      "binary approval disagreement"
+    );
   return value;
 }
 
@@ -132,32 +148,77 @@ async function download(entry, file) {
   }
 }
 
-async function validate(root, manifest) {
+async function verifyFile(file, entry, maximum) {
+  assert.equal(regular(file, maximum).size, entry.bytes, `resource size mismatch: ${file}`);
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  assert.equal(hash.digest("hex"), entry.sha256, `resource hash mismatch: ${file}`);
+}
+
+function outside(file, directory) {
+  const relative = path.relative(directory, fs.realpathSync(file));
+  assert(
+    relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative),
+    "trusted approval and runtime input must be outside packaged resources"
+  );
+}
+
+async function validate(root, manifest, target) {
   const directory = path.join(root, "predictor-resources");
+  const darwin = target !== "win32-x64";
+  const entries = { ...manifest.downloads };
+  if (darwin)
+    entries["lp-electron"] = { bytes: manifest.runtimeBytes, sha256: manifest.binaries[target] };
   assert(fs.lstatSync(directory).isDirectory(), "predictor-resources must not be a symlink");
   assert.deepEqual(
     fs.readdirSync(directory).sort(),
-    Object.keys(limits).sort(),
+    Object.keys(entries).sort(),
     "unexpected or missing resources; refusing to overwrite local files"
   );
-  for (const [name, entry] of Object.entries(manifest.downloads)) {
+  for (const [name, entry] of Object.entries(entries)) {
     const file = path.join(directory, name);
-    assert.equal(regular(file, limits[name]).size, entry.bytes, `resource size mismatch: ${name}`);
-    const hash = createHash("sha256");
-    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
-    assert.equal(hash.digest("hex"), entry.sha256, `resource hash mismatch: ${name}`);
+    await verifyFile(file, entry, limits[name] || limits["lp-electron.exe"]);
   }
-  architecture(path.join(directory, "lp-electron.exe"), "win32", "x64");
+  const binary = path.join(directory, darwin ? "lp-electron" : "lp-electron.exe");
+  if (darwin) assert(fs.statSync(binary).mode & 0o111, "missing macOS executable bit");
+  architecture(binary, ...target.split("-"));
 }
 
-async function stage(root, approvalPath = path.join(root, "build/predictor-approval.json")) {
+async function stage(root, approvalPath, target = "win32-x64", runtimeFile) {
+  assert(
+    ["win32-x64", "darwin-arm64", "darwin-x64"].includes(target),
+    `unsupported predictor target: ${target}`
+  );
+  const darwin = target !== "win32-x64";
+  if (darwin) {
+    assert(
+      typeof approvalPath === "string" && typeof runtimeFile === "string",
+      "Darwin requires explicit approval and offline runtime input"
+    );
+  } else {
+    assert.equal(runtimeFile, undefined, "Windows cannot use offline runtime input");
+  }
   root = fs.realpathSync(root);
-  approvalPath = path.resolve(approvalPath);
-  const manifest = approval(approvalPath); // Validate every approval field before any network or staging.
+  approvalPath = path.resolve(approvalPath ?? path.join(root, "build/predictor-approval.json"));
+  const manifest = approval(approvalPath, target); // Validate every approval field before network or staging.
   const destination = path.join(root, "predictor-resources");
+  const canonicalDestination = fs.existsSync(destination)
+    ? fs.realpathSync(destination)
+    : destination;
+  outside(approvalPath, canonicalDestination);
+  if (darwin) {
+    // The caller must qualify artifact origin before issuing this trusted approval.
+    outside(runtimeFile, canonicalDestination);
+    await verifyFile(
+      runtimeFile,
+      { bytes: manifest.runtimeBytes, sha256: manifest.binaries[target] },
+      limits["lp-electron.exe"]
+    );
+    architecture(runtimeFile, ...target.split("-"));
+  }
   try {
     fs.lstatSync(destination);
-    await validate(root, manifest);
+    await validate(root, manifest, target);
     return;
   } catch (error) {
     if (error.code !== "ENOENT" || fs.existsSync(destination)) throw error;
@@ -169,7 +230,12 @@ async function stage(root, approvalPath = path.join(root, "build/predictor-appro
     fs.mkdirSync(prepared);
     for (const [name, entry] of Object.entries(manifest.downloads))
       await download(entry, path.join(prepared, name));
-    await validate(owned, manifest);
+    if (darwin) {
+      const binary = path.join(prepared, "lp-electron");
+      fs.copyFileSync(runtimeFile, binary, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(binary, 0o755);
+    }
+    await validate(owned, manifest, target);
     // POSIX rename replaces empty directories; Windows directory rename refuses existing targets.
     if (process.platform !== "win32") {
       fs.mkdirSync(destination);
@@ -186,11 +252,30 @@ async function stage(root, approvalPath = path.join(root, "build/predictor-appro
 if (require.main === module) {
   Promise.resolve()
     .then(() => {
+      const args = process.argv.slice(2);
+      const root = path.resolve(__dirname, "../..");
+      if (args.length) {
+        const usage =
+          "usage: --target darwin-arm64|darwin-x64 --approval ABS_PATH --runtime ABS_PATH";
+        assert.equal(args.length, 6, usage);
+        const options = {};
+        for (let i = 0; i < args.length; i += 2) {
+          assert(["--target", "--approval", "--runtime"].includes(args[i]), usage);
+          assert(!Object.hasOwn(options, args[i]), usage);
+          options[args[i]] = args[i + 1];
+        }
+        assert(["darwin-arm64", "darwin-x64"].includes(options["--target"]), usage);
+        assert(
+          path.isAbsolute(options["--approval"]) && path.isAbsolute(options["--runtime"]),
+          "explicit approval/runtime paths must be absolute"
+        );
+        return stage(root, options["--approval"], options["--target"], options["--runtime"]);
+      }
       assert(
         process.platform === "win32" && process.arch === "x64",
         "4.x packaging supports only Windows x64; macOS remains frozen at 3.3.1"
       );
-      return stage(path.resolve(__dirname, "../.."));
+      return stage(root);
     })
     .catch((error) => {
       console.error(`Approved predictor staging BLOCKED: ${error.message}`);
