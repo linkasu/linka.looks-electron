@@ -1,0 +1,120 @@
+[
+  {
+    "number": 292,
+    "package": "esbuild",
+    "vulnerableRange": ">= 0.27.3, < 0.28.1",
+    "ghsa": "GHSA-g7r4-m6w7-qqqr"
+  },
+  {
+    "number": 456,
+    "package": "@vitest/mocker",
+    "vulnerableRange": ">= 2.1.0, < 4.1.11",
+    "ghsa": "GHSA-82fw-gwwq-j7x9"
+  },
+  {
+    "number": 467,
+    "package": "vitest",
+    "vulnerableRange": ">= 2.1.0, < 4.1.11",
+    "ghsa": "GHSA-82fw-gwwq-j7x9"
+  },
+  {
+    "number": 557,
+    "package": "@vitest/mocker",
+    "vulnerableRange": ">= 2.1.0-beta.7, < 4.1.12",
+    "ghsa": "GHSA-qxg6-89mg-rqv8"
+  },
+  {
+    "number": 584,
+    "package": "smol-toml",
+    "vulnerableRange": "<= 1.8.0",
+    "ghsa": "GHSA-r4xh-jqrq-34v2"
+  },
+  {
+    "number": 595,
+    "package": "postcss-selector-parser",
+    "vulnerableRange": ">= 7.0.0, < 7.1.6",
+    "ghsa": "GHSA-rj75-hqrm-r3gf"
+  },
+  {
+    "number": 606,
+    "package": "minimatch",
+    "vulnerableRange": ">= 7.0.0, < 11.0.1",
+    "ghsa": "GHSA-g3hv-75wg-m249"
+  },
+  {
+    "number": 619,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.22, < 8.0.0",
+    "ghsa": "GHSA-25mm-r35j-6hgm"
+  },
+  {
+    "number": 623,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.22, < 8.0.0",
+    "ghsa": "GHSA-98v3-7xjr-fg83"
+  },
+  {
+    "number": 624,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.22, < 8.0.0",
+    "ghsa": "GHSA-6wwr-g865-f46r"
+  },
+  {
+    "number": 627,
+    "package": "minimatch",
+    "vulnerableRange": ">= 7.4.0, <= 11.0.7",
+    "ghsa": "GHSA-c859-jr93-m5j4"
+  },
+  {
+    "number": 629,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.5, < 8.0.0",
+    "ghsa": "GHSA-3wwj-8j6r-q339"
+  },
+  {
+    "number": 630,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.5, < 8.0.0",
+    "ghsa": "GHSA-4pf9-5fpx-xmr6"
+  },
+  { "number": 631, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-gvrf-jx37-rjv5" },
+  { "number": 632, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-hqgx-p3r3-2cfg" },
+  {
+    "number": 633,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.5, < 8.0.0",
+    "ghsa": "GHSA-jmj2-9c5q-vw73"
+  },
+  { "number": 634, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-mhqm-9wj8-w7r4" },
+  { "number": 637, "package": "tar", "vulnerableRange": "< 8.0.2", "ghsa": "GHSA-7c32-79xj-j3jp" },
+  { "number": 638, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-ffhw-4r4q-5cwv" },
+  { "number": 639, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-mpg7-vg3p-wc3m" },
+  {
+    "number": 640,
+    "package": "tar",
+    "vulnerableRange": ">= 7.0.0, < 8.0.0",
+    "ghsa": "GHSA-p96f-8xj2-g85p"
+  },
+  { "number": 641, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-qv2w-fc3h-pm27" },
+  {
+    "number": 642,
+    "package": "tar",
+    "vulnerableRange": ">= 7.5.0, < 8.0.0",
+    "ghsa": "GHSA-rgjp-p5j7-w36x"
+  },
+  { "number": 643, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-wpwg-r92p-fjjh" },
+  { "number": 682, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-343g-5v7x-x325" },
+  { "number": 683, "package": "tar", "vulnerableRange": "< 8.0.0", "ghsa": "GHSA-5qxq-cgm8-6j7r" },
+  {
+    "number": 690,
+    "package": "vite",
+    "vulnerableRange": ">= 7.0.0, < 7.3.8",
+    "ghsa": "GHSA-p4f5-76q4-ffq7"
+  },
+  {
+    "number": 704,
+    "package": "postcss-selector-parser",
+    "vulnerableRange": ">= 7.0.0, < 7.1.8",
+    "ghsa": "GHSA-67xj-gfww-g738"
+  }
+]
