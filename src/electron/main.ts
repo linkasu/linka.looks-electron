@@ -1,6 +1,7 @@
 import { app, protocol } from "electron";
 import { join } from "node:path";
 import { mkdirSync, readFileSync } from "node:fs";
+import { reportStartupImportFailure } from "./startupFailure";
 
 if (process.env.IS_TEST === "1" && process.env.TEST_USER_DATA_DIR) {
   app.setPath("userData", process.env.TEST_USER_DATA_DIR);
@@ -63,5 +64,8 @@ if (process.env.PRINT_APP_VERSION === "1") {
       })
       .catch(() => app.quit());
 } else if (process.env.IS_TEST === "1" || app.requestSingleInstanceLock()) {
-  void import("./looksMain").catch(() => app.exit(1));
+  void import("./looksMain").catch((error: unknown) => {
+    reportStartupImportFailure(error);
+    app.exit(1);
+  });
 } else app.quit();

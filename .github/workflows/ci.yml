@@ -186,7 +186,7 @@ jobs:
       - name: Bubble backend synthetic checks (no SDK or device execution)
         run: npm run bubble:backend:check
       - name: Windows Bubble IPC and ACL integration (no device)
-        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts --testTimeout=30000
+        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts src/electron/tests/unit/bubble-bootstrap.spec.ts --testTimeout=30000
       - name: Hosted PR SDK process self-checks (no app or device)
         if: github.event_name == 'pull_request'
         env:
@@ -294,7 +294,7 @@ jobs:
       - name: Bubble backend synthetic checks (no SDK or device execution)
         run: npm run bubble:backend:check
       - name: Windows Bubble IPC and ACL integration (no device)
-        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts --testTimeout=30000
+        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts src/electron/tests/unit/bubble-bootstrap.spec.ts --testTimeout=30000
       - name: Cold Microsoft runtime signature checks (no installer execution)
         run: node --test scripts/ci/provision-bubble-runtime.test.cjs
       - name: Windows SDK process negative controls (no device)
@@ -322,11 +322,7 @@ jobs:
       - name: Load native modules with packaged Windows Electron (no hardware access)
         env:
           ELECTRON_RUN_AS_NODE: "1"
-        run: |
-          & "dist/win-unpacked/LINKa. смотри.exe" node_modules/@linkasu/tobii-electron/native/tobiifree-native/scripts/smoke-test.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "dist/win-unpacked/LINKa. смотри.exe" -e 'const assert=require("node:assert/strict"); assert.equal(typeof require("usb").getDeviceList,"function");'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: node scripts/ci/windows-native-smoke.cjs
       - name: Plain executable startup
         timeout-minutes: 2
         run: node scripts/ci/plain-app-startup.mjs
