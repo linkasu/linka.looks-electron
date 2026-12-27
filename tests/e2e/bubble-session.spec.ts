@@ -12,8 +12,32 @@ import {
   readTestBubbleState
 } from "./helpers";
 
+test("Bubble state keeps the main sender while a hidden image window exists", async () => {
+  test.skip(!["win32", "darwin"].includes(process.platform), "Bubble requires Windows or macOS");
+  const context = createE2EContext();
+  const app = await launchTestElectron(context);
+  let helperId: number | undefined;
+  try {
+    await firstTestWindow(app);
+    helperId = await app.evaluate(async ({ BrowserWindow }) => {
+      const helper = new BrowserWindow({
+        show: false,
+        webPreferences: { nodeIntegration: false, contextIsolation: true }
+      });
+      await helper.loadURL("data:text/html,<title>Image fixture</title>");
+      return helper.id;
+    });
+    expect((await readTestBubbleState(app)).ok).toBe(true);
+  } finally {
+    if (helperId !== undefined)
+      await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.destroy(), helperId);
+    await app.close();
+    cleanupE2EContext(context);
+  }
+});
+
 test("Bubble survives main exit, reattaches without duplication, and stops with fixture cleanup", async () => {
-  test.skip(process.platform !== "win32", "The independent Bubble agent is a Windows feature");
+  test.skip(!["win32", "darwin"].includes(process.platform), "Bubble requires Windows or macOS");
   test.setTimeout(90000);
   const context = createE2EContext();
   const directory = join(context.userDataDir, "bubble-agent");
@@ -34,7 +58,7 @@ test("Bubble survives main exit, reattaches without duplication, and stops with 
     expect(initial.state?.instanceId).toBeTruthy();
     const appRoot = await app.evaluate(({ app }) => app.getAppPath());
     const installationId = createHash("sha256")
-      .update(resolve(appRoot).toLowerCase())
+      .update(process.platform === "win32" ? resolve(appRoot).toLowerCase() : resolve(appRoot))
       .digest("hex");
     control = await connectBubbleControl(
       directory,

@@ -18,26 +18,28 @@ const {
   updateConfirmation
 } = require("./real-upgrade-contract.cjs");
 
-test("upgrade cleanup controls only a verified candidate's scoped Bubble without leaking credentials", (t) => {
+test("upgrade cleanup controls only the verified baseline or candidate's scoped Bubble without leaking credentials", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bubble-upgrade-cleanup-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const exe = path.join(root, "LINKa. смотри.exe");
   const profile = path.join(root, "profile");
   const endpointFile = path.join(profile, "bubble-agent", "endpoint.json");
   fs.mkdirSync(path.dirname(endpointFile), { recursive: true });
-  fs.writeFileSync(exe, "reviewed candidate bytes");
-  const result = { installedExecutable: { new: digest(fs.readFileSync(exe)) } };
+  fs.writeFileSync(exe, "reviewed baseline bytes");
+  const result = { installedExecutable: { old: digest(fs.readFileSync(exe)) } };
   const calls = [];
   const source = fs.readFileSync(path.join(__dirname, "real-upgrade.cjs"), "utf8");
   const start = source.indexOf("function systemEnvironment()");
   const end = source.indexOf("function ownedProcesses(");
   assert(start >= 0 && end > start);
-  const stop = vm.runInNewContext(source.slice(start, end) + "; stopOwnedBubble", {
+  const context = {
     assert,
     fs,
     path,
     profile,
     exe,
+    work: root,
+    launchedExecutable: exe,
     result,
     digest,
     Buffer,
@@ -50,7 +52,8 @@ test("upgrade cleanup controls only a verified candidate's scoped Bubble without
       }
     },
     execFileSync: (...args) => calls.push(args)
-  });
+  };
+  const stop = vm.runInNewContext(source.slice(start, end) + "; stopOwnedBubble", context);
   stop();
   assert.equal(calls.length, 0);
   fs.writeFileSync(endpointFile, JSON.stringify({ installationId: "another installation" }));
@@ -66,9 +69,36 @@ test("upgrade cleanup controls only a verified candidate's scoped Bubble without
   assert.equal(calls[0][2].env.SystemRoot, "C:\\Windows");
   assert.equal(calls[0][2].env.GH_TOKEN, undefined);
   assert.equal(calls[0][2].env.NODE_OPTIONS, undefined);
+  const oldHash = result.installedExecutable.old;
+  delete result.installedExecutable.old;
+  assert.throws(stop, /Only a verified installed/);
+  result.installedExecutable.old = oldHash;
+  fs.writeFileSync(exe, "reviewed candidate bytes");
+  result.installedExecutable.new = digest(fs.readFileSync(exe));
+  stop();
+  assert.equal(calls.length, 2);
+  fs.writeFileSync(exe, "reviewed baseline bytes");
+  assert.throws(stop, /changed/);
   fs.writeFileSync(exe, "unverified replacement");
-  assert.throws(stop, /candidate changed/);
-  assert.equal(calls.length, 1);
+  assert.throws(stop, /changed/);
+  assert.equal(calls.length, 2);
+  const reader = path.join(root, "historical-reader", path.basename(exe));
+  fs.mkdirSync(path.dirname(reader));
+  fs.writeFileSync(reader, "reviewed baseline bytes");
+  context.launchedExecutable = reader;
+  const readerInstallationId = digest(
+    Buffer.from(path.resolve(path.dirname(reader), "resources", "app.asar").toLowerCase())
+  );
+  fs.writeFileSync(endpointFile, JSON.stringify({ installationId: readerInstallationId }));
+  fs.writeFileSync(exe, "reviewed candidate bytes");
+  stop();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2][0], reader);
+  fs.writeFileSync(reader, "unverified replacement");
+  assert.throws(stop, /changed/);
+  context.launchedExecutable = path.join(root, "unrelated.exe");
+  assert.throws(stop, /owned installation/);
+  assert.equal(calls.length, 3);
 });
 
 test("pinned baseline keeps explicit confirmation for both historical and current updater UI", () => {

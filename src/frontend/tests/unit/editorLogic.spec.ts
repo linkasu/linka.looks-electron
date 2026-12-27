@@ -20,6 +20,7 @@ import {
   isValidMatchPage,
   resetSelectedCard,
   resetSelectedCardSpan,
+  serializeEditorConfig,
   toggleMatchLink,
   toggleSelectedCardMerge
 } from "@/frontend/utils/editorLogic";
@@ -27,6 +28,52 @@ import {
 const expect = chai.expect;
 
 describe("editorLogic", () => {
+  it("tracks category references and header changes in the editor dirty snapshot", () => {
+    const config = {
+      version: "3.0",
+      withoutSpace: false,
+      pages: [
+        normalizePage({
+          mode: "categories",
+          rows: 1,
+          columns: 1,
+          cards: [
+            { id: "header", cardType: CardType.AudioCard, categoryId: "a", categoryHeader: true },
+            { id: "item", cardType: CardType.AudioCard, categoryId: "a" }
+          ]
+        })
+      ]
+    };
+    const before = serializeEditorConfig(config);
+    config.pages[0].cards[1].categoryId = "b";
+    expect(serializeEditorConfig(config)).not.to.equal(before);
+    config.pages[0].cards[1].categoryId = "a";
+    config.pages[0].cards[1].categoryHeader = true;
+    expect(serializeEditorConfig(config)).not.to.equal(before);
+  });
+
+  it("tracks sequence order changes in the editor dirty snapshot", () => {
+    const config = {
+      version: "3.0",
+      withoutSpace: false,
+      pages: [
+        normalizePage({
+          mode: "sequence",
+          rows: 1,
+          columns: 2,
+          cards: [1, 2].map((sequenceOrder) => ({
+            id: `step${sequenceOrder}`,
+            cardType: CardType.AudioCard,
+            sequenceOrder
+          }))
+        })
+      ]
+    };
+    const before = serializeEditorConfig(config);
+    config.pages[0].cards[0].sequenceOrder = 3;
+    expect(serializeEditorConfig(config)).not.to.equal(before);
+  });
+
   it("validates audio cards by image and title", () => {
     expect(isValidEditorCard({ id: "1", cardType: CardType.AudioCard })).to.equal(false);
     expect(

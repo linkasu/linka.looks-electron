@@ -7,6 +7,7 @@
     :aria-label="cardLabel"
     :title="cardLabel"
   >
+    <span v-if="stepNumber" class="sequence-step" aria-hidden="true">{{ stepNumber }}</span>
     <div v-if="dot" class="dot" aria-label="Есть связь" />
     <v-icon v-if="card.cardType === CardTypes.NewCard"> mdi-plus </v-icon>
     <div v-else class="content">
@@ -51,6 +52,7 @@ interface ISetGridButtonProps {
   disabled?: boolean;
   eyeDisabled?: boolean;
   preview?: boolean;
+  stepNumber?: number;
 }
 
 const props = withDefaults(defineProps<ISetGridButtonProps>(), {
@@ -65,7 +67,8 @@ const cardLabel = computed(() => {
   if (props.card.cardType === CardType.NewCard) return "Добавить карточку";
   if (props.card.cardType === CardType.SpaceCard) return "Пробел";
   if (props.card.cardType === CardType.EmptyCard) return "Пустая карточка";
-  return props.card.title || "Карточка без названия";
+  const title = props.card.title || "Карточка без названия";
+  return props.stepNumber ? `${title}. Шаг ${props.stepNumber}` : title;
 });
 const store = useStore();
 const image: Ref<string | null> = ref("");
@@ -77,7 +80,10 @@ const clearfixRef: Ref<Element | null> = ref(null);
 
 watch(() => props.card, onCardPropUpdated, { deep: true, immediate: true });
 
-onUnmounted(clearImage);
+onUnmounted(() => {
+  loadId++;
+  clearImage();
+});
 
 const animation = computed(() => {
   return store.state.button.animation;
@@ -154,6 +160,19 @@ function createStaticImage(url: string) {
 </script>
 
 <style scoped>
+.sequence-step {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  padding: 4px 10px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+  font-size: 24px;
+  font-weight: 700;
+}
+
 .content {
   height: 100%;
   display: grid;

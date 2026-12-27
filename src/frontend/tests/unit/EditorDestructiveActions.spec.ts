@@ -183,10 +183,12 @@ describe("Editor destructive actions", () => {
     ).mockReturnValue(new DOMRect(0, 0, 900, 300));
     await wrapper.get(".generate-text").trigger("click");
     await flushPromises();
-    expect(storageService.createImageFromText).toHaveBeenCalledWith("test.linka", "Кот", {
-      width: 900,
-      height: 300
-    });
+    expect(storageService.createImageFromText).toHaveBeenCalledWith(
+      "test.linka",
+      "Кот",
+      { width: 900, height: 300 },
+      "single-line"
+    );
     expect(store.state.editor.pages[0].cards[0].imagePath).toBe("generated.png");
   });
 

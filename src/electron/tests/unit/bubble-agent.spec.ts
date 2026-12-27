@@ -26,7 +26,10 @@ vi.mock("electron", async () => {
   return {
     app,
     screen: { getPrimaryDisplay: () => ({ bounds: { width: 1920, height: 1080 } }) },
-    nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+    nativeImage: {
+      createFromPath: () => ({ isEmpty: () => false }),
+      createFromNamedImage: () => ({ isEmpty: () => false })
+    },
     Menu: { buildFromTemplate: (items: unknown) => items },
     Tray: class {
       setToolTip = vi.fn();
@@ -71,6 +74,15 @@ vi.mock("../../bubble/overlayWindow", async () => {
 });
 vi.mock("../../bubble/trackerProcess", () => ({
   BubbleTrackerProcess: class {
+    constructor() {
+      mocks.sources.push(this);
+    }
+    request = vi.fn(async () => ({ protocol: 1, status: "connecting", errorCode: null }));
+    stop = vi.fn(async () => {});
+  }
+}));
+vi.mock("../../bubble/darwinTracker", () => ({
+  DarwinBubbleTracker: class {
     constructor() {
       mocks.sources.push(this);
     }

@@ -8,7 +8,10 @@ import { connectBubbleControl } from "./controlChannel";
 import type { BubbleChange, BubbleResult, BubbleSnapshot } from "../../common/bubble/contract";
 
 export function bubbleInstallationId() {
-  return createHash("sha256").update(resolve(app.getAppPath()).toLowerCase()).digest("hex");
+  const directory = resolve(app.getAppPath());
+  return createHash("sha256")
+    .update(process.platform === "win32" ? directory.toLowerCase() : directory)
+    .digest("hex");
 }
 
 function launchLooks(args: string[]) {
@@ -166,12 +169,17 @@ export class BubbleClient {
   }
 }
 
-export function registerBubbleClient(owner: BrowserWindow, rendererUrl: string) {
-  if (process.platform !== "win32") return;
+export function registerBubbleClient(
+  owner: BrowserWindow,
+  rendererUrl: string,
+  isInstallingUpdate: () => boolean = () => false
+) {
+  if (!["win32", "darwin"].includes(process.platform)) return;
   const baseUrl = new URL(rendererUrl).href.split("#")[0];
   const client = new BubbleClient(join(app.getPath("userData"), "bubble-agent"), (state) => {
     if (!owner.isDestroyed()) owner.webContents.send("bubble:state", state);
-    if (state.errorCode === "UPDATE_PREPARING") setImmediate(() => app.quit());
+    if (state.errorCode === "UPDATE_PREPARING" && !isInstallingUpdate())
+      setImmediate(() => app.quit());
   });
   const startup = client.connect(true).catch(() => undefined);
   const authorized = (event: IpcMainInvokeEvent) =>
@@ -203,15 +211,14 @@ export function registerBubbleClient(owner: BrowserWindow, rendererUrl: string) 
   });
 }
 
-export async function prepareBubbleUpdate() {
+export async function prepareBubbleUpdate(directory = app.getPath("userData")) {
+  let stopped!: () => void;
+  const shutdown = new Promise<void>((resolveStopped) => {
+    stopped = resolveStopped;
+  });
   let connection: Awaited<ReturnType<typeof connectBubbleControl>>;
   try {
-    connection = await connectBubbleControl(
-      app.getPath("userData"),
-      bubbleInstallationId(),
-      () => {},
-      () => {}
-    );
+    connection = await connectBubbleControl(directory, bubbleInstallationId(), () => {}, stopped);
   } catch (error) {
     if (["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code || "")) return;
     throw error;
@@ -219,6 +226,13 @@ export async function prepareBubbleUpdate() {
   try {
     const result = await connection.request("prepare-update");
     if (!result.ok) throw new Error("UPDATE_PREPARE_FAILED");
+    await new Promise<void>((resolveStopped, reject) => {
+      const timer = setTimeout(() => reject(new Error("AGENT_STOP_TIMEOUT")), 10000);
+      void shutdown.then(() => {
+        clearTimeout(timer);
+        resolveStopped();
+      });
+    });
   } finally {
     connection.close();
   }

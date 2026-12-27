@@ -1,33 +1,40 @@
-// A02 source review only; existing release-artifacts verification still owns accepted bytes.
+// Clean production audit bound to exact source and payload; artifact verification owns accepted bytes.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { createHash } = require("node:crypto");
 
 const nodes = {
-  archiver: { "node_modules/archiver": "5.3.2" },
-  "archiver-utils": {
-    "node_modules/archiver-utils": "2.1.0",
-    "node_modules/zip-stream/node_modules/archiver-utils": "3.0.4"
-  },
-  "readdir-glob": { "node_modules/readdir-glob": "1.1.3" },
-  "zip-stream": { "node_modules/zip-stream": "4.1.1" },
+  archiver: { "node_modules/archiver": "8.0.0" },
+  "readdir-glob": { "node_modules/readdir-glob": "4.0.0" },
+  "zip-stream": { "node_modules/zip-stream": "7.0.5" },
   minimatch: {
-    "node_modules/minimatch": "3.1.5",
-    "node_modules/readdir-glob/node_modules/minimatch": "5.1.9"
+    "node_modules/readdir-glob/node_modules/minimatch": "11.0.13"
   },
-  glob: { "node_modules/glob": "7.2.3" }
+  "electron-updater": { "node_modules/electron-updater": "6.8.11" },
+  semver: {
+    "node_modules/@electron/get/node_modules/semver": "7.8.6",
+    "node_modules/conf/node_modules/semver": "7.8.6",
+    "node_modules/electron-updater/node_modules/semver": "7.8.6"
+  }
 };
 const tobiiArchive = {
   resolved:
-    "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.17/linkasu-tobii-electron-0.2.17.tgz",
+    "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz",
   integrity:
-    "sha512-LqhUCB90euN/QR/aGY9A+mP7j7Wq8no2qrxN682JvrxV7oP8IQx/9/VxU6u3cAe6DFHbi39J3R+N0swgLrjmgQ==",
-  size: 1157232,
-  sha256: "10a66998baa78e273a5d33ce183f2a18d22bd660561dcd07e5662d5cfc292fb2"
+    "sha512-yufRSOOczxIdcYAornz3TytKRfCQf+FbD8ZuqrS9qj02sPJrr1xs8hy2pMtUphwP9s+gVqLXEXoDxACmGbeg0w==",
+  size: 1166652,
+  sha256: "998f0e7c2e4653f3a089ba6b9987d0b13bf167a295837c010703c706a955c337"
 };
 const nativeSourcePath =
   "node_modules/@linkasu/tobii-electron/native/tobiifree-native/package.json";
-const excludedProduction = ["node-gyp", "make-fetch-happen", "cacache", "@linka/tobiifree-native"];
+const excludedProduction = [
+  "node-gyp",
+  "make-fetch-happen",
+  "cacache",
+  "@linka/tobiifree-native",
+  "archiver-utils",
+  "glob"
+];
 const versions = Object.fromEntries(
   Object.entries(nodes).map(([name, entries]) => [name, Object.values(entries)])
 );
@@ -44,12 +51,9 @@ for (const name of [
   "@vue/shared"
 ])
   versions[name] = ["3.5.44"];
-versions["@linkasu/tobii-electron"] = ["0.2.17"];
+versions["@linkasu/tobii-electron"] = ["0.2.20"];
 versions["node-gyp-build"] = ["4.8.4"];
 versions.usb = ["2.17.0"];
-const advisories = {
-  "https://github.com/advisories/GHSA-g3hv-75wg-m249": ["minimatch", "<11.0.1"]
-};
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function verify({ inventory, audit, provenance, lock }) {
@@ -104,26 +108,7 @@ function verify({ inventory, audit, provenance, lock }) {
   assert(audit.vulnerabilities && typeof audit.vulnerabilities === "object");
   const findings = Object.entries(audit.vulnerabilities);
   assert.equal(audit.metadata.vulnerabilities.total, findings.length, "incomplete audit");
-  for (const [name, finding] of findings) {
-    assert(Object.hasOwn(nodes, name), `unreviewed finding: ${name}`);
-    assert.equal(finding.name, name);
-    assert.equal(finding.severity, "moderate", "unreviewed severity");
-    assert(finding.nodes.length > 0 && finding.via.length > 0, "incomplete finding");
-    for (const path of finding.nodes) {
-      assert(Object.hasOwn(nodes[name], path), `unreviewed audit node: ${path}`);
-      assert.equal(packages[path]?.version, nodes[name][path], "audit/lock mismatch");
-    }
-    for (const via of finding.via) {
-      if (typeof via === "string") assert(Object.hasOwn(nodes, via), "unreviewed advisory chain");
-      else {
-        assert(Object.hasOwn(advisories, via.url), "unreviewed advisory");
-        assert.deepEqual([via.dependency, via.range], advisories[via.url]);
-        assert.equal(via.name, via.dependency);
-        assert.equal(via.name, name, "advisory attached to different finding");
-        assert.equal(via.severity, "moderate");
-      }
-    }
-  }
+  assert.equal(findings.length, 0, "production vulnerabilities must be fixed, not waived");
   assert.equal(inventory.packaged.length, 1, "Windows candidate inventory required");
   const sourceSubpackages = [];
   for (const bundle of inventory.packaged) {
@@ -145,7 +130,7 @@ function verify({ inventory, audit, provenance, lock }) {
             (parent) =>
               parent.path === "node_modules/@linkasu/tobii-electron/package.json" &&
               parent.name === "@linkasu/tobii-electron" &&
-              parent.version === "0.2.17"
+              parent.version === "0.2.20"
           ),
           "source subpackage missing pinned packaged parent"
         );

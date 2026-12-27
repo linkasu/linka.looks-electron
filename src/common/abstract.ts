@@ -1,6 +1,6 @@
 import { ConfigFile } from "@/common/interfaces/ConfigFile";
 import { Directory } from "@/common/interfaces/Directory";
-import type { TextImageSize } from "@/common/textImageLayout";
+import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 
 export abstract class ICloudStorage {
   static getMethods(): Array<keyof ICloudStorage> {
@@ -45,7 +45,8 @@ export abstract class ICloudStorage {
   abstract createImageFromText(
     path: string,
     text: string,
-    size?: TextImageSize
+    size?: TextImageSize,
+    mode?: TextImageMode
   ): Promise<string | null>;
   abstract createAudioFromText(path: string, text: string, voice: string): Promise<string | null>;
   abstract defaultToTemp(file: string): string | Promise<string>;

@@ -9,14 +9,14 @@ vi.mock("vue-router", () => ({
   useRouter: () => ({ push })
 }));
 
-function mountQuiz(read = true) {
+function mountQuiz(read = true, mode: "quiz" | "sequence" | "categories" = "quiz", page = 0) {
   const config: ConfigFile = {
     version: "3.0",
     withoutSpace: false,
     quizReadQuestion: read,
     pages: ["Первый вопрос", "Второй вопрос"].map((question) => ({
       id: question,
-      mode: "quiz",
+      mode,
       rows: 1,
       columns: 1,
       cards: [],
@@ -24,7 +24,7 @@ function mountQuiz(read = true) {
     }))
   };
   return shallowMount(QuizOutputLine, {
-    props: { config, page: 0, errors: 0, waitingForNext: false },
+    props: { config, page, errors: 0, waitingForNext: false },
     global: {
       stubs: {
         VLayout: { template: "<div><slot /></div>" },
@@ -41,6 +41,43 @@ function mountQuiz(read = true) {
 beforeEach(() => {
   speak.mockReset().mockResolvedValue(undefined);
   push.mockReset().mockResolvedValue(undefined);
+});
+
+it.each(["quiz", "sequence", "categories"] as const)(
+  "restores the completion dialog when mounting an already finished %s",
+  (mode) => {
+    const wrapper = mountQuiz(false, mode, 2);
+    const dialogs = wrapper.findAllComponents({ name: "VDialog" });
+    expect(dialogs[0].props("modelValue")).toBe(true);
+    expect(dialogs[1].props("modelValue")).toBe(false);
+    expect(wrapper.emitted("dialog")?.at(-1)).toEqual([true]);
+    expect(speak).not.toHaveBeenCalled();
+    wrapper.unmount();
+  }
+);
+
+it("uses sequence instructions and completion feedback instead of quiz wording", async () => {
+  const wrapper = mountQuiz(false, "sequence");
+  expect(wrapper.text()).toContain("Выберите карточки в правильном порядке");
+  wrapper.findAllComponents({ name: "VDialog" })[1].vm.$emit("update:modelValue", false);
+  await flushPromises();
+  expect(speak).toHaveBeenCalledWith("Начинаем последовательность");
+  await wrapper.setProps({ page: 2, errors: 1 });
+  expect(wrapper.findAllComponents({ name: "VDialog" })[0].props("modelValue")).toBe(true);
+  expect(speak).toHaveBeenCalledWith("Задание завершено. Количество ошибок: 1");
+  wrapper.unmount();
+});
+
+it("uses category instructions and completion feedback instead of quiz wording", async () => {
+  const wrapper = mountQuiz(false, "categories");
+  expect(wrapper.text()).toContain("Выберите предмет, затем его категорию");
+  wrapper.findAllComponents({ name: "VDialog" })[1].vm.$emit("update:modelValue", false);
+  await flushPromises();
+  expect(speak).toHaveBeenCalledWith("Начинаем распределение");
+  await wrapper.setProps({ page: 2, errors: 1 });
+  expect(wrapper.findAllComponents({ name: "VDialog" })[0].props("modelValue")).toBe(true);
+  expect(speak).toHaveBeenCalledWith("Задание завершено. Количество ошибок: 1");
+  wrapper.unmount();
 });
 
 it("treats outside/Escape dismissal of the start dialog as starting the quiz", async () => {

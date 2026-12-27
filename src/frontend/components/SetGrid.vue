@@ -2,22 +2,11 @@
   <div
     class="grid"
     :class="{
-      'grid--no-pagination': !showPagination,
-      'grid--no-controls': !showPagination && !showExitButton,
-      'grid--split-controls': showPagination && showExitButton
+      'grid--no-controls': !showPagination,
+      'grid--sequence': currentPage.mode === 'sequence'
     }"
   >
     <div class="left-grid">
-      <eye-button
-        v-if="showExitButton"
-        color="accent"
-        :disabled="interactionBlocked"
-        aria-label="Вернуться к наборам"
-        @click="$router.back()"
-      >
-        <v-icon>mdi-folder-outline</v-icon>
-        <span class="control-label">К наборам</span>
-      </eye-button>
       <eye-button
         v-if="showPagination"
         color="accent"
@@ -42,6 +31,11 @@
         v-for="placement in visiblePlacements"
         :key="placement.card.id"
         :card="placement.card"
+        :step-number="
+          currentPage.mode === 'sequence' && matchedCardIds.includes(placement.card.id)
+            ? matchedCardIds.indexOf(placement.card.id) + 1
+            : undefined
+        "
         :file="file"
         :disabled="interactionBlocked || isCardDisabled(placement.card)"
         :aria-pressed="selectedCardId === placement.card.id"
@@ -95,18 +89,17 @@ interface ISetGridProps {
   config: ConfigFile;
   file: string;
   page: number;
-  showExitButton?: boolean;
   matchedCardIds?: string[];
   selectedCardId?: string | null;
   interactionBlocked?: boolean;
   answerCardId?: string | null;
   answerCorrect?: boolean;
+  sequenceCards?: Card[];
 }
 
 const store = useStore();
 
 const props = withDefaults(defineProps<ISetGridProps>(), {
-  showExitButton: false,
   matchedCardIds: () => [],
   selectedCardId: null
 });
@@ -123,7 +116,7 @@ const currentPageIndex = computed(() => {
 });
 
 const currentPage = computed<SetPage>(() => {
-  return normalizePage(
+  const page = normalizePage(
     props.config.pages?.[currentPageIndex.value] ?? {
       mode: "standard",
       columns: 3,
@@ -131,6 +124,9 @@ const currentPage = computed<SetPage>(() => {
       cards: []
     }
   );
+  return page.mode === "sequence" && props.sequenceCards
+    ? { ...page, cards: props.sequenceCards }
+    : page;
 });
 
 const placements = computed(() => getCardGridPlacements(currentPage.value));
@@ -165,6 +161,7 @@ const showPagination = computed(() => {
   return (
     store.state.button.pageTurnMode !== "hidden" &&
     currentPage.value.mode !== "quiz" &&
+    currentPage.value.mode !== "sequence" &&
     totalPages.value > 1
   );
 });
@@ -207,6 +204,7 @@ function cardPosition(index: number) {
 function isCardDisabled(card: Card): boolean {
   return (
     matchedCardIds.value.includes(card.id) ||
+    (currentPage.value.mode === "sequence" && card.cardType !== CardType.AudioCard) ||
     card.cardType === CardType.EmptyCard ||
     card.cardType === CardType.NewCard
   );
@@ -221,19 +219,11 @@ function isCardDisabled(card: Card): boolean {
   height: 100%;
   min-height: 0;
 }
-.grid--no-pagination {
-  grid-template-columns: 1fr 9fr;
-}
 .grid--no-controls {
   grid-template-columns: minmax(0, 1fr);
 }
 .grid--no-controls .left-grid {
   display: none;
-}
-.control-label {
-  display: block;
-  margin-top: 8px;
-  font-size: clamp(12px, 1.2vw, 18px);
 }
 .cards {
   display: grid;
@@ -247,13 +237,6 @@ function isCardDisabled(card: Card): boolean {
   display: grid;
   grid-template-columns: 1fr;
   min-height: 0;
-}
-.grid--split-controls .left-grid,
-.grid--split-controls .right-grid {
-  grid-template-rows: minmax(0, 2fr) minmax(0, 10fr);
-}
-.grid--split-controls .right-grid > button {
-  grid-row: 2;
 }
 .left-grid > button,
 .right-grid > button {
@@ -293,6 +276,9 @@ function isCardDisabled(card: Card): boolean {
 }
 .matched {
   background: rgb(var(--v-theme-accent));
+}
+.grid--sequence .matched::after {
+  content: none;
 }
 .matched::after {
   content: "✓";

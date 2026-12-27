@@ -127,6 +127,7 @@ const store = createStore<LINKaStore>({
     },
     explorer: {
       page: 0,
+      interactionBlocked: false,
       config: undefined
     },
     layoutSettings: {
@@ -145,6 +146,9 @@ const store = createStore<LINKaStore>({
   },
 
   mutations: {
+    explorer_interactionBlocked(state, blocked: boolean) {
+      state.explorer.interactionBlocked = blocked;
+    },
     set_load_invalidate(state, owner?: number) {
       if (owner === undefined || owner === state.setLoadRevision) state.setLoadRevision++;
     },
