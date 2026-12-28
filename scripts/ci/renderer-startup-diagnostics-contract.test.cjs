@@ -255,23 +255,25 @@ test("helper hooks precede legacy screenshot; original waits and manual workflow
   assert.ok(capture < helper.indexOf("await window.screenshot("));
   assert.ok(helper.includes('waitFor({ state: "visible", timeout: 20000 })'));
   assert.ok(helper.includes("waitForURL(/#\\/(?:%C2%A7|§)$/, { timeout: 20000 })"));
-  const workflow = readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8").split(
-    "\n  renderer-startup-diagnostic:\n"
-  )[1];
-  assert.ok(workflow, "separate diagnostic job");
-  for (const text of [
-    "if: github.event_name == 'workflow_dispatch'",
-    "persist-credentials: false",
-    "windows-2022",
-    'native: "true"',
-    "npm run build",
-    'E2E_RENDERER_STARTUP_DIAGNOSTICS: "1"',
-    "if: always()",
-    "retention-days: 3",
-    "path: test-results/",
-    "node --test scripts/ci/renderer-startup-diagnostics-contract.test.cjs",
-    "npx --no-install playwright test tests/e2e/functional-parity.spec.ts --grep '^functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure"
-  ])
-    assert.ok(workflow.includes(text), text);
-  assert.doesNotMatch(workflow, /continue-on-error|GITHUB_ACTIONS:|E2E_ALLOW_VISIBLE_DESKTOP/);
+  for (const newline of ["\n", "\r\n"]) {
+    const workflow = readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8")
+      .replace(/\r?\n/g, newline)
+      .split(/\r?\n {2}renderer-startup-diagnostic:\r?\n/)[1];
+    assert.ok(workflow, "separate diagnostic job");
+    for (const text of [
+      "if: github.event_name == 'workflow_dispatch'",
+      "persist-credentials: false",
+      "windows-2022",
+      'native: "true"',
+      "npm run build",
+      'E2E_RENDERER_STARTUP_DIAGNOSTICS: "1"',
+      "if: always()",
+      "retention-days: 3",
+      "path: test-results/",
+      "node --test scripts/ci/renderer-startup-diagnostics-contract.test.cjs",
+      "npx --no-install playwright test tests/e2e/functional-parity.spec.ts --grep '^functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure"
+    ])
+      assert.ok(workflow.includes(text), text);
+    assert.doesNotMatch(workflow, /continue-on-error|GITHUB_ACTIONS:|E2E_ALLOW_VISIBLE_DESKTOP/);
+  }
 });
