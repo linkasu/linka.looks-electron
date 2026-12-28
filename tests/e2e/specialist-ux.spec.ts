@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AdmZip from "adm-zip";
-import { mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   cleanupE2EContext,
@@ -182,6 +182,29 @@ test("specialist preparation: sets, card editing, settings and communication", a
       await expect(page.getByLabel("Режим страницы", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Закрыть настройки набора", exact: true }).click();
       await expect(settings).toBeFocused();
+
+      await page.goto(`${devServerUrl}/#/set/§${name}`);
+      await expect(page.locator(".grid > .cards > .eyebtn")).toHaveCount(3);
+      const setPath = join(context.homeDir, name);
+      const savedSet = readFileSync(setPath);
+      await page.getByRole("button", { name: "Инструменты помощника", exact: true }).click();
+      await page.getByRole("button", { name: "Удалить набор", exact: true }).click();
+      const confirmation = page.getByRole("dialog").filter({
+        has: page.getByText("Набор будет перемещён в корзину.", { exact: true })
+      });
+      await expect(confirmation).toBeVisible();
+      await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
+      await expect(confirmation).toBeHidden();
+      expect(readFileSync(setPath)).toEqual(savedSet);
+      await expect(page.locator(".grid > .cards > .eyebtn")).toHaveCount(3);
+      expect(decodeURIComponent(new URL(page.url()).hash)).toBe(`#/set/§${name}`);
+
+      await page.getByRole("button", { name: "Удалить набор", exact: true }).click();
+      await confirmation.getByRole("button", { name: "Удалить набор", exact: true }).click();
+      await expect(page).toHaveURL(/#\/(?:%C2%A7|§)$/);
+      await expect(page.locator(".folder-grid")).toBeVisible();
+      await expect(tools).toHaveCount(0);
+      expect(existsSync(setPath)).toBe(false);
     }
   } finally {
     await app.close();
