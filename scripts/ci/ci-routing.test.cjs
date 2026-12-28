@@ -301,6 +301,40 @@ test("YAML execution contract: stable aggregate, no path skip and one Windows pr
   );
 });
 
+test("Windows build alone receives the read-only contributors token without a failure bypass", () => {
+  const source = fs.readFileSync(".github/workflows/ci.yml", "utf8");
+  const workflow = yaml.parse(source);
+  const build = workflow.jobs.windows.steps.find(
+    (step) => step.name === "One Windows build (installer only for packaging inputs)"
+  );
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.doesNotMatch(JSON.stringify(workflow.env || {}), /GH_TOKEN|GITHUB_TOKEN|github\.token/);
+  assert.deepEqual(build.env, {
+    PACKAGING: "${{ needs.route.outputs.packaging }}",
+    GH_TOKEN: "${{ github.token }}"
+  });
+  assert.equal(build["continue-on-error"], undefined);
+  assert.equal(
+    build.run,
+    [
+      "args=(--win --x64 -p never)",
+      'if [[ "$PACKAGING" != true ]]; then args+=(--dir); fi',
+      'npm run electron:build -- "${args[@]}"',
+      ""
+    ].join("\n")
+  );
+  for (const job of Object.values(workflow.jobs)) {
+    assert.equal(job.permissions, undefined);
+    assert.doesNotMatch(JSON.stringify(job.env || {}), /GH_TOKEN|GITHUB_TOKEN|github\.token/);
+    assert.equal(job["continue-on-error"], undefined);
+    for (const step of job.steps || []) {
+      if (step !== build)
+        assert.doesNotMatch(JSON.stringify(step), /GH_TOKEN|GITHUB_TOKEN|github\.token/);
+    }
+  }
+  assert.doesNotMatch(source, /GITHUB_ENV/);
+});
+
 test("shared setup only rebuilds the approved lifecycle whitelist", () => {
   const action = yaml.parse(fs.readFileSync(".github/actions/setup-app/action.yml", "utf8"));
   assert.deepEqual(Object.keys(action.inputs), ["node-version", "native", "working-directory"]);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AdmZip from "adm-zip";
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { observeTextImageOperation } from "./text-image-operation";
 import {
   cleanupE2EContext,
@@ -238,6 +238,102 @@ for (const [span, mode] of [1, 3].flatMap((span) =>
     }
   });
 }
+
+test("text-image IPC preserves a damaged archive and retries after restoring its valid bytes", async () => {
+  const context = createE2EContext();
+  const setName = "text-image-retry.linka";
+  const file = join(context.homeDir, setName);
+  const audio = Buffer.from("existing audio asset");
+  writeLinkaSet(
+    context.homeDir,
+    setName,
+    {
+      version: "3.0",
+      withoutSpace: false,
+      pages: [
+        {
+          id: "page-1",
+          mode: "standard",
+          columns: 1,
+          rows: 1,
+          cards: [
+            {
+              id: "target",
+              cardType: 0,
+              title: "Исходная карточка",
+              imagePath: "old.png",
+              audioPath: "voice.mp3"
+            }
+          ]
+        }
+      ]
+    },
+    { "old.png": oldImage, "voice.mp3": audio }
+  );
+  const validBytes = readFileSync(file);
+  const originalConfig = new AdmZip(validBytes).readFile("config.json");
+  const app = await launchTestElectron(context);
+  try {
+    const window = await firstTestWindow(app);
+    const siblings = readdirSync(context.homeDir).sort();
+    const createImage = () =>
+      window.evaluate(
+        async ({ service, path, text }) => {
+          const { storageService } = await import(service);
+          return storageService.createImageFromText(path, text);
+        },
+        {
+          service: "/src/frontend/services/card-storage-service.ts",
+          path: file,
+          text: "Привет 🌍"
+        }
+      );
+    const damagedBytes = validBytes.subarray(0, 12);
+    writeFileSync(file, damagedBytes);
+
+    await expect(createImage()).rejects.toThrow();
+    expect(readFileSync(file)).toEqual(damagedBytes);
+    expect(readdirSync(context.homeDir).sort()).toEqual(siblings);
+
+    writeFileSync(file, validBytes);
+    const entry = await createImage();
+    expect(entry).toMatch(/\.png$/);
+    const zip = new AdmZip(file);
+    const png = zip.readFile(entry ?? "");
+    expect(png).not.toBeNull();
+    expect(png!.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const decoded = await app.evaluate(({ nativeImage }, bytes) => {
+      const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+      return { empty: image.isEmpty(), size: image.getSize() };
+    }, Array.from(png!));
+    expect(decoded).toEqual({ empty: false, size: { width: 1024, height: 1024 } });
+    expect(zip.readFile("config.json")).toEqual(originalConfig);
+    expect(zip.readFile("old.png")).toEqual(oldImage);
+    expect(zip.readFile("voice.mp3")).toEqual(audio);
+    expect(
+      zip
+        .getEntries()
+        .map((item) => item.entryName)
+        .sort()
+    ).toEqual(["config.json", "old.png", "voice.mp3", entry].sort());
+    expect(readdirSync(context.homeDir).sort()).toEqual(siblings);
+
+    await window.goto(`${devServerUrl}/#/set/§${setName}`);
+    await expect(
+      window.getByRole("button", { name: "Исходная карточка", exact: true })
+    ).toBeVisible();
+    await window.reload();
+    await expect(
+      window.getByRole("button", { name: "Исходная карточка", exact: true })
+    ).toBeVisible();
+  } finally {
+    try {
+      await app.close();
+    } finally {
+      cleanupE2EContext(context);
+    }
+  }
+});
 
 async function observeGeneration(window: Page) {
   await window.evaluate(
