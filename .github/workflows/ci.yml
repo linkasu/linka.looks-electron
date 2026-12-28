@@ -391,9 +391,16 @@ jobs:
       - name: Synthetic renderer diagnostic contracts
         run: node --test scripts/ci/renderer-startup-diagnostics-contract.test.cjs
       - run: npm run build
+      - name: Verify original hidden-mode discovery before launching Electron
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-results
+          npx --no-install playwright test 'functional-parity\.spec\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure --list | tee test-results/renderer-startup-discovery.txt
+          node -e 'const a=require("node:assert/strict");const lines=require("node:fs").readFileSync("test-results/renderer-startup-discovery.txt","utf8").split(/\r?\n/);const tests=lines.filter(line=>line.includes(" › "));a.equal(tests.length,10);for(const line of tests)a.match(line.trim(),/^functional-parity\.spec\.ts:139:7 › functional parity: settings restart and input preserve hidden$/);a.ok(lines.includes("Total: 10 tests in 1 file"))'
       - name: Original hidden-mode restart scenario (diagnostic evidence only)
         run: >-
-          npx --no-install playwright test tests/e2e/functional-parity.spec.ts --grep '^functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure
+          npx --no-install playwright test 'functional-parity\.spec\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure
       - name: Renderer diagnostic evidence (not a main CI verdict)
         if: always()
         uses: actions/upload-artifact@v4

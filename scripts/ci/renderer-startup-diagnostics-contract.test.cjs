@@ -255,6 +255,8 @@ test("helper hooks precede legacy screenshot; original waits and manual workflow
   assert.ok(capture < helper.indexOf("await window.screenshot("));
   assert.ok(helper.includes('waitFor({ state: "visible", timeout: 20000 })'));
   assert.ok(helper.includes("waitForURL(/#\\/(?:%C2%A7|§)$/, { timeout: 20000 })"));
+  const command =
+    "npx --no-install playwright test 'functional-parity\\.spec\\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure";
   for (const newline of ["\n", "\r\n"]) {
     const workflow = readFileSync(join(__dirname, "../../.github/workflows/ci.yml"), "utf8")
       .replace(/\r?\n/g, newline)
@@ -271,9 +273,23 @@ test("helper hooks precede legacy screenshot; original waits and manual workflow
       "retention-days: 3",
       "path: test-results/",
       "node --test scripts/ci/renderer-startup-diagnostics-contract.test.cjs",
-      "npx --no-install playwright test tests/e2e/functional-parity.spec.ts --grep '^functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure"
+      command
     ])
       assert.ok(workflow.includes(text), text);
+    const discovery = `${command} --list | tee test-results/renderer-startup-discovery.txt`;
+    assert.ok(workflow.includes(discovery));
+    assert.ok(
+      workflow.indexOf(discovery) <
+        workflow.indexOf("Original hidden-mode restart scenario (diagnostic evidence only)")
+    );
+    assert.ok(workflow.includes("set -euo pipefail"));
+    assert.ok(workflow.includes("a.equal(tests.length,10)"));
+    assert.ok(
+      workflow.includes(
+        "/^functional-parity\\.spec\\.ts:139:7 › functional parity: settings restart and input preserve hidden$/"
+      )
+    );
+    assert.ok(workflow.includes('a.ok(lines.includes("Total: 10 tests in 1 file"))'));
     assert.doesNotMatch(workflow, /continue-on-error|GITHUB_ACTIONS:|E2E_ALLOW_VISIBLE_DESKTOP/);
   }
 });
