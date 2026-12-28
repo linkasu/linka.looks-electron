@@ -14,10 +14,14 @@ import {
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
 import type { BubbleResult } from "../../src/common/bubble/contract";
 import { connectBubbleControl } from "../../src/electron/bubble/controlChannel";
 import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
+const { attachRendererStartupDiagnostics, captureRendererStartupDiagnostics } = createRequire(
+  __filename
+)("./renderer-startup-diagnostics.cjs");
 
 export const devServerUrl = process.env.E2E_DEV_SERVER_URL || "http://127.0.0.1:5174";
 // A main-only quit does not guarantee immediate fixed-port reuse on Windows.
@@ -149,6 +153,11 @@ export async function launchTestElectron(
       VITE_DEV_SERVER_URL: executablePath ? "" : devServerUrl
     }
   });
+  attachRendererStartupDiagnostics(
+    app,
+    (name: string) => test.info().outputPath(name),
+    devServerUrl
+  );
   const wrapped = await withTestBubbleCleanup(app, context);
   if (!realTracker) {
     try {
@@ -238,6 +247,7 @@ export async function firstTestWindow(electronApp: ElectronApplication): Promise
     await window.locator(".root").waitFor({ state: "visible", timeout: 20000 });
     await window.waitForURL(/#\/(?:%C2%A7|§)$/, { timeout: 20000 });
   } catch (error) {
+    await captureRendererStartupDiagnostics(electronApp, window);
     console.error("E2E_STARTUP_DIAGNOSTIC", {
       url: window.url(),
       errors,

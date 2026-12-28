@@ -373,3 +373,31 @@ jobs:
           REQUIRED: ${{ needs.route.outputs.required }}
           NEEDS: ${{ toJSON(needs) }}
         run: node -e 'require("./scripts/ci/ci-routing.cjs").assertRequired(JSON.parse(process.env.REQUIRED), JSON.parse(process.env.NEEDS))'
+
+  renderer-startup-diagnostic:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      E2E_RENDERER_STARTUP_DIAGNOSTICS: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          native: "true"
+      - name: Synthetic renderer diagnostic contracts
+        run: node --test scripts/ci/renderer-startup-diagnostics-contract.test.cjs
+      - run: npm run build
+      - name: Original hidden-mode restart scenario (diagnostic evidence only)
+        run: >-
+          npx --no-install playwright test tests/e2e/functional-parity.spec.ts --grep '^functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure
+      - name: Renderer diagnostic evidence (not a main CI verdict)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-startup-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 3
