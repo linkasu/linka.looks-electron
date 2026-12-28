@@ -377,7 +377,7 @@ jobs:
   renderer-startup-diagnostic:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       E2E_RENDERER_STARTUP_DIAGNOSTICS: "1"
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -395,12 +395,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p test-results
-          npx --no-install playwright test 'functional-parity\.spec\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure --list | tee test-results/renderer-startup-discovery.txt
-          node -e 'const a=require("node:assert/strict");const lines=require("node:fs").readFileSync("test-results/renderer-startup-discovery.txt","utf8").split(/\r?\n/);const tests=lines.filter(line=>line.includes(" › "));a.equal(tests.length,10);for(const line of tests)a.match(line.trim(),/^functional-parity\.spec\.ts:139:7 › functional parity: settings restart and input preserve hidden$/);a.ok(lines.includes("Total: 10 tests in 1 file"))'
+          npx --no-install playwright test 'functional-parity\.spec\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=100 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure --list | tee renderer-startup-discovery.txt
+          node -e 'const a=require("node:assert/strict");const lines=require("node:fs").readFileSync("renderer-startup-discovery.txt","utf8").split(/\r?\n/);const tests=lines.filter(line=>line.includes(" › "));a.equal(tests.length,100);for(const line of tests)a.match(line.trim(),/^functional-parity\.spec\.ts:139:7 › functional parity: settings restart and input preserve hidden$/);a.ok(lines.includes("Total: 100 tests in 1 file"))'
       - name: Original hidden-mode restart scenario (diagnostic evidence only)
+        id: renderer-scenario
         run: >-
-          npx --no-install playwright test 'functional-parity\.spec\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=10 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure
+          npx --no-install playwright test 'functional-parity\.spec\.ts$' --grep 'functional parity: settings restart and input preserve hidden$' --repeat-each=100 --max-failures=1 --workers=1 --retries=0 --reporter=list --trace=retain-on-failure
+      - name: Verify renderer evidence completeness and retain preflight
+        if: always()
+        run: node scripts/ci/check-renderer-startup-evidence.cjs renderer-startup-discovery.txt test-results "${{ steps.renderer-scenario.outcome }}"
       - name: Renderer diagnostic evidence (not a main CI verdict)
         if: always()
         uses: actions/upload-artifact@v4

@@ -23,7 +23,9 @@ function attachRendererStartupDiagnostics(app, outputPath, devServerUrl, env = p
     };
     const pages = new WeakSet();
     let pageCount = 0;
-    let captured = false;
+    let captureTask;
+    let finalization;
+    let domEvidence = { domCapture: "not-requested" };
     function localPath(raw) {
       if (typeof raw !== "string" || raw.length > 4096) return "local-other";
       let url;
@@ -48,7 +50,7 @@ function attachRendererStartupDiagnostics(app, outputPath, devServerUrl, env = p
       return "local-other";
     }
     function event(kind, fields = {}) {
-      if (state.events.length === 160) {
+      if (state.events.length === 1024) {
         state.droppedEvents = Math.min(1000000, state.droppedEvents + 1);
         return;
       }
@@ -78,7 +80,7 @@ function attachRendererStartupDiagnostics(app, outputPath, devServerUrl, env = p
         const path = localPath(request.url());
         if (!path) return;
         event("request", { path });
-        if (state.pending.size < 80) state.pending.set(request, { path, status: 0 });
+        if (state.pending.size < 512) state.pending.set(request, { path, status: 0 });
         else state.droppedPending = Math.min(1000000, state.droppedPending + 1);
       });
       on("response", (response) => {
@@ -125,57 +127,69 @@ function attachRendererStartupDiagnostics(app, outputPath, devServerUrl, env = p
         )
       );
     };
-    collectors.set(app, {
-      async capture(page) {
-        captured = true;
-        let timer;
-        try {
-          const result = await Promise.race([
-            Promise.resolve()
-              .then(() =>
-                page.evaluate(() => ({
-                  readyState: document.readyState,
-                  rootCount: document.querySelectorAll(".root").length,
-                  appCount: document.querySelectorAll("#app").length,
-                  scriptCount: document.scripts.length,
-                  stylesheetCount: document.querySelectorAll('link[rel="stylesheet"], style').length
-                }))
-              )
-              .then((dom) => ({
-                domCapture: "captured",
-                dom: {
-                  readyState: ["loading", "interactive", "complete"].includes(dom.readyState)
-                    ? dom.readyState
-                    : "unknown",
-                  rootCount: count(dom.rootCount),
-                  appCount: count(dom.appCount),
-                  scriptCount: count(dom.scriptCount),
-                  stylesheetCount: count(dom.stylesheetCount)
-                }
+    async function capture(page) {
+      let timer;
+      try {
+        const result = await Promise.race([
+          Promise.resolve()
+            .then(() =>
+              page.evaluate(() => ({
+                readyState: document.readyState,
+                rootCount: document.querySelectorAll(".root").length,
+                appCount: document.querySelectorAll("#app").length,
+                scriptCount: document.scripts.length,
+                stylesheetCount: document.querySelectorAll('link[rel="stylesheet"], style').length
               }))
-              .catch(() => ({ domCapture: "unavailable" })),
-            new Promise((resolve) => {
-              timer = setTimeout(() => resolve({ domCapture: "timeout" }), 1000);
-            })
-          ]);
-          write(result);
-        } finally {
-          clearTimeout(timer);
-        }
+            )
+            .then((dom) => ({
+              domCapture: "captured",
+              dom: {
+                readyState: ["loading", "interactive", "complete"].includes(dom.readyState)
+                  ? dom.readyState
+                  : "unknown",
+                rootCount: count(dom.rootCount),
+                appCount: count(dom.appCount),
+                scriptCount: count(dom.scriptCount),
+                stylesheetCount: count(dom.stylesheetCount)
+              }
+            }))
+            .catch(() => ({ domCapture: "unavailable" })),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve({ domCapture: "timeout" }), 1000);
+          })
+        ]);
+        domEvidence = result;
+        write({ ...domEvidence, finalized: false });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    function finalize() {
+      return (finalization ??= (async () => {
+        await captureTask?.catch(() => {});
+        write({ ...domEvidence, finalized: true });
+      })().catch(() => {
+        // Diagnostics are best effort and must never mask close/test errors.
+      }));
+    }
+    collectors.set(app, {
+      capture(page) {
+        if (finalization) return finalization;
+        return (captureTask ??= capture(page));
       }
     });
     const context = app.context();
     context.on("page", observe);
     context.pages().forEach(observe);
-    app.on("close", () => {
-      if (!captured) {
-        try {
-          write({ domCapture: "not-requested" });
-        } catch {
-          /* Diagnostics are best effort. */
-        }
+    app.on("close", () => void finalize());
+    const close = app.close.bind(app);
+    app.close = async (...args) => {
+      try {
+        return await close(...args);
+      } finally {
+        await finalize();
       }
-    });
+    };
   } catch {
     // Diagnostics must not change launch or assertion outcomes.
   }
