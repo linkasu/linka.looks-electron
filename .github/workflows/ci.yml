@@ -307,6 +307,7 @@ jobs:
         shell: bash
         env:
           PACKAGING: ${{ needs.route.outputs.packaging }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=(--win --x64 -p never)
           if [[ "$PACKAGING" != true ]]; then args+=(--dir); fi
