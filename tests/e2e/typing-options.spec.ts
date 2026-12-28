@@ -8,7 +8,7 @@ import {
   mockExternalServices,
   withTestBubbleCleanup
 } from "./helpers";
-import { ownedProcessIds, remainingProcessIds } from "./process-census.cjs";
+import { createProcessCensusTracker, windowsProcessCensusCommand } from "./process-census.cjs";
 import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 
 for (const cycles of [2, 50]) {
@@ -43,6 +43,7 @@ for (const cycles of [2, 50]) {
     });
     const app = await withTestBubbleCleanup(application, context);
     const ownedPids = new Set<number>([app.process().pid!]);
+    const processTracker = createProcessCensusTracker(process.platform, app.process().pid!);
     const measurements = [];
     const dialogs: string[] = [];
     function readProcessCensus() {
@@ -50,22 +51,18 @@ for (const cycles of [2, 50]) {
       return process.platform === "win32"
         ? execFileSync(
             "powershell.exe",
-            [
-              "-NoProfile",
-              "-NonInteractive",
-              "-Command",
-              "$ErrorActionPreference = 'Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | Select-Object ProcessId,ParentProcessId)"
-            ],
+            ["-NoProfile", "-NonInteractive", "-Command", windowsProcessCensusCommand],
             options
           )
         : execFileSync("ps", ["-axo", "pid=,ppid="], options);
     }
     function recordProcesses() {
-      const liveOwned = ownedProcessIds(readProcessCensus(), process.platform, app.process().pid!);
+      const liveOwned = processTracker.observe(readProcessCensus());
       for (const pid of liveOwned) ownedPids.add(pid);
       return liveOwned;
     }
     try {
+      recordProcesses();
       const page = await app.firstWindow();
       page.on("dialog", (dialog) => {
         dialogs.push(`${dialog.type()}: ${dialog.message()}`);
@@ -153,7 +150,7 @@ for (const cycles of [2, 50]) {
       try {
         await app.close();
         await expect
-          .poll(() => remainingProcessIds(readProcessCensus(), process.platform, [...ownedPids]), {
+          .poll(() => processTracker.remaining(readProcessCensus()), {
             timeout: 10000
           })
           .toEqual([]);
@@ -168,6 +165,7 @@ for (const cycles of [2, 50]) {
               scope:
                 "built-file Electron, single process, tracker fixture, tiny predictor model; memory recorded without threshold",
               ownedPids: [...ownedPids],
+              ownedIdentities: processTracker.snapshot(),
               dialogs,
               measurements
             },
