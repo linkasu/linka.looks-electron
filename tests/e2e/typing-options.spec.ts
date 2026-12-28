@@ -9,6 +9,10 @@ import {
   withTestBubbleCleanup
 } from "./helpers";
 import { ownedProcessIds, remainingProcessIds } from "./process-census.cjs";
+import {
+  createProcessIdentityDiagnostics,
+  WINDOWS_IDENTITY_COMMAND
+} from "./process-identity-diagnostics.cjs";
 import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 
 for (const cycles of [2, 50]) {
@@ -43,10 +47,36 @@ for (const cycles of [2, 50]) {
     });
     const app = await withTestBubbleCleanup(application, context);
     const ownedPids = new Set<number>([app.process().pid!]);
+    const identityDiagnostics = createProcessIdentityDiagnostics({
+      platform: process.platform,
+      enabled: process.env.LINKA_PROCESS_IDENTITY_DIAGNOSTICS,
+      observerPid: process.pid
+    });
+    let afterClose = false;
     const measurements = [];
     const dialogs: string[] = [];
     function readProcessCensus() {
       const options = { encoding: "utf8" as const, timeout: 5000, windowsHide: true };
+      if (identityDiagnostics) {
+        try {
+          const census = identityDiagnostics.project(
+            execFileSync(
+              "powershell.exe",
+              ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_IDENTITY_COMMAND],
+              options
+            )
+          );
+          if (afterClose)
+            identityDiagnostics.record(
+              "after-close",
+              remainingProcessIds(census, process.platform, [...ownedPids])
+            );
+          return census;
+        } catch (error) {
+          identityDiagnostics.censusFailed();
+          throw error;
+        }
+      }
       return process.platform === "win32"
         ? execFileSync(
             "powershell.exe",
@@ -62,6 +92,7 @@ for (const cycles of [2, 50]) {
     }
     function recordProcesses() {
       const liveOwned = ownedProcessIds(readProcessCensus(), process.platform, app.process().pid!);
+      identityDiagnostics?.record("functional", liveOwned);
       for (const pid of liveOwned) ownedPids.add(pid);
       return liveOwned;
     }
@@ -152,12 +183,16 @@ for (const cycles of [2, 50]) {
     } finally {
       try {
         await app.close();
+        afterClose = true;
         await expect
           .poll(() => remainingProcessIds(readProcessCensus(), process.platform, [...ownedPids]), {
             timeout: 10000
           })
           .toEqual([]);
       } finally {
+        identityDiagnostics?.write(() =>
+          test.info().outputPath("process-identity-diagnostics.json")
+        );
         writeFileSync(
           test.info().outputPath("lifecycle-measurements.json"),
           JSON.stringify(

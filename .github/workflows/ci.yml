@@ -373,3 +373,62 @@ jobs:
           REQUIRED: ${{ needs.route.outputs.required }}
           NEEDS: ${{ toJSON(needs) }}
         run: node -e 'require("./scripts/ci/ci-routing.cjs").assertRequired(JSON.parse(process.env.REQUIRED), JSON.parse(process.env.NEEDS))'
+
+  process-identity-diagnostics:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      LINKA_PROCESS_IDENTITY_DIAGNOSTICS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          native: "true"
+      - name: Build original built-file and software predictor dependencies (unpacked only)
+        run: npm run electron:build -- --win --x64 --dir -p never
+      - name: Discover exactly ten original typing fifty-cycle cases, then run until first failure
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $selector = @('test', 'typing-options\.spec\.ts$', '--grep', 'eye typing route preserves the main BrowserWindow on enter, back and reenter \(50 cycles\)$', '--repeat-each=10', '--max-failures=1', '--retries=0', '--workers=1', '--reporter=list', '--trace=retain-on-failure', '--output=test-results/process-identity-diagnostics')
+          $preflight = Join-Path $env:RUNNER_TEMP 'process-identity-preflight.txt'
+          $listing = & node node_modules/@playwright/test/cli.js @selector --list 2>&1
+          $listExit = $LASTEXITCODE
+          $listing | Set-Content -Encoding utf8 $preflight
+          $listing | Write-Output
+          if ($listExit -ne 0) { throw 'Diagnostic discovery failed' }
+          $cases = @($listing | Where-Object { "$_" -match '^\s+.*typing-options\.spec\.ts:\d+:\d+\s+.+$' })
+          if ($cases.Count -ne 10) { throw 'Expected ten diagnostic cases' }
+          foreach ($case in $cases) {
+            if ("$case" -notmatch 'typing-options\.spec\.ts:\d+:\d+\s+› eye typing route preserves the main BrowserWindow on enter, back and reenter \(50 cycles\)$') {
+              throw 'Unexpected diagnostic case'
+            }
+          }
+          if (@($listing | Where-Object { "$_" -match '^Total: 10 tests in 1 file$' }).Count -ne 1) {
+            throw 'Unexpected diagnostic discovery total'
+          }
+          & node node_modules/@playwright/test/cli.js @selector
+          exit $LASTEXITCODE
+      - name: Preserve discovery outside Playwright output cleanup
+        if: always()
+        shell: pwsh
+        run: |
+          $preflight = Join-Path $env:RUNNER_TEMP 'process-identity-preflight.txt'
+          New-Item -ItemType Directory -Force test-results/process-identity-diagnostics/preflight | Out-Null
+          if (Test-Path $preflight) {
+            Copy-Item $preflight test-results/process-identity-diagnostics/preflight/discovery.txt
+          } else {
+            Set-Content test-results/process-identity-diagnostics/preflight/discovery.txt 'Discovery unavailable; diagnostic collection incomplete'
+          }
+      - name: Process identity evidence (software-only; not a root-cause verdict)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: process-identity-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/process-identity-diagnostics/
+          if-no-files-found: error
+          retention-days: 3
