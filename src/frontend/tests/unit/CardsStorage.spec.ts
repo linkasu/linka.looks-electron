@@ -184,6 +184,62 @@ describe("CardsStorage", () => {
     expect(readFileSync(source)).to.deep.equal(data);
   });
 
+  it("preserves a damaged text-image archive and retries after restoring its valid bytes", async () => {
+    const home = createHomeDir();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    const generateImage = vi.fn(async () => png);
+    vi.doMock("@/electron/utils/ImageFromText", () => ({
+      createImageFromText: generateImage
+    }));
+    try {
+      const storage = await createStorage(home);
+      const file = join(home, "text-image.linka");
+      const config = baseConfig();
+      config.pages![0].cards[0].imagePath = "existing.png";
+      config.pages![0].cards[0].audioPath = "voice.mp3";
+      const assets = {
+        "existing.png": png,
+        "voice.mp3": Buffer.from("existing audio")
+      };
+      writeLinka(file, config, assets);
+      const validBytes = readFileSync(file);
+      const originalConfig = new AdmZip(validBytes).readFile("config.json");
+      const before = readdirSync(home).sort();
+      const damagedBytes = validBytes.subarray(0, 12);
+      writeFileSync(file, damagedBytes);
+
+      await expectRejected(storage.createImageFromText(file, "Привет 🌍"));
+      expect(generateImage.mock.calls).to.have.length(1);
+      expect(readFileSync(file)).to.deep.equal(damagedBytes);
+      expect(readdirSync(home).sort()).to.deep.equal(before);
+
+      writeFileSync(file, validBytes);
+      const entry = await storage.createImageFromText(file, "Привет 🌍");
+      expect(generateImage.mock.calls).to.have.length(2);
+      expect(entry).to.match(/\.png$/);
+      const zip = new AdmZip(file);
+      expect(zip.readFile(entry ?? "")).to.deep.equal(png);
+      expect(storage.getImage(file, entry ?? "")).to.deep.equal(png);
+      expect(zip.readFile("config.json")).to.deep.equal(originalConfig);
+      expect(readConfig(file)).to.deep.equal(config);
+      expect(storage.getImage(file, "existing.png")).to.deep.equal(assets["existing.png"]);
+      expect(storage.getAudio(file, "voice.mp3")).to.deep.equal(assets["voice.mp3"]);
+      expect(
+        zip
+          .getEntries()
+          .map((item) => item.entryName)
+          .sort()
+      ).to.deep.equal(["config.json", "existing.png", "voice.mp3", entry].sort());
+      expect(readdirSync(home).sort()).to.deep.equal(before);
+    } finally {
+      vi.doUnmock("@/electron/utils/ImageFromText");
+      vi.resetModules();
+    }
+  });
+
   it("rejects extraction through an existing symlink entirely inside a temporary fixture", async () => {
     const home = createHomeDir();
     const storage = await createStorage(home);

@@ -234,11 +234,105 @@ describe("SetExplorer assistant tools", () => {
       .find((button) => button.text() === "Удалить набор" && !button.attributes("aria-label"))!;
     await confirm.trigger("click");
     await flushPromises();
-    expect(trash).toHaveBeenCalledWith("§§Игры.linka");
+    expect(trash).toHaveBeenCalledExactlyOnceWith("§§Игры.linka");
     expect(push).toHaveBeenCalledWith("/§");
     wrapper.unmount();
     expect(store.state.button.enabled).toBe(true);
     expect(store.state.ui.gazeSuspended).toBe(false);
+  });
+
+  it("cancels delete without trashing, navigating or changing the set", async () => {
+    const trash = vi.spyOn(storageService, "moveToTrash").mockResolvedValue(undefined);
+    const { wrapper, store } = mountAppbar();
+    const config = store.state.explorer.config;
+    const savedConfig = JSON.parse(JSON.stringify(config));
+    const title = wrapper.get("h1").text();
+    try {
+      await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
+      await wrapper.get("[aria-label='Удалить набор']").trigger("click");
+      expect(wrapper.text()).toContain("Набор будет перемещён в корзину");
+      await wrapper
+        .findAll("button")
+        .find((button) => button.text() === "Отмена")!
+        .trigger("click");
+      await flushPromises();
+      expect(trash).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+      expect(store.state.explorer.config).toBe(config);
+      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(wrapper.get("h1").text()).toBe(title);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("preserves the set while trash is pending or rejected and navigates only after a fulfilled retry", async () => {
+    let reject!: (reason: Error) => void;
+    let resolve!: () => void;
+    const trash = vi
+      .spyOn(storageService, "moveToTrash")
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_, fail) => {
+            reject = fail;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((finish) => {
+            resolve = finish;
+          })
+      );
+    const { wrapper, store } = mountAppbar();
+    const config = store.state.explorer.config;
+    const savedConfig = JSON.parse(JSON.stringify(config));
+    const title = wrapper.get("h1").text();
+    try {
+      await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
+      await wrapper.get("[aria-label='Удалить набор']").trigger("click");
+      const confirm = wrapper
+        .findAll("button")
+        .find((button) => button.text() === "Удалить набор" && !button.attributes("aria-label"))!;
+      await confirm.trigger("click");
+      await flushPromises();
+      expect(trash).toHaveBeenCalledExactlyOnceWith("§§Игры.linka");
+      expect(push).not.toHaveBeenCalled();
+      expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("true");
+      expect(store.state.explorer.config).toBe(config);
+      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(wrapper.get("h1").text()).toBe(title);
+
+      reject(new Error("trash unavailable"));
+      await flushPromises();
+      expect(wrapper.get("[role='alert']").text()).toContain("Не удалось");
+      expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("false");
+      expect(trash).toHaveBeenCalledTimes(1);
+      expect(push).not.toHaveBeenCalled();
+      expect(store.state.explorer.config).toBe(config);
+      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(wrapper.get("h1").text()).toBe(title);
+
+      await wrapper.get("[aria-label='Удалить набор']").trigger("click");
+      await confirm.trigger("click");
+      await flushPromises();
+      expect(trash).toHaveBeenCalledTimes(2);
+      expect(trash).toHaveBeenNthCalledWith(2, "§§Игры.linka");
+      expect(push).not.toHaveBeenCalled();
+      expect(wrapper.find("[role='alert']").exists()).toBe(false);
+      expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("true");
+      expect(store.state.explorer.config).toBe(config);
+      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(wrapper.get("h1").text()).toBe(title);
+
+      resolve();
+      await flushPromises();
+      expect(trash).toHaveBeenCalledTimes(2);
+      expect(push).toHaveBeenCalledExactlyOnceWith("/§");
+      expect(wrapper.find("[role='alert']").exists()).toBe(false);
+      expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("false");
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("serializes assistant actions, shows failure, and permits a retry", async () => {
