@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import SetSettings from "@/frontend/components/EditorView/SetSettings.vue";
 import LayoutSettingsPanel from "@/frontend/components/LayoutSettingsPanel.vue";
 import { CardType, normalizePage } from "@/common/interfaces/ConfigFile";
@@ -46,6 +46,8 @@ function mountScreen(screen: "SetSettings" | "LayoutSettingsPanel", columns = 5,
             "VToolbar",
             "VToolbarTitle",
             "VCardText",
+            "VCardTitle",
+            "VCardActions",
             "VCardSubtitle",
             "VForm",
             "VRow",
@@ -97,5 +99,33 @@ describe("page addressed by grid settings", () => {
     await columnsField().setValue("2");
     expect(titles(0)).toHaveLength(5);
     expect(titles(1)).toEqual(["1", "2"]);
+  });
+});
+
+describe("closing LayoutSettingsPanel", () => {
+  it("closes through the store and asks about hidden cards", async () => {
+    const { wrapper, store, columnsField } = mountScreen("LayoutSettingsPanel");
+    const close = vi.spyOn(store, "closeLayoutSettings");
+    await columnsField().setValue("3");
+    await wrapper.get(".btn_close").trigger("click");
+    await flushPromises();
+    expect(close).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain("Не поместились карточки: 2");
+    expect(store.layoutSettings.isOpened).toBe(true);
+  });
+
+  it("shows an error and stays open when saving fails", async () => {
+    const { wrapper, store } = mountScreen("LayoutSettingsPanel");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(store, "closeLayoutSettings")
+      .mockRejectedValueOnce(new Error("disk full"))
+      .mockResolvedValueOnce(true);
+    await wrapper.get(".btn_close").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[role='alert']").text()).toBe("Не удалось сохранить набор");
+    expect(store.layoutSettings.isOpened).toBe(true);
+    await wrapper.get(".btn_close").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[role='alert']").exists()).toBe(false);
   });
 });

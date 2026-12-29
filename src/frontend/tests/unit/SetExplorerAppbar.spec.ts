@@ -3,7 +3,7 @@ import { createLooksTestContext } from "./helpers/looksStore";
 import SetExplorerAppbar from "@/frontend/views/SetExplorerView.appbar.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
-import { CardType, type Card } from "@/common/interfaces/ConfigFile";
+import { CardType, normalizePage, type Card } from "@/common/interfaces/ConfigFile";
 import { NAME_TAKEN } from "@/common/utils/storageName";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
@@ -429,6 +429,44 @@ describe("SetExplorer assistant tools", () => {
     wrapper.unmount();
     await flushPromises();
     expect(save).toHaveBeenCalledOnce();
+  });
+
+  it("closes layout settings through the store", async () => {
+    const { wrapper, store } = mountAppbar();
+    const close = vi.spyOn(store, "closeLayoutSettings").mockResolvedValue(true);
+    const button = wrapper.get("[aria-label='Настройки отображения']");
+    await button.trigger("click");
+    await flushPromises();
+    expect(store.layoutSettings.isOpened).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+    await button.trigger("click");
+    await flushPromises();
+    expect(close).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it("skips the unmount save when cards are hidden", async () => {
+    const { wrapper, store } = mountAppbar();
+    const save = vi.spyOn(store, "saveEditor").mockResolvedValue(undefined);
+    store.updateEditor({
+      pages: [
+        normalizePage({
+          id: "page",
+          columns: 2,
+          rows: 1,
+          cards: [
+            { id: "1", cardType: CardType.AudioCard },
+            { id: "2", cardType: CardType.AudioCard }
+          ]
+        })
+      ]
+    });
+    store.resizeEditorPage(0, { columns: 1 });
+    store.layoutSettings.isOpened = true;
+    wrapper.unmount();
+    await flushPromises();
+    expect(save).not.toHaveBeenCalled();
+    expect(store.layoutSettings.isOpened).toBe(false);
   });
 
   it("releases only tools ownership on unmount and preserves an explicit user pause", async () => {

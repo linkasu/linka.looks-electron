@@ -152,6 +152,7 @@
           </v-card-actions>
         </v-card>
       </v-dialog>
+      <hidden-cards-dialog ref="hiddenCards" />
       <p v-if="operationError && !toolsDialog && !mergeDialog" role="alert">{{ operationError }}</p>
     </div>
   </v-app-bar>
@@ -162,6 +163,7 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import DeleteButton from "@/frontend/components/SetExplorer/DeleteButton.vue";
 import FolderButton from "@/frontend/components/SetExplorer/FolderButton.vue";
 import NotesButton from "@/frontend/components/SetExplorer/NotesButton.vue";
+import HiddenCardsDialog from "@/frontend/components/HiddenCardsDialog.vue";
 import GazePauseButton from "@/frontend/components/GazePauseButton.vue";
 import EyeButton from "@/frontend/components/EyeButton.vue";
 
@@ -181,6 +183,7 @@ const route = useRoute();
 const router = useRouter();
 const store = useLooksStore();
 const outputAtBottom = computed(() => store.ui.outputPosition === "bottom");
+const hiddenCards = ref<InstanceType<typeof HiddenCardsDialog>>();
 const toolsDialog = ref(false);
 const operationBusy = ref(false);
 const operationError = ref("");
@@ -279,8 +282,9 @@ const isSettingsOpened = computed(() => {
 
 async function toggleSettingsOpen() {
   await runOperation(async () => {
-    if (isSettingsOpened.value) await store.saveEditor();
-    store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
+    if (isSettingsOpened.value)
+      await store.closeLayoutSettings(async () => (await hiddenCards.value?.confirm()) ?? false);
+    else store.updateLayoutSettings({ isOpened: true });
   });
 }
 
@@ -366,7 +370,8 @@ onUnmounted(async () => {
   if (isSettingsOpened.value) {
     // Pending assistant work must not suppress the settings save on exit.
     try {
-      await store.saveEditor();
+      // Nobody can be asked any more, so the file keeps the cards that do not fit.
+      if (!store.hiddenCardCount) await store.saveEditor();
       store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
     } catch (error) {
       console.error(error);

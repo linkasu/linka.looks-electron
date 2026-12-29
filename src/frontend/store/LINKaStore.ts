@@ -13,7 +13,8 @@ interface KeyMap {
 export type Side = keyof KeyMap;
 export type PageTurnMode = "hidden" | "mouseOnly" | "mouseAndEyes";
 export type DwellIndicatorMode = "inward" | "circle";
-export type SetLoadRequest = string | { file: string; owner: number; withEditor?: boolean };
+export type SetLoadRequest =
+  string | { file: string; owner: number; withEditor?: boolean; keepPage?: boolean };
 export interface LINKaStore {
   setLoadRevision: number;
   pcHash: string;

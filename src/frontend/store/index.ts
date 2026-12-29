@@ -340,7 +340,10 @@ export const useLooksStore = defineStore("looks", () => {
         applyEditor(file, temp, editorConfig);
       }
       state.explorer.config = config;
-      state.explorer.page = 0;
+      const keepPage = typeof request !== "string" && request.keepPage;
+      state.explorer.page = keepPage
+        ? clampPageIndex(state.explorer.page, config.pages?.length ?? 0)
+        : 0;
       state.ui.outputLine = !config.directSet;
       return true;
     } catch (error) {
@@ -430,6 +433,24 @@ export const useLooksStore = defineStore("looks", () => {
       });
   }
 
+  /** Saves the set and closes the settings. Returns false when they stay open. */
+  async function closeLayoutSettings(confirm: () => Promise<boolean>): Promise<boolean> {
+    const owner = state.setLoadRevision;
+    const mode = state.editor.pages[state.explorer.page]?.mode;
+    // Reloading would restart an exercise in progress, so an unchanged one is only closed.
+    if ((mode !== "sequence" && mode !== "categories") || editorHasChanges.value) {
+      if (hiddenCardCount.value && !(await confirm())) return false;
+      if (owner !== state.setLoadRevision) return false;
+      await saveEditor();
+      if (owner !== state.setLoadRevision) return false;
+      const file = state.editor.current;
+      if (file && !(await loadExplorer({ file, owner: invalidateSetLoad(), keepPage: true })))
+        return false;
+    }
+    updateLayoutSettings({ isOpened: false });
+    return true;
+  }
+
   async function saveEditorAs(title: string): Promise<{ current: string; hasChanges: boolean }> {
     const source = state.editor.current;
     const owner = state.setLoadRevision;
@@ -504,6 +525,7 @@ export const useLooksStore = defineStore("looks", () => {
     deleteEditorPage,
     saveEditor,
     saveEditorAs,
+    closeLayoutSettings,
     setExplorerPage,
     setExplorerBlocked
   };

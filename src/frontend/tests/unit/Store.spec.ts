@@ -740,6 +740,101 @@ describe("store", () => {
       expect(titles(0)).to.deep.equal(["1", "2", "3", "4", "5"]);
     });
   });
+
+  describe("closing layout settings", () => {
+    const filled = (id: string, mode: "standard" | "sequence" | "categories" = "standard") =>
+      normalizePage({
+        id,
+        mode,
+        columns: 5,
+        rows: 1,
+        cards: Array.from({ length: 5 }, (_, index) => ({
+          id: `${id}-${index}`,
+          cardType: CardType.AudioCard
+        }))
+      });
+
+    beforeEach(async () => {
+      storage.getConfigFile.mockImplementation(async () => ({
+        version: CURRENT_SET_VERSION,
+        pages: [filled("a"), filled("b"), filled("c", "sequence"), filled("d", "categories")]
+      }));
+      storage.copyToTemp.mockResolvedValue("source.tmp");
+      storage.saveSet.mockResolvedValue(undefined);
+      await store.loadExplorer({
+        file: "source.linka",
+        owner: store.invalidateSetLoad(),
+        withEditor: true
+      });
+      store.setExplorerPage(1);
+      store.updateLayoutSettings({ isOpened: true });
+    });
+
+    it("saves, refreshes the explorer and keeps the page", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      storage.getConfigFile.mockImplementation(async () => storage.saveSet.mock.calls[0][2]);
+      const confirm = vi.fn(async () => true);
+      expect(await store.closeLayoutSettings(confirm)).to.equal(true);
+      expect(confirm.mock.calls).to.have.length(1);
+      expect(storage.saveSet.mock.calls).to.have.length(1);
+      expect(store.explorer.page).to.equal(1);
+      expect(store.explorer.config?.pages?.[1].columns).to.equal(3);
+      expect(store.layoutSettings.isOpened).to.equal(false);
+    });
+
+    it("does not ask when nothing is hidden", async () => {
+      const confirm = vi.fn(async () => false);
+      expect(await store.closeLayoutSettings(confirm)).to.equal(true);
+      expect(confirm.mock.calls).to.have.length(0);
+    });
+
+    it("stays open when the user returns to the set", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      expect(await store.closeLayoutSettings(async () => false)).to.equal(false);
+      expect(storage.saveSet.mock.calls).to.have.length(0);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("stays open when saving fails", async () => {
+      const error = new Error("disk full");
+      storage.saveSet.mockRejectedValueOnce(error);
+      expect(await store.closeLayoutSettings(async () => true).catch((e) => e)).to.equal(error);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+    });
+
+    for (const [index, mode] of [
+      [2, "sequence"],
+      [3, "categories"]
+    ] as const) {
+      it(`closes an unchanged ${mode} page without saving`, async () => {
+        store.setExplorerPage(index);
+        expect(await store.closeLayoutSettings(async () => true)).to.equal(true);
+        expect(storage.saveSet.mock.calls).to.have.length(0);
+        expect(store.explorer.page).to.equal(index);
+        expect(store.layoutSettings.isOpened).to.equal(false);
+      });
+    }
+
+    it("does not reload the old set after navigation", async () => {
+      storage.saveSet.mockImplementationOnce(async () => {
+        store.invalidateSetLoad();
+      });
+      const reads = storage.getConfigFile.mock.calls.length;
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
+      expect(storage.getConfigFile.mock.calls).to.have.length(reads);
+    });
+
+    it("does not save a set opened while the question was shown", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      const closing = store.closeLayoutSettings(async () => {
+        store.invalidateSetLoad();
+        return true;
+      });
+      expect(await closing).to.equal(false);
+      expect(storage.saveSet.mock.calls).to.have.length(0);
+    });
+  });
 });
 
 function resetStoreState() {

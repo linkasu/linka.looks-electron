@@ -4,6 +4,8 @@
       Сохранить и закрыть
       <v-icon>mdi-close</v-icon>
     </v-btn>
+    <p v-if="saveError" role="alert">Не удалось сохранить набор</p>
+    <hidden-cards-dialog ref="hiddenCards" />
     <v-row>
       <v-col cols="12" md="3" sm="6">
         <v-card-text>
@@ -80,12 +82,16 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useLooksStore } from "@/frontend/store";
 import GridSizeField from "@/frontend/components/GridSizeField.vue";
+import HiddenCardsDialog from "@/frontend/components/HiddenCardsDialog.vue";
 import { normalizePage, type SetPage } from "@/common/interfaces/ConfigFile";
 
 const store = useLooksStore();
+const hiddenCards = ref<InstanceType<typeof HiddenCardsDialog>>();
+const closing = ref(false);
+const saveError = ref(false);
 
 const animation = computed({
   get() {
@@ -159,20 +165,16 @@ const isSettingsPanelOpen = computed(() => {
 });
 
 async function closeSettings() {
-  await save();
-  store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
-}
-
-async function save() {
-  if (
-    (currentPage.value.mode === "sequence" || currentPage.value.mode === "categories") &&
-    !store.editorHasChanges
-  ) {
-    return;
-  }
-  await store.saveEditor();
-  if (store.editor.current) {
-    await store.loadExplorer(store.editor.current);
+  if (closing.value) return;
+  closing.value = true;
+  saveError.value = false;
+  try {
+    await store.closeLayoutSettings(async () => (await hiddenCards.value?.confirm()) ?? false);
+  } catch (error) {
+    console.error(error);
+    saveError.value = true;
+  } finally {
+    closing.value = false;
   }
 }
 
