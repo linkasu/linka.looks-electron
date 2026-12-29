@@ -1,8 +1,13 @@
-import { _electron as electron, expect, test } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import AdmZip from "adm-zip";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
+import {
+  CardType,
+  CURRENT_SET_VERSION,
+  type ConfigFile
+} from "../../src/common/interfaces/ConfigFile";
 import {
   cleanupE2EContext,
   createE2EContext,
@@ -15,6 +20,9 @@ import {
 
 async function launch(context: E2EContext) {
   assertElectronDesktopAllowed();
+  const tmp = join(realpathSync(context.root), "tmp");
+  mkdirSync(tmp, { recursive: true });
+  const tempDir = realpathSync(tmp);
   const executablePath =
     process.env.PACKAGED_EXECUTABLE ||
     (process.platform === "win32"
@@ -33,6 +41,9 @@ async function launch(context: E2EContext) {
       LINKA_HOME_DIR: context.homeDir,
       LOCALAPPDATA: context.root,
       NODE_ENV: "production",
+      TMPDIR: tempDir,
+      TEMP: tempDir,
+      TMP: tempDir,
       VITE_DEV_SERVER_URL: ""
     }
   });
@@ -83,6 +94,115 @@ test("packaged startup, consent persistence, storage save and process reopen", a
   } finally {
     await app.close();
     cleanupE2EContext(context);
+  }
+});
+
+test("creates a default set with the external delay dependency", async () => {
+  const context = createE2EContext();
+  const name = "delay-default.linka";
+  const sentinelName = "delay-sentinel.linka";
+  const sentinel = join(context.homeDir, sentinelName);
+  const destination = join(context.homeDir, name);
+  const settings = join(context.userDataDir, "config.json");
+  let app: ElectronApplication | undefined;
+  try {
+    writeLinkaSet(
+      context.homeDir,
+      sentinelName,
+      standardConfig([{ id: "sentinel", cardType: CardType.EmptyCard }])
+    );
+    const originalSentinel = readFileSync(sentinel);
+    app = await launch(context);
+    let page = await firstTestWindow(app);
+    await page.waitForLoadState("domcontentloaded");
+    await expect(page.locator("#app")).not.toBeEmpty();
+    const libraryNames = readdirSync(context.homeDir).sort();
+    const sentinelBytes = readFileSync(sentinel);
+    const settingsBytes = readFileSync(settings);
+    expect(sentinelBytes).toEqual(originalSentinel);
+    expect(existsSync(destination)).toBe(false);
+
+    const temp: string = await page.evaluate((name) => {
+      return globalThis.require("electron").ipcRenderer.invoke("storage:defaultToTemp", name);
+    }, name);
+    const canonicalTemp = realpathSync(temp);
+    expect(dirname(dirname(canonicalTemp))).toBe(realpathSync(join(context.root, "tmp")));
+    expect(basename(dirname(canonicalTemp))).toMatch(/^linka-set-/);
+    expect(existsSync(destination)).toBe(false);
+    expect(readdirSync(context.homeDir).sort()).toEqual(libraryNames);
+    expect(readFileSync(sentinel)).toEqual(sentinelBytes);
+    expect(readFileSync(settings)).toEqual(settingsBytes);
+
+    const config: ConfigFile = JSON.parse(new AdmZip(canonicalTemp).readAsText("config.json"));
+    expect(config).toEqual({
+      version: CURRENT_SET_VERSION,
+      withoutSpace: false,
+      directSet: false,
+      quizAutoNext: true,
+      quizReadQuestion: false,
+      pages: [
+        {
+          id: expect.stringMatching(/\S+/),
+          mode: "standard",
+          columns: 3,
+          rows: 3,
+          cards: Array.from({ length: 9 }, () => ({
+            id: expect.stringMatching(/\S+/),
+            cardType: CardType.NewCard
+          }))
+        }
+      ]
+    });
+    expect(new Set(config.pages![0].cards.map((card) => card.id)).size).toBe(9);
+    const tempConfig = await page.evaluate((temp) => {
+      return globalThis.require("electron").ipcRenderer.invoke("storage:getConfigFile", temp);
+    }, temp);
+    expect(tempConfig).toEqual(config);
+
+    await page.evaluate(
+      ({ temp, name, config }) =>
+        globalThis
+          .require("electron")
+          .ipcRenderer.invoke("storage:saveSet", temp, name, config, true),
+      { temp, name, config }
+    );
+    expect(existsSync(destination)).toBe(true);
+    expect(readdirSync(context.homeDir).sort()).toEqual([...libraryNames, name].sort());
+    const saved: ConfigFile = JSON.parse(new AdmZip(destination).readAsText("config.json"));
+    expect(saved).toEqual({
+      ...config,
+      pages: [
+        {
+          ...config.pages![0],
+          cards: Array.from({ length: 9 }, () => ({
+            id: expect.stringMatching(/\S+/),
+            cardType: CardType.EmptyCard
+          }))
+        }
+      ]
+    });
+    expect(new Set(saved.pages![0].cards.map((card) => card.id)).size).toBe(9);
+    expect(readFileSync(sentinel)).toEqual(sentinelBytes);
+    await app.close();
+    app = undefined;
+    expect(readFileSync(sentinel)).toEqual(sentinelBytes);
+    app = await launch(context);
+    page = await firstTestWindow(app);
+    await page.waitForLoadState("domcontentloaded");
+    await expect(page.locator("#app")).not.toBeEmpty();
+    const reopened = await page.evaluate((name) => {
+      return globalThis.require("electron").ipcRenderer.invoke("storage:getConfigFile", name);
+    }, name);
+    expect(reopened).toEqual(saved);
+    expect(JSON.parse(new AdmZip(destination).readAsText("config.json"))).toEqual(saved);
+    expect(readdirSync(context.homeDir).sort()).toEqual([...libraryNames, name].sort());
+    expect(readFileSync(sentinel)).toEqual(sentinelBytes);
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      cleanupE2EContext(context);
+    }
   }
 });
 
