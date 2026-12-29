@@ -44,13 +44,10 @@ childProcess.spawn = function (command, args, options) {
 require("node:module").syncBuiltinESMExports();
 
 globalThis.__LINKA_DEVTOOLS_INSTALL_ERRORS__ = 0;
-globalThis.__LINKA_DEVTOOLS_INSTALL_ERROR__ = null;
 const originalError = console.error;
 console.error = function (...args) {
   if (args[0] === "Vue Devtools failed to install:") {
     globalThis.__LINKA_DEVTOOLS_INSTALL_ERRORS__ += 1;
-    globalThis.__LINKA_DEVTOOLS_INSTALL_ERROR__ =
-      typeof args[1] === "string" ? args[1].slice(0, 2000) : "<non-string installer error>";
   }
   return originalError.apply(this, args);
 };
