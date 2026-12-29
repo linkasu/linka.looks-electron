@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, reactive, toRefs } from "vue";
+import { v4 as uuid } from "uuid";
 import { normalizeTypingLayout, type TypingLayout } from "@/common/typingLayout";
 import type { LINKaStore, Side, SetLoadRequest } from "./LINKaStore";
 import {
@@ -13,6 +14,7 @@ import { DEFAULT_COLORS } from "@/frontend/plugins/visualDefaults";
 import { ipcRenderer } from "electron";
 import { Telemetry } from "@/frontend/utils/Telemetry";
 import { serializeEditorConfig } from "@/frontend/utils/editorLogic";
+import { countHiddenCards, resizePage, type PageResize } from "@/frontend/utils/gridResize";
 import type { ConfigFile, PageMode, SetPage } from "@/common/interfaces/ConfigFile";
 import {
   CURRENT_SET_VERSION,
@@ -77,7 +79,8 @@ export const useLooksStore = defineStore("looks", () => {
       quizAutoNext: true,
       quizReadQuestion: true,
       isDirectSet: false,
-      isWithoutSpace: false
+      isWithoutSpace: false,
+      hidden: {}
     },
     explorer: { page: 0, interactionBlocked: false, config: undefined },
     layoutSettings: { isOpened: false, hasChanges: false, fontSize: 24, fontBold: true }
@@ -88,6 +91,13 @@ export const useLooksStore = defineStore("looks", () => {
     () =>
       state.editor.cleanSnapshot !== undefined &&
       serializeEditorConfig(buildEditorConfig(state)) !== state.editor.cleanSnapshot
+  );
+
+  const hiddenCardCount = computed(() =>
+    state.editor.pages.reduce(
+      (total, page) => total + countHiddenCards(state.editor.hidden[page.id]),
+      0
+    )
   );
 
   function initializeSettings(): void {
@@ -264,7 +274,8 @@ export const useLooksStore = defineStore("looks", () => {
       isDirectSet: !!config.directSet,
       quizAutoNext: config.quizAutoNext ?? true,
       quizReadQuestion: config.quizReadQuestion ?? false,
-      page: 0
+      page: 0,
+      hidden: {}
     };
     Object.assign(state.editor, editor, {
       cleanSnapshot: serializeEditorConfig(buildEditorConfig({ ...state, editor }))
@@ -347,6 +358,20 @@ export const useLooksStore = defineStore("looks", () => {
     Object.assign(state.editor, patch);
   }
 
+  function resizeEditorPage(index: number, patch: PageResize): void {
+    const pages = [...state.editor.pages];
+    let page = pages[index] ?? createEditorPage();
+    // A set merged with its own copy has pages with equal ids; hidden cards need a unique one.
+    if (pages.some((other, position) => position !== index && other.id === page.id))
+      page = { ...page, id: uuid() };
+    const resized = resizePage(page, state.editor.hidden[page.id], patch);
+    pages[index] = resized.page;
+    const hidden = { ...state.editor.hidden };
+    if (resized.hidden) hidden[page.id] = resized.hidden;
+    else delete hidden[page.id];
+    updateEditor({ pages, hidden });
+  }
+
   function selectEditorPage(page: number): void {
     state.editor.page = page;
   }
@@ -392,8 +417,10 @@ export const useLooksStore = defineStore("looks", () => {
       owner === state.setLoadRevision &&
       current === state.editor.current &&
       temp === state.editor.temp
-    )
+    ) {
       state.editor.cleanSnapshot = snapshot;
+      if (!editorHasChanges.value) state.editor.hidden = {};
+    }
     if (initialized)
       Telemetry.outcome({
         kind: "set_saved",
@@ -445,6 +472,7 @@ export const useLooksStore = defineStore("looks", () => {
   return {
     ...toRefs(state),
     editorHasChanges,
+    hiddenCardCount,
     initializeSettings,
     updateButton,
     updateUI,
@@ -470,6 +498,7 @@ export const useLooksStore = defineStore("looks", () => {
     loadEditor,
     loadExplorer,
     updateEditor,
+    resizeEditorPage,
     selectEditorPage,
     copyEditorPage,
     deleteEditorPage,

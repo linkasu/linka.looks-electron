@@ -1,7 +1,12 @@
 import chai from "chai";
 import { ipcRenderer } from "electron";
 import { storageService } from "@/frontend/services/card-storage-service";
-import { CardType, CURRENT_SET_VERSION, normalizePage } from "@/common/interfaces/ConfigFile";
+import {
+  CardType,
+  createPlaceholderCard,
+  CURRENT_SET_VERSION,
+  normalizePage
+} from "@/common/interfaces/ConfigFile";
 import { createLooksTestContext } from "./helpers/looksStore";
 import type { useLooksStore } from "@/frontend/store";
 import { eStore } from "@/frontend/store/eStore";
@@ -630,6 +635,110 @@ describe("store", () => {
 
     await store.saveEditor();
     expect(store.editorHasChanges).to.equal(false);
+  });
+
+  describe("hidden cards", () => {
+    const cards = (count: number, prefix = "") =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `${prefix}card-${index + 1}`,
+        cardType: CardType.AudioCard,
+        title: `${prefix}${index + 1}`
+      }));
+    const titles = (index = 0) => store.editor.pages[index].cards.map((card) => card.title);
+
+    beforeEach(() => {
+      store.updateEditor({
+        current: "source.linka",
+        temp: "source.tmp",
+        pages: [normalizePage({ id: "page-1", columns: 5, rows: 1, cards: cards(5) })]
+      });
+      storage.saveSet.mockResolvedValue(undefined);
+    });
+
+    it("hides cards on resize and restores them", () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      expect(titles()).to.deep.equal(["1", "2", "3"]);
+      expect(store.hiddenCardCount).to.equal(2);
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(store.hiddenCardCount).to.equal(0);
+      expect(titles()).to.deep.equal(["1", "2", "3", "4", "5"]);
+    });
+
+    it("does not bring back a card deleted while the grid was small", () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      store.editor.pages[0].cards[1] = createPlaceholderCard();
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(titles()).to.deep.equal(["1", undefined, "3", "4", "5"]);
+    });
+
+    it("forgets hidden cards after a successful save", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      await store.saveEditor();
+      expect(storage.saveSet.mock.calls[0][2].pages[0].cards).to.have.length(3);
+      expect(store.hiddenCardCount).to.equal(0);
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(titles()).to.deep.equal(["1", "2", "3", undefined, undefined]);
+    });
+
+    it("keeps hidden cards when saving fails", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      storage.saveSet.mockRejectedValueOnce(new Error("disk full"));
+      await store.saveEditor().catch(() => undefined);
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("keeps hidden cards when the set changes during saving", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      let finish!: () => void;
+      storage.saveSet.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+      const saving = store.saveEditor();
+      store.updateEditor({ description: "newer" });
+      finish();
+      await saving;
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("keeps hidden cards after saving a copy", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      await store.saveEditorAs("copy.linka");
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("drops hidden cards with their page and does not copy them", () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      store.copyEditorPage();
+      expect(store.hiddenCardCount).to.equal(2);
+      store.selectEditorPage(0);
+      store.deleteEditorPage();
+      expect(store.hiddenCardCount).to.equal(0);
+    });
+
+    it("forgets hidden cards when another set is loaded", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      storage.copyToTemp.mockResolvedValue("other.tmp");
+      storage.getConfigFile.mockResolvedValue({
+        version: CURRENT_SET_VERSION,
+        pages: [normalizePage({ id: "page-1", columns: 3, rows: 1, cards: cards(3) })]
+      });
+      await store.loadEditor("other.linka");
+      expect(store.hiddenCardCount).to.equal(0);
+    });
+
+    it("does not mix hidden cards of pages that share an id", () => {
+      store.updateEditor({
+        pages: [
+          normalizePage({ id: "same", columns: 5, rows: 1, cards: cards(5) }),
+          normalizePage({ id: "same", columns: 5, rows: 1, cards: cards(5, "b") })
+        ]
+      });
+      store.resizeEditorPage(0, { columns: 3 });
+      store.resizeEditorPage(1, { columns: 4 });
+      expect(store.hiddenCardCount).to.equal(3);
+      store.resizeEditorPage(1, { columns: 5 });
+      expect(titles(1)).to.deep.equal(["b1", "b2", "b3", "b4", "b5"]);
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(titles(0)).to.deep.equal(["1", "2", "3", "4", "5"]);
+    });
   });
 });
 

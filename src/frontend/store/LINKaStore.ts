@@ -1,3 +1,4 @@
+import type { HiddenCards } from "@/frontend/utils/gridResize";
 import { ConfigFile, SetPage } from "@/common/interfaces/ConfigFile";
 import type { TelemetryConsent } from "@/frontend/utils/TelemetryConsent";
 import type { TypingLayout } from "@/common/typingLayout";
@@ -65,6 +66,8 @@ export interface LINKaStore {
     isWithoutSpace: boolean;
     description?: string;
     cleanSnapshot?: string;
+    /** Cards that do not fit the grid until the set is saved, by page id. */
+    hidden: Record<string, HiddenCards>;
   };
   layoutSettings: {
     isOpened: boolean;
