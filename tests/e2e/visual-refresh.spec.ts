@@ -161,7 +161,13 @@ test("calm visual refresh preserves both roles and captures the real screens", a
     await expect(card).toHaveClass(/isInside/);
     await expect(card.locator(".progress-bar")).toBeVisible();
     const dwell = await card.locator(".progress-bar").evaluate((element) => {
-      const animation = element.getAnimations({ subtree: true })[0];
+      const indicator = element.querySelector(".dwell-fill")!;
+      const name = getComputedStyle(indicator).animationName;
+      const animation = indicator
+        .getAnimations()
+        .find(
+          (animation) => animation instanceof CSSAnimation && animation.animationName === name
+        )!;
       animation.pause();
       animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
       const bounds = element.getBoundingClientRect();
@@ -239,7 +245,12 @@ test("calm visual refresh preserves both roles and captures the real screens", a
     );
     await expect(trial.locator(".dwell-circle")).toBeVisible();
     await trial.locator(".dwell-circle").evaluate((element) => {
-      const animation = element.getAnimations()[0];
+      const name = getComputedStyle(element).animationName;
+      const animation = element
+        .getAnimations()
+        .find(
+          (animation) => animation instanceof CSSAnimation && animation.animationName === name
+        )!;
       animation.pause();
       animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
     });
@@ -294,6 +305,163 @@ test("calm visual refresh preserves both roles and captures the real screens", a
     cleanupE2EContext(context);
   }
 });
+
+for (const mode of ["inward", "circle"] as const) {
+  test(`${mode} dwell and activation feedback keep the gaze target stationary`, async ({}, testInfo) => {
+    const context = createE2EContext();
+    const app = await launchTestElectron(context);
+    try {
+      const page = await firstTestWindow(app);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(`${devServerUrl}/#/settings`);
+      await page.locator("summary").filter({ hasText: "Звук щелчка и анимация" }).click();
+      const animationSetting = page.getByRole("checkbox", {
+        name: "Анимация изображений",
+        exact: true
+      });
+      await animationSetting.check();
+      await page.getByTestId("dwell-indicator-select").click();
+      await page
+        .getByRole("option", {
+          name: mode === "circle" ? "Круг по центру" : "От краёв к центру",
+          exact: true
+        })
+        .click();
+      await expect(page.locator(".v-menu .v-overlay__content")).toBeHidden();
+      const trial = page.getByTestId("settings-trial-button");
+      await trial.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      const readBounds = () =>
+        trial.evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+      const before = await readBounds();
+      const dwell = await trial.evaluate(async (element, mode) => {
+        element.dispatchEvent(new CustomEvent("eye-enter", { detail: { eye: true } }));
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const progress = element.querySelector(".progress-bar")!;
+        const indicator = progress.querySelector(
+          mode === "circle" ? ".dwell-circle" : ".dwell-fill"
+        )!;
+        const functionalName = getComputedStyle(indicator).animationName;
+        const functional = indicator
+          .getAnimations()
+          .find(
+            (animation) =>
+              animation instanceof CSSAnimation && animation.animationName === functionalName
+          )!;
+        const decoration = progress.getAnimations()[0];
+        functional.pause();
+        decoration.pause();
+        const duration = Number(functional.effect!.getTiming().duration);
+        const samples = [0, 0.5, 0.75, 0.9, 1].map((fraction) => {
+          functional.currentTime = duration * fraction;
+          decoration.currentTime = duration * fraction;
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { bounds: { x, y, width, height }, opacity: getComputedStyle(progress).opacity };
+        });
+        functional.currentTime = duration / 2;
+        decoration.currentTime = duration / 2;
+        return {
+          samples,
+          iterations: functional.effect!.getTiming().iterations,
+          mask: getComputedStyle(indicator).maskImage
+        };
+      }, mode);
+      for (const sample of dwell.samples) expect(sample.bounds).toEqual(before);
+      expect(dwell.iterations).toBe(1);
+      for (const sample of dwell.samples.slice(0, 3)) expect(Number(sample.opacity)).toBe(1);
+      expect(Number(dwell.samples[4].opacity)).toBeGreaterThan(0);
+      expect(Number(dwell.samples[4].opacity)).toBeLessThan(1);
+      if (mode === "circle") expect(dwell.mask).toContain("radial-gradient");
+      await page.screenshot({ path: testInfo.outputPath(`gaze84-${mode}-dwell.png`) });
+      const feedback = await trial.evaluate(async (element) => {
+        element.dispatchEvent(new CustomEvent("click", { bubbles: true }));
+        await Promise.resolve();
+        const overlay = element.querySelector(".activation-feedback")!;
+        const style = getComputedStyle(overlay);
+        const name = style.animationName;
+        const animation = overlay
+          .getAnimations()
+          .find(
+            (animation) => animation instanceof CSSAnimation && animation.animationName === name
+          )!;
+        animation.pause();
+        const samples = [0, 60, 120, 180, 240].map((time) => {
+          animation.currentTime = time;
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return {
+            bounds: { x, y, width, height },
+            opacity: Number(getComputedStyle(overlay).opacity)
+          };
+        });
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return {
+          bounds: { x, y, width, height },
+          samples,
+          effectDuration: animation.effect!.getTiming().duration,
+          pointerEvents: style.pointerEvents,
+          shadow: style.boxShadow,
+          duration: style.animationDuration,
+          hidden: overlay.getAttribute("aria-hidden"),
+          progress: element.querySelector(".progress-bar") !== null
+        };
+      });
+      expect(feedback.bounds).toEqual(before);
+      expect(feedback.effectDuration).toBe(240);
+      for (const sample of feedback.samples) expect(sample.bounds).toEqual(before);
+      for (let index = 1; index < feedback.samples.length; index++) {
+        expect(feedback.samples[index].opacity).toBeLessThan(feedback.samples[index - 1].opacity);
+      }
+      expect(feedback.pointerEvents).toBe("none");
+      expect(feedback.shadow).toContain("inset");
+      expect(feedback.duration).toBe("0.24s");
+      expect(feedback.hidden).toBe("true");
+      expect(feedback.progress).toBe(false);
+      await expect(page.getByTestId("settings-trial-status")).toHaveText("Сработало: 1");
+      await expect(trial.locator(".activation-feedback")).toHaveCount(0);
+      expect(await readBounds()).toEqual(before);
+      await page.screenshot({ path: testInfo.outputPath(`gaze84-${mode}-after-feedback.png`) });
+
+      for (const preference of ["reduced-motion", "animation-off"] as const) {
+        if (preference === "reduced-motion") await page.emulateMedia({ reducedMotion: "reduce" });
+        else {
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+          await animationSetting.uncheck();
+        }
+        await trial.scrollIntoViewIfNeeded();
+        const stable = await readBounds();
+        await trial.evaluate((element) =>
+          element.dispatchEvent(new CustomEvent("eye-enter", { detail: { eye: true } }))
+        );
+        await expect(trial.locator(".progress-bar")).toBeVisible();
+        expect(
+          await trial.locator(".progress-bar").evaluate((element) => ({
+            decorativeAnimations: element.getAnimations().length,
+            functionalAnimations: element
+              .querySelector(".dwell-circle, .dwell-fill")!
+              .getAnimations().length,
+            opacity: getComputedStyle(element).opacity
+          }))
+        ).toEqual({ decorativeAnimations: 0, functionalAnimations: 1, opacity: "1" });
+        expect(await readBounds()).toEqual(stable);
+        const feedbackCount = await trial.evaluate(async (element) => {
+          element.dispatchEvent(new CustomEvent("click", { bubbles: true }));
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          return element.querySelectorAll(".activation-feedback").length;
+        });
+        expect(feedbackCount).toBe(0);
+        await expect(trial.locator(".progress-bar")).toHaveCount(0);
+        expect(await readBounds()).toEqual(stable);
+      }
+      await expect(page.getByTestId("settings-trial-status")).toHaveText("Сработало: 3");
+    } finally {
+      await app.close();
+      cleanupE2EContext(context);
+    }
+  });
+}
 
 test("task examples show the fourth quiz question and matching choices without communication output", async () => {
   test.setTimeout(90000);

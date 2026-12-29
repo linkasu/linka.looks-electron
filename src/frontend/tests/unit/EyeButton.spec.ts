@@ -245,7 +245,7 @@ describe("eye button", () => {
     "never starts decorative feedback for an initially $mode button",
     async ({ props, enabled }) => {
       const wrapper = mount(EyeButton, {
-        props,
+        props: { preview: false, editor: false, disabled: false, ...props },
         global: { plugins: [createButtonContext({ enabled, animation: true }).pinia] }
       });
       const eventTime = mockIncreasingEventTime();
