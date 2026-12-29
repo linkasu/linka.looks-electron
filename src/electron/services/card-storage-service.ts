@@ -630,9 +630,34 @@ export class CardsStorage extends ICloudStorage {
     if (source === home || source.startsWith(home + sep)) {
       return source;
     }
+    const existing = await this.findSameSet(await readFile(source), home);
+    if (existing) return existing;
     const initialTarget = join(HOME_DIR, basename(source));
     const target = existsSync(initialTarget) ? this.getDuplicatePath(initialTarget) : initialTarget;
     await copyFile(source, target);
     return target;
+  }
+
+  private async findSameSet(content: Buffer, dir: string): Promise<string | undefined> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      try {
+        if (entry.isDirectory()) {
+          const nested = await this.findSameSet(content, path);
+          if (nested) return nested;
+        } else if (
+          entry.isFile() &&
+          extname(path).toLowerCase() === ".linka" &&
+          statSync(path).size === content.length &&
+          content.equals(await readFile(path))
+        ) {
+          return path;
+        }
+      } catch (error) {
+        // One unreadable item must not block opening a set.
+        console.error(error);
+      }
+    }
+    return undefined;
   }
 }

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -294,6 +295,40 @@ describe("CardsStorage", () => {
     expect(config?.withoutSpace).to.equal(true);
     expect(config?.pages).to.have.length(1);
     expect(config?.pages?.[0].cards[0].title).to.equal("one");
+  });
+
+  it("opens the imported set again instead of adding another copy", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const source = join(homeDir, "..", "Еда.linka");
+    writeLinka(source, baseConfig());
+    const imported = join(homeDir, "Еда.linka");
+    expect(await storage.importExternalSet(source)).to.equal(imported);
+    expect(await storage.importExternalSet(source)).to.equal(imported);
+
+    const moved = join(homeDir, "Папка", "Обед.linka");
+    mkdirSync(join(homeDir, "Папка"));
+    renameSync(imported, moved);
+    expect(await storage.importExternalSet(source)).to.equal(moved);
+    expect(existsSync(imported)).to.equal(false);
+  });
+
+  it("keeps an edited set and copies the original next to it only once", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const source = join(homeDir, "..", "Еда.linka");
+    writeLinka(source, baseConfig());
+    const imported = await storage.importExternalSet(source);
+    // The same length must not be taken for the same set.
+    const edited = readFileSync(imported);
+    edited[edited.length - 1] ^= 1;
+    writeFileSync(imported, edited);
+
+    const copy = join(homeDir, "Еда копия.linka");
+    expect(await storage.importExternalSet(source)).to.equal(copy);
+    expect(await storage.importExternalSet(source)).to.equal(copy);
+    expect(readFileSync(imported)).to.deep.equal(edited);
+    expect(readdirSync(homeDir).filter((name) => name.startsWith("Еда"))).to.have.length(2);
   });
 
   it("starts without a default set that cannot be copied and retries on the next start", async () => {
