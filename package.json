@@ -222,7 +222,6 @@
     "@playwright/test": "^1.59.1",
     "@types/archiver": "^8.0.0",
     "@types/chai": "^4.2.15",
-    "@types/electron-devtools-installer": "^4.0.0",
     "@vitejs/plugin-vue": "^6.0.11",
     "@vitest/coverage-v8": "^4.1.12",
     "@vue/test-utils": "^2.4.10",
