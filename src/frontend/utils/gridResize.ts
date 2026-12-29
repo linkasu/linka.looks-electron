@@ -49,8 +49,10 @@ export function resizePage(
   return { page: next, hidden: nothingHidden ? undefined : { cards, spans } };
 }
 
+/** Saving turns free cells into empty cards, so neither kind counts as lost content. */
 export function countHiddenCards(hidden: HiddenCards | undefined): number {
-  return hidden?.cards.filter((card) => card.cardType !== CardType.NewCard).length ?? 0;
+  const blank = [CardType.NewCard, CardType.EmptyCard];
+  return hidden?.cards.filter((card) => !blank.includes(card.cardType)).length ?? 0;
 }
 
 function restoreSpan(card: Card, page: SetPage, original?: { width: number; height: number }) {

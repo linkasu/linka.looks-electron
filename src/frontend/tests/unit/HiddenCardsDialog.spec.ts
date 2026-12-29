@@ -44,7 +44,7 @@ function mountDialog(hidden = 2) {
       .findAll("button")
       .find((button) => button.text() === text)!
       .trigger("click");
-  return { wrapper, press };
+  return { wrapper, press, store };
 }
 
 describe("hidden cards question", () => {
@@ -94,6 +94,19 @@ describe("hidden cards question", () => {
     await wrapper.vm.$nextTick();
     await press("Сохранить");
     expect(await first).toBe(true);
+  });
+
+  it.each([true, false])("pauses control while open and restores enabled=%s", async (enabled) => {
+    const { wrapper, press, store } = mountDialog();
+    store.updateButton({ enabled });
+    void wrapper.vm.confirm();
+    await wrapper.vm.$nextTick();
+    expect(store.button.enabled).toBe(false);
+    await press("Вернуться к набору");
+    expect(store.button.enabled).toBe(enabled);
+    void wrapper.vm.confirm();
+    wrapper.unmount();
+    expect(store.button.enabled).toBe(enabled);
   });
 
   it("resolves false on unmount", async () => {

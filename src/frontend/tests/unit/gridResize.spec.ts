@@ -70,6 +70,16 @@ describe("reversible page resize", () => {
     expect(run(source, { columns: 3 }, { columns: 5 }).page).toEqual(source);
   });
 
+  it("restores blank cells of a saved set without counting them", () => {
+    const source = page(3, 3);
+    // Saving turns every free cell into an empty card.
+    for (let index = 4; index < 9; index++)
+      source.cards[index] = { id: `blank${index}`, cardType: CardType.EmptyCard };
+    source.cards[8] = { id: "space", cardType: CardType.SpaceCard };
+    expect(countHiddenCards(run(source, { rows: 2 }).hidden)).toBe(1);
+    expect(run(source, { rows: 2 }, { rows: 3 }).page).toEqual(source);
+  });
+
   it("restores cards after a match round trip", () => {
     const source = page(4, 4);
     const back = run(source, { mode: "match" }, { mode: "standard" });

@@ -22,6 +22,7 @@ import { useLooksStore } from "@/frontend/store";
 const store = useLooksStore();
 const dialog = ref(false);
 const forCopy = ref(false);
+let previousEnabled = true;
 let resolve: ((agreed: boolean) => void) | undefined;
 
 /** Resolves to true when the set may be saved without its hidden cards. */
@@ -30,12 +31,17 @@ function confirm(copy = false): Promise<boolean> {
   if (!store.hiddenCardCount) return Promise.resolve(true);
   forCopy.value = copy;
   dialog.value = true;
+  // Gaze and keys must not reach the cards behind the question.
+  previousEnabled = store.button.enabled;
+  store.updateButton({ enabled: false });
   return new Promise((done) => (resolve = done));
 }
 
 function answer(agreed: boolean) {
+  if (!resolve) return;
   dialog.value = false;
-  resolve?.(agreed);
+  store.updateButton({ enabled: previousEnabled });
+  resolve(agreed);
   resolve = undefined;
 }
 

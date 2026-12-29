@@ -373,7 +373,7 @@ onUnmounted(async () => {
     try {
       // Nobody can be asked any more, so the file keeps the cards that do not fit.
       if (!store.hiddenCardCount) await store.saveEditor();
-      store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
+      store.updateLayoutSettings({ isOpened: false });
     } catch (error) {
       console.error(error);
     }

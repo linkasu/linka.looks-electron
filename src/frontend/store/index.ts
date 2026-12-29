@@ -442,7 +442,8 @@ export const useLooksStore = defineStore("looks", () => {
       if (hiddenCardCount.value && !(await confirm())) return false;
       if (owner !== state.setLoadRevision) return false;
       await saveEditor();
-      if (owner !== state.setLoadRevision) return false;
+      // Changes made during the write are not in the file yet.
+      if (owner !== state.setLoadRevision || editorHasChanges.value) return false;
       const file = state.editor.current;
       if (file && !(await loadExplorer({ file, owner: invalidateSetLoad(), keepPage: true })))
         return false;

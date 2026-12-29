@@ -816,6 +816,16 @@ describe("store", () => {
       });
     }
 
+    it("stays open when the set changes during saving", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      storage.saveSet.mockImplementationOnce(async () => {
+        store.resizeEditorPage(1, { columns: 5 });
+      });
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+      expect(store.editor.pages[1].cards).to.have.length(5);
+    });
+
     it("does not reload the old set after navigation", async () => {
       storage.saveSet.mockImplementationOnce(async () => {
         store.invalidateSetLoad();

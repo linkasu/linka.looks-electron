@@ -445,6 +445,17 @@ describe("SetExplorer assistant tools", () => {
     wrapper.unmount();
   });
 
+  it("never reopens settings that were closed while leaving", async () => {
+    const { wrapper, store } = mountAppbar();
+    vi.spyOn(store, "saveEditor").mockImplementation(async () => {
+      store.updateLayoutSettings({ isOpened: false });
+    });
+    store.layoutSettings.isOpened = true;
+    wrapper.unmount();
+    await flushPromises();
+    expect(store.layoutSettings.isOpened).toBe(false);
+  });
+
   it("skips the unmount save when cards are hidden", async () => {
     const { wrapper, store } = mountAppbar();
     const save = vi.spyOn(store, "saveEditor").mockResolvedValue(undefined);
