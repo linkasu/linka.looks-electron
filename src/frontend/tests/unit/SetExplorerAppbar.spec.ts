@@ -4,6 +4,7 @@ import SetExplorerAppbar from "@/frontend/views/SetExplorerView.appbar.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import { CardType, type Card } from "@/common/interfaces/ConfigFile";
+import { NAME_TAKEN } from "@/common/utils/storageName";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("path", () => ({ default: { basename: (path: string) => path.split("/").pop() } }));
@@ -400,6 +401,17 @@ describe("SetExplorer assistant tools", () => {
       wrapper.unmount();
     });
   }
+
+  it("explains that a move was cancelled because the name is taken", async () => {
+    vi.spyOn(storageService, "moveSet").mockRejectedValue(new Error(NAME_TAKEN));
+    const { wrapper } = mountAppbar();
+    await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
+    wrapper.getComponent({ name: "FolderButton" }).vm.$emit("move", "§target");
+    await flushPromises();
+    expect(wrapper.get("[role='alert']").text()).toBe(`${NAME_TAKEN}. Действие отменено.`);
+    expect(push).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
 
   it("does not skip settings save on unmount while an assistant action is pending", async () => {
     vi.spyOn(storageService, "duplicateItem").mockImplementation(

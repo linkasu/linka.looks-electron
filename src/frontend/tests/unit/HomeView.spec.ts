@@ -3,6 +3,7 @@ import { reactive } from "vue";
 import HomeView from "@/frontend/views/HomeView.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 import type { Directory } from "@/common/interfaces/Directory";
+import { NAME_TAKEN } from "@/common/utils/storageName";
 
 const push = vi.hoisted(() => vi.fn());
 
@@ -111,6 +112,38 @@ describe("HomeView folder states", () => {
     expect(wrapper.text()).toContain("Ошибка переименования");
     expect(wrapper.find("input").exists()).toBe(false);
     expect(wrapper.getComponent({ name: "ExplorerGridButton" }).props("disabled")).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("keeps the rename dialog open when the name is taken and lets the user pick another", async () => {
+    vi.spyOn(storageService, "getFiles").mockResolvedValue([
+      { file: "/sets/original.linka", directory: false }
+    ]);
+    const rename = vi
+      .spyOn(storageService, "renameItem")
+      .mockRejectedValueOnce(
+        new Error(`Error invoking remote method 'storage:renameItem': Error: ${NAME_TAKEN}`)
+      )
+      .mockResolvedValue("/sets/free.linka");
+    const wrapper = mountHome();
+    await flushPromises();
+    await wrapper.get(".item-tools").trigger("click");
+    await wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text() === "Переименовать")!
+      .trigger("click");
+    await wrapper.get("input").setValue("taken");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.get("input").attributes("error-messages")).toBe(
+      `${NAME_TAKEN}. Выберите другое имя.`
+    );
+    expect(wrapper.text()).not.toContain("Ошибка переименования");
+    await wrapper.get("input").setValue("free");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(rename).toHaveBeenLastCalledWith("/sets/original.linka", "free.linka");
+    expect(wrapper.find("input").exists()).toBe(false);
     wrapper.unmount();
   });
 

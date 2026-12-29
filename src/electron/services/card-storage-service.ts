@@ -5,6 +5,7 @@ import {
   readdirSync,
   realpathSync,
   lstatSync,
+  statSync,
   copyFileSync,
   createWriteStream,
   WriteStream
@@ -35,7 +36,7 @@ import { HOME_DIR } from "../../common/constants";
 import { renameSync } from "original-fs";
 import axios from "axios";
 import { resolveExtraResource } from "@/electron/utils/resolveExtraResource";
-import { assertValidStorageName } from "@/common/utils/storageName";
+import { assertValidStorageName, NAME_TAKEN } from "@/common/utils/storageName";
 
 const DEFAULT_SETS = resolveExtraResource("defaultSets");
 const DEFAULT_SEED_ITEMS = ["Клавиатура.linka", "Крупная клавиатура", "цифры знаки.linka"];
@@ -319,6 +320,7 @@ export class CardsStorage extends ICloudStorage {
     file = this.checkPath(file);
     location = this.checkPath(location);
     const target = join(location, basename(file));
+    this.assertTargetFree(file, target);
     await rename(file, target);
     return target;
   }
@@ -338,8 +340,19 @@ export class CardsStorage extends ICloudStorage {
     assertValidStorageName(newName);
     const source = this.checkPath(path);
     const target = this.checkPath(join(dirname(source), newName));
+    this.assertTargetFree(source, target);
     await rename(source, target);
     return target;
+  }
+
+  // rename() silently replaces an existing file, so check the target first.
+  private assertTargetFree(source: string, target: string) {
+    if (!existsSync(target)) return;
+    const from = statSync(source, { bigint: true });
+    const to = statSync(target, { bigint: true });
+    // The same item under another letter case is not a conflict.
+    if (from.dev === to.dev && from.ino === to.ino) return;
+    throw new Error(NAME_TAKEN);
   }
 
   async mergeSets(basePath: string, otherPath: string, targetName?: string): Promise<string> {

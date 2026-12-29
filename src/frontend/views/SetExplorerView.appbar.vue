@@ -174,6 +174,7 @@ import { Telemetry } from "@/frontend/utils/Telemetry";
 import pathModule from "path";
 import { Directory } from "@/common/interfaces/Directory";
 import { HOME_DIR } from "@/common/constants";
+import { isNameTakenError, NAME_TAKEN } from "@/common/utils/storageName";
 import { isPlayableMatchPage } from "@/frontend/utils/setGameLogic";
 
 const route = useRoute();
@@ -346,8 +347,10 @@ async function runOperation(action: () => Promise<void>) {
   operationError.value = "";
   try {
     await action();
-  } catch {
-    operationError.value = "Не удалось выполнить действие. Попробуйте снова.";
+  } catch (error) {
+    operationError.value = isNameTakenError(error)
+      ? `${NAME_TAKEN}. Действие отменено.`
+      : "Не удалось выполнить действие. Попробуйте снова.";
   } finally {
     operationBusy.value = false;
   }

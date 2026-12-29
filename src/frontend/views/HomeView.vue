@@ -125,7 +125,13 @@
         <v-card-title primary-title> Переименовать </v-card-title>
         <v-card-text>
           <v-form @submit.prevent="applyRename">
-            <v-text-field v-model="renameValue" label="Название" :rules="[isValidName]" />
+            <v-text-field
+              v-model="renameValue"
+              label="Название"
+              :rules="[isValidName]"
+              :error-messages="renameError"
+              @update:model-value="renameError = ''"
+            />
           </v-form>
         </v-card-text>
         <v-card-actions>
@@ -165,7 +171,7 @@
 import type { Ref } from "vue";
 import { ref, computed, ComputedRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { validateStorageName } from "@/common/utils/storageName";
+import { isNameTakenError, NAME_TAKEN, validateStorageName } from "@/common/utils/storageName";
 
 import ExplorerGridButton from "@/frontend/components/HomeView/ExplorerGridButton.vue";
 import EyeButton from "@/frontend/components/EyeButton.vue";
@@ -190,6 +196,7 @@ let contextTrigger: HTMLElement | null = null;
 const contextMenuList = ref<{ focus: (location: "first") => void } | null>(null);
 const renameDialog = ref(false);
 const renameValue = ref("");
+const renameError = ref("");
 const deleteDialog = ref(false);
 const error = ref(false);
 const errorText = ref("");
@@ -320,6 +327,7 @@ function startRename() {
   if (!contextItem.value) return;
   closeContextMenu();
   renameValue.value = toDisplayName(contextItem.value);
+  renameError.value = "";
   renameDialog.value = true;
 }
 
@@ -342,12 +350,15 @@ async function applyRename() {
   try {
     await storageService.renameItem(contextItem.value.file, name);
     loadSets();
-  } catch {
+  } catch (cause) {
+    if (isNameTakenError(cause)) {
+      renameError.value = `${NAME_TAKEN}. Выберите другое имя.`;
+      return;
+    }
     errorText.value = "Ошибка переименования";
     error.value = true;
-  } finally {
-    renameDialog.value = false;
   }
+  renameDialog.value = false;
 }
 
 function confirmDelete() {

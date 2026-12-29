@@ -1,5 +1,6 @@
 const RESERVED_WINDOWS_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 const INVALID_NAME_CHARS = /[§/\\:*?"<>|]/;
+export const NAME_TAKEN = "Набор или папка с таким именем уже есть";
 
 export function validateStorageName(input: string): true | string {
   const name = input.trim();
@@ -15,6 +16,11 @@ export function validateStorageName(input: string): true | string {
 
 function hasControlChars(name: string): boolean {
   return [...name].some((char) => char.charCodeAt(0) < 32);
+}
+
+// Electron prefixes messages of errors that cross IPC, so compare by inclusion.
+export function isNameTakenError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(NAME_TAKEN);
 }
 
 export function assertValidStorageName(input: string): void {

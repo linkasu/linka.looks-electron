@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { CardType, CURRENT_SET_VERSION, type ConfigFile } from "@/common/interfaces/ConfigFile";
+import { NAME_TAKEN } from "@/common/utils/storageName";
 
 const expect = chai.expect;
 const roots: string[] = [];
@@ -523,6 +524,40 @@ describe("CardsStorage", () => {
     expect(existsSync(renamed)).to.equal(false);
     expect(moved).to.equal(join(targetDir, "renamed.linka"));
     expect(existsSync(moved)).to.equal(true);
+  });
+
+  it("refuses to rename or move over another item and keeps both", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const folder = join(homeDir, "folder");
+    const first = join(homeDir, "first.linka");
+    const second = join(homeDir, "second.linka");
+    const nested = join(folder, "second.linka");
+    mkdirSync(folder);
+    for (const file of [first, second, nested]) writeFileSync(file, file);
+
+    const failures = [
+      await storage.renameItem(second, "first.linka").catch((error: Error) => error.message),
+      await storage.renameItem(second, "folder").catch((error: Error) => error.message),
+      await storage.moveSet(second, folder).catch((error: Error) => error.message)
+    ];
+
+    expect(failures).to.deep.equal([NAME_TAKEN, NAME_TAKEN, NAME_TAKEN]);
+    for (const file of [first, second, nested]) {
+      expect(readFileSync(file, "utf8")).to.equal(file);
+    }
+  });
+
+  it("still allows changing only the letter case and moving into the same folder", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    writeFileSync(join(homeDir, "set.linka"), "content");
+
+    const renamed = await storage.renameItem(join(homeDir, "set.linka"), "Set.linka");
+    const moved = await storage.moveSet(renamed, homeDir);
+
+    expect(readdirSync(homeDir)).to.include("Set.linka");
+    expect(readFileSync(moved, "utf8")).to.equal("content");
   });
 
   it("merges sets and renames conflicting asset entries", async () => {
