@@ -11,7 +11,11 @@ import MatchOutputLine from "@/frontend/components/MatchOutputLine.vue";
 import LayoutSettingsPanel from "@/frontend/components/LayoutSettingsPanel.vue";
 import { CardType, type ConfigFile, type Card } from "@/common/interfaces/ConfigFile";
 
-const audio = vi.hoisted(() => ({ forcePlayText: vi.fn(), playCards: vi.fn() }));
+const audio = vi.hoisted(() => ({
+  forcePlayText: vi.fn(),
+  playCards: vi.fn(),
+  stop: vi.fn()
+}));
 vi.mock("@/frontend/utils/TTS", () => ({ TTS: { instance: audio } }));
 vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }));
 const route = reactive({ params: { path: "§quiz.linka" } });
@@ -162,6 +166,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   audio.forcePlayText.mockReset().mockResolvedValue(undefined);
   audio.playCards.mockReset().mockResolvedValue(undefined);
+  audio.stop.mockReset();
 });
 
 it("restores completion and restart after the last category speech finishes inside layout settings", async () => {
@@ -708,6 +713,31 @@ it("still collects cards in the output line while a card is spoken", async () =>
   await flushPromises();
   expect(wrapper.getComponent(OutputLine).props("cards")).toEqual([wrong]);
   wrapper.unmount();
+});
+
+it.each(["leaving the set", "opening another set"])("stops speech when %s", async (action) => {
+  const { wrapper, select } = await mountDirectSet();
+  audio.playCards.mockReturnValueOnce(new Promise(() => {}));
+  select(right);
+  audio.stop.mockClear();
+  if (action === "leaving the set") wrapper.unmount();
+  else route.params.path = "§next.linka";
+  await flushPromises();
+  expect(audio.stop).toHaveBeenCalledOnce();
+  wrapper.unmount();
+});
+
+it("does not start answer feedback after leaving during card speech", async () => {
+  const { wrapper } = await mountCategories();
+  audio.playCards.mockImplementationOnce(
+    () => new Promise<void>((resolve) => audio.stop.mockImplementationOnce(resolve))
+  );
+  wrapper.getComponent(CategoryGrid).vm.$emit("card", categoryCards[1]);
+  await flushPromises();
+  wrapper.unmount();
+  await flushPromises();
+  expect(audio.stop).toHaveBeenCalled();
+  expect(audio.forcePlayText).not.toHaveBeenCalled();
 });
 
 it("does not hold cards of the next set for speech from the previous one", async () => {

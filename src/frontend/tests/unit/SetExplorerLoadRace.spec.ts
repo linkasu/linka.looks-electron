@@ -17,7 +17,7 @@ vi.mock("vue-router", () => ({ useRoute: () => route, useRouter: () => router })
 vi.mock("@/frontend/services/card-storage-service", () => ({
   storageService: { getConfigFile: vi.fn(), copyToTemp: vi.fn(), defaultToTemp: vi.fn() }
 }));
-vi.mock("@/frontend/utils/TTS", () => ({ TTS: { instance: {} } }));
+vi.mock("@/frontend/utils/TTS", () => ({ TTS: { instance: { stop: vi.fn() } } }));
 vi.mock("@/frontend/utils/Telemetry", () => ({
   Telemetry: { product: vi.fn(), getPreference: vi.fn(async () => "unknown") }
 }));

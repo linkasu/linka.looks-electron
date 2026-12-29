@@ -313,6 +313,8 @@ onUnmounted(() => {
   loadOwner = undefined;
   interactionRevision++;
   clearTimeout(advanceTimer);
+  // Other screens have no control to stop speech started here.
+  TTS.instance.stop();
 });
 
 function restartQuiz() {
@@ -324,6 +326,7 @@ function restartQuiz() {
 async function loadSet(nextFilename: string) {
   const owner = store.invalidateSetLoad();
   loadOwner = owner;
+  TTS.instance.stop();
   cardSpeech = undefined;
   filename.value = null;
   loadError.value = false;
