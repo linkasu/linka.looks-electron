@@ -366,7 +366,8 @@ function toRoutePath(absolutePath: string) {
 
 onUnmounted(async () => {
   store.setGazeSuspension("tools", false);
-  if (previousToolsEnabled !== null) store.updateButton({ enabled: previousToolsEnabled });
+  // Other screens cannot resume control, so a pause must not outlive the set.
+  store.updateButton({ enabled: true });
   if (isSettingsOpened.value) {
     // Pending assistant work must not suppress the settings save on exit.
     try {

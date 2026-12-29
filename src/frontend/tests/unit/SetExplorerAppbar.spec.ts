@@ -469,7 +469,7 @@ describe("SetExplorer assistant tools", () => {
     expect(store.layoutSettings.isOpened).toBe(false);
   });
 
-  it("releases only tools ownership on unmount and preserves an explicit user pause", async () => {
+  it("ends the user pause on unmount but keeps the updater suspension", async () => {
     const { wrapper, store } = mountAppbar();
     store.updateButton({ enabled: false });
     await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
@@ -477,9 +477,9 @@ describe("SetExplorer assistant tools", () => {
     wrapper.unmount();
     expect(store.ui.gazeSuspensions).toEqual({ tools: false, updater: true });
     expect(store.ui.gazeSuspended).toBe(true);
-    expect(store.button.enabled).toBe(false);
+    expect(store.button.enabled).toBe(true);
     store.setGazeSuspension("updater", false);
     expect(store.ui.gazeSuspended).toBe(false);
-    expect(store.button.enabled).toBe(false);
+    expect(store.button.enabled).toBe(true);
   });
 });

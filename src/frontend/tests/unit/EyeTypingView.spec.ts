@@ -488,4 +488,12 @@ describe("eye typing UI", () => {
     expect(wrapper.find('[aria-label="Клавиши"]').exists()).toBe(false);
     expect(eStore.set).not.toHaveBeenCalled();
   });
+
+  it("ends the user pause when the screen is left", async () => {
+    const { wrapper, store } = await setup();
+    await click(wrapper, "Приостановить управление");
+    expect(store.button.enabled).toBe(false);
+    wrapper.unmount();
+    expect(store.button.enabled).toBe(true);
+  });
 });
