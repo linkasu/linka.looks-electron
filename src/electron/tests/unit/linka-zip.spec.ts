@@ -64,6 +64,35 @@ describe("bounded .linka ZIP reading", () => {
     expect(readdirSync(roots.at(-1)!)).toEqual(["test.linka"]);
   });
 
+  it("adds a file without repacking the ones already there", async () => {
+    const file = fixture();
+    const zip = new AdmZip();
+    const photo = Buffer.alloc(4096, 65);
+    zip.addFile("stored.png", photo);
+    zip.getEntry("stored.png")!.header.method = 0;
+    zip.addFile("packed.png", photo);
+    zip.addFile("empty.txt", Buffer.alloc(0));
+    zip.writeZip(file);
+    const packed = new AdmZip(file).getEntry("packed.png")!.getCompressedData();
+
+    await appendZip(file, "new.png", Buffer.from("new"));
+    await appendZip(file, "new.png", Buffer.from("newer"));
+
+    const saved = openLinkaZip(file);
+    expect(saved.getEntries().map((entry) => entry.entryName)).toHaveLength(4);
+    expect(saved.getEntry("stored.png")!.header.method).toBe(0);
+    expect(saved.readFile("stored.png")).toEqual(photo);
+    expect(saved.getEntry("packed.png")!.getCompressedData()).toEqual(packed);
+    expect(saved.readFile("empty.txt")).toHaveLength(0);
+    expect(saved.readAsText("new.png")).toBe("newer");
+  });
+
+  it("creates an archive that does not exist yet", async () => {
+    const file = join(fixture(), "..", "new.linka");
+    await appendZip(file, "config.json", Buffer.from("{}"));
+    expect(openLinkaZip(file).readAsText("config.json")).toBe("{}");
+  });
+
   it.each([0, 1, 1024, 501 * 1024 * 1024])("rejects a false DEFLATE size %s", async (size) => {
     const file = fixture(Buffer.alloc(4096, 65));
     changeSize(file, size);

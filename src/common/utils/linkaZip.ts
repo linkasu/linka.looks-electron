@@ -21,7 +21,8 @@ export function assertZipPath(name: string) {
   }
 }
 
-function parseLinkaZip(file: string): AdmZip {
+/** Checks the structure only; openLinkaZip also verifies the contents of every file. */
+export function parseLinkaZip(file: string): AdmZip {
   const fd = openSync(file, "r");
   let buffer: Buffer;
   try {
