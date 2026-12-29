@@ -1,0 +1,174 @@
+name: macOS packaged software smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - src/**
+      - public/**
+      - extraResources/**
+      - index.html
+      - bubble.html
+      - vite.config.ts
+      - tsconfig*.json
+      - build/icon.icns
+      - build/entitlements.mac*.plist
+      - build/predictor-approval.json
+      - scripts/ci/stage-approved-predictor.cjs
+      - scripts/ci/verify-predictor-resources.cjs
+      - scripts/ci/packaged-resources-smoke.js
+      - scripts/ci/provision-eyelog.cjs
+      - tests/packaged/**
+      - playwright.packaged.config.ts
+      - tests/e2e/helpers.ts
+      - scripts/ci/startup-diagnostics.cjs
+      - scripts/ci/electron-test-permission.cjs
+      - scripts/ci/stage-macos-packaged-smoke.cjs
+      - scripts/ci/stage-macos-packaged-smoke.test.cjs
+      - .github/workflows/macos-packaged-smoke.yml
+      - .github/actions/setup-app/action.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  packaged:
+    if: github.repository == 'linkasu/linka.looks-electron'
+    name: packaged-software-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+            target: aarch64-apple-darwin
+            directory: mac-arm64
+          - runner: macos-15-intel
+            arch: x64
+            target: x86_64-apple-darwin
+            directory: mac
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      APP_SHA: ${{ github.event.pull_request.head.sha }}
+      SOURCE_SHA: ec07b2cd49c1c2c684e6643f0dab75cf5895ebca
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      RUNTIME_TARGET: ${{ matrix.target }}
+      APP_DIRECTORY: ${{ matrix.directory }}
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CXXFLAGS: -std=c++17
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          native: "true"
+      - uses: actions/checkout@v4
+        with:
+          repository: linkasu/linka.predictor-rust
+          ref: ${{ env.SOURCE_SHA }}
+          path: predictor-source
+          persist-credentials: false
+      - name: Check isolated staging before fresh runtime compilation
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          test "$(git -C predictor-source rev-parse HEAD)" = "$SOURCE_SHA"
+          node --test scripts/ci/stage-macos-packaged-smoke.test.cjs | tee "$RUNNER_TEMP/macos-smoke-unit.tap"
+      - name: Install pinned native runtime toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal --target "$RUNTIME_TARGET"
+      - name: Compile fresh native predictor without a compiled cache
+        working-directory: predictor-source
+        run: cargo +1.98.1 build --locked --release -p predictor-cli --no-default-features --bin lp-electron --target "$RUNTIME_TARGET"
+      - name: Qualify this build and stage explicit unapproved software resources
+        run: node scripts/ci/stage-macos-packaged-smoke.cjs
+      - name: Build an unsigned software test app only
+        run: |
+          set -euo pipefail
+          node_modules/.bin/vite build
+          node_modules/.bin/electron-builder --mac dir --"$EXPECTED_ARCH" --publish never \
+            --config "$GITHUB_WORKSPACE/test-results/macos-packaged-software/electron-builder.cjs"
+      - name: Verify native resources before unsigned software smoke
+        run: |
+          set -euo pipefail
+          app="dist/$APP_DIRECTORY/LINKa. смотри.app"
+          evidence="$GITHUB_WORKSPACE/test-results/macos-packaged-software"
+          node scripts/ci/verify-predictor-resources.cjs "$app/Contents/Resources" darwin "$EXPECTED_ARCH" "$evidence/test-only-approval.json"
+          node scripts/ci/packaged-resources-smoke.js
+          expected=arm64
+          if [ "$EXPECTED_ARCH" = x64 ]; then expected=x86_64; fi
+          test "$(lipo -archs "$app/Contents/MacOS/LINKa. смотри")" = "$expected"
+          shasum -a 256 "$app/Contents/Resources/app.asar" > "$evidence/app-asar.sha256"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -z "$(git -C predictor-source status --porcelain --untracked-files=no)"
+      - name: Run all three real packaged scenarios without hardware qualification
+        env:
+          PACKAGED_EXECUTABLE: ${{ github.workspace }}/dist/${{ matrix.directory }}/LINKa. смотри.app/Contents/MacOS/LINKa. смотри
+          TOBIIFREE_HELPER_COMMAND: /usr/bin/false
+          UPDATE_FEED_URL: http://127.0.0.1:1/
+        run: node_modules/.bin/playwright test --config=playwright.packaged.config.ts
+      - name: Recheck unsigned test-app resources, asar and immutable tracked sources
+        run: |
+          set -euo pipefail
+          app="dist/$APP_DIRECTORY/LINKa. смотри.app"
+          evidence="$GITHUB_WORKSPACE/test-results/macos-packaged-software"
+          node scripts/ci/verify-predictor-resources.cjs "$app/Contents/Resources" darwin "$EXPECTED_ARCH" "$evidence/test-only-approval.json"
+          shasum -a 256 -c test-results/macos-packaged-software/app-asar.sha256
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          test "$(git -C predictor-source rev-parse HEAD)" = "$SOURCE_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -z "$(git -C predictor-source status --porcelain --untracked-files=no)"
+      - name: Collect bounded software reports only, never app or runtime binaries
+        if: always()
+        env:
+          SMOKE_STATUS: ${{ job.status }}
+        run: |
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const output = path.join(process.env.RUNNER_TEMP, "macos-smoke-reports");
+          fs.mkdirSync(output);
+          const evidence = "test-results/macos-packaged-software";
+          const reports = [
+            [path.join(evidence, "test-only-approval.json"), "test-only-approval.json"],
+            [path.join(evidence, "provenance.json"), "provenance.json"],
+            [path.join(evidence, "app-asar.sha256"), "app-asar.sha256"],
+            ["packaged-report/index.html", "packaged-report.html"],
+            ["packaged-results/.last-run.json", "packaged-last-run.json"],
+            [path.join(process.env.RUNNER_TEMP, "macos-smoke-unit.tap"), "unit.tap"]
+          ];
+          let bytes = 0;
+          for (const [source, name] of reports) {
+            if (!fs.existsSync(source)) continue;
+            const stat = fs.lstatSync(source);
+            assert(stat.isFile() && stat.size <= 32 * 1024 * 1024, "bounded regular report required");
+            bytes += stat.size;
+            assert(bytes <= 64 * 1024 * 1024, "software reports exceed 64 MiB");
+            fs.copyFileSync(source, path.join(output, name), fs.constants.COPYFILE_EXCL);
+          }
+          fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({
+            status: process.env.SMOKE_STATUS, appSha: process.env.APP_SHA,
+            arch: process.env.EXPECTED_ARCH, productionApproved: false,
+            releaseQualified: false, signingQualified: false, hardwareQualified: false
+          }) + "\n", { flag: "wx" });
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-packaged-software-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-smoke-reports/
+          if-no-files-found: error
+          retention-days: 7
