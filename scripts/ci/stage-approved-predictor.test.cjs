@@ -7,6 +7,7 @@ const https = require("node:https");
 const { EventEmitter } = require("node:events");
 const { Readable } = require("node:stream");
 const { createHash } = require("node:crypto");
+const { spawnSync } = require("node:child_process");
 const { stage } = require("./stage-approved-predictor.cjs");
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -69,6 +70,169 @@ function fixture(t) {
     run: () => stage(root, approvalPath)
   };
 }
+
+function darwinFixture(t, arch = "arm64") {
+  const f = fixture(t);
+  const target = `darwin-${arch}`;
+  const runtime = Buffer.alloc(64);
+  runtime.writeUInt32LE(0xfeedfacf, 0);
+  runtime.writeUInt32LE(arch === "arm64" ? 0x0100000c : 0x01000007, 4);
+  runtime.writeUInt32LE(2, 12);
+  const runtimeFile = path.join(f.root, "runtime");
+  fs.writeFileSync(runtimeFile, runtime);
+  delete f.files["lp-electron.exe"];
+  delete f.manifest.downloads["lp-electron.exe"];
+  f.manifest.binaries = { [target]: sha(runtime) };
+  f.manifest.runtimeBytes = runtime.length;
+  f.save();
+  return {
+    ...f,
+    target,
+    runtimeFile,
+    run: () => stage(f.root, f.approvalPath, target, runtimeFile)
+  };
+}
+
+for (const arch of ["arm64", "x64"])
+  test(
+    `explicit offline darwin-${arch} stages approved runtime with execute bit`,
+    { skip: process.platform === "win32" },
+    async (t) => {
+      const f = darwinFixture(t, arch);
+      await f.run();
+      assert.equal(f.requests(), 3);
+      const binary = path.join(f.root, "predictor-resources/lp-electron");
+      assert.deepEqual(fs.readFileSync(binary), fs.readFileSync(f.runtimeFile));
+      assert(fs.statSync(binary).mode & 0o111);
+      await f.run();
+      assert.equal(f.requests(), 3);
+    }
+  );
+
+test("offline runtime is hashed again after copying", async (t) => {
+  const f = darwinFixture(t);
+  const copy = fs.copyFileSync;
+  t.mock.method(fs, "copyFileSync", (source, destination, flags) => {
+    copy(source, destination, flags);
+    fs.writeFileSync(destination, Buffer.alloc(f.manifest.runtimeBytes));
+  });
+  await assert.rejects(f.run(), /hash mismatch/);
+  assert(!fs.existsSync(path.join(f.root, "predictor-resources")));
+});
+
+test("Windows rejects offline runtime fields in its existing approval format", async (t) => {
+  const f = fixture(t);
+  f.manifest.runtimeBytes = 64;
+  f.save();
+  await assert.rejects(f.run(), /Windows approval/);
+  assert.equal(f.requests(), 0);
+});
+
+for (const failure of [
+  "missing-runtime",
+  "missing-approval",
+  "target",
+  "mixing",
+  "hash",
+  "size",
+  "oversize",
+  "arch",
+  "model",
+  "downloads",
+  "tag",
+  "url",
+  "windows-runtime"
+])
+  test(`offline runtime rejects ${failure} before network`, async (t) => {
+    const f = darwinFixture(t);
+    let target = f.target;
+    let approvalPath = f.approvalPath;
+    let runtimeFile = f.runtimeFile;
+    if (failure === "missing-runtime") runtimeFile = undefined;
+    if (failure === "missing-approval") approvalPath = undefined;
+    if (failure === "target") target = "darwin-ia32";
+    if (failure === "mixing") target = "darwin-x64";
+    if (failure === "hash") fs.writeFileSync(runtimeFile, Buffer.alloc(64));
+    if (failure === "size") f.manifest.runtimeBytes++;
+    if (failure === "oversize") f.manifest.runtimeBytes = 16 * 1024 * 1024 + 1;
+    if (failure === "arch") {
+      const runtime = fs.readFileSync(runtimeFile);
+      runtime.writeUInt32LE(0x01000007, 4);
+      fs.writeFileSync(runtimeFile, runtime);
+      f.manifest.binaries[target] = sha(runtime);
+    }
+    if (failure === "model") f.manifest.downloads["model.lpk"].sha256 = "a".repeat(64);
+    if (failure === "downloads") f.manifest.downloads["lp-electron"] = f.manifest.downloads.LICENSE;
+    if (failure === "tag") f.manifest.releaseTag = "base-ru-v2";
+    if (failure === "url") f.manifest.downloads.LICENSE.url += "?untrusted=1";
+    if (failure === "windows-runtime") target = "win32-x64";
+    f.save();
+    await assert.rejects(stage(f.root, approvalPath, target, runtimeFile));
+    assert.equal(f.requests(), 0);
+    assert(!fs.existsSync(path.join(f.root, "predictor-resources")));
+  });
+
+test("Windows rejects a Darwin approval even without offline input", async (t) => {
+  const f = darwinFixture(t);
+  await assert.rejects(stage(f.root, f.approvalPath));
+  assert.equal(f.requests(), 0);
+});
+
+test("offline staging rejects downloaded fake model and cleans partials", async (t) => {
+  const f = darwinFixture(t);
+  f.files["model.lpk"] = Buffer.alloc(f.files["model.lpk"].length);
+  await assert.rejects(f.run());
+  assert(!fs.existsSync(path.join(f.root, "predictor-resources")));
+  assert(!fs.readdirSync(f.root).some((name) => name.startsWith(".predictor-stage-")));
+});
+
+test("offline staging never overwrites existing local directory", async (t) => {
+  const f = darwinFixture(t);
+  const directory = path.join(f.root, "predictor-resources");
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, "local"), "preserve");
+  await assert.rejects(f.run());
+  assert.equal(f.requests(), 0);
+  assert.equal(fs.readFileSync(path.join(directory, "local"), "utf8"), "preserve");
+});
+
+test("approval and offline runtime must stay outside packaged resources", async (t) => {
+  const f = darwinFixture(t);
+  const directory = path.join(f.root, "predictor-resources");
+  fs.mkdirSync(directory);
+  const approvalPath = path.join(directory, "approval.json");
+  fs.copyFileSync(f.approvalPath, approvalPath);
+  await assert.rejects(stage(f.root, approvalPath, f.target, f.runtimeFile), /outside/);
+  const runtimeFile = path.join(directory, "runtime");
+  fs.copyFileSync(f.runtimeFile, runtimeFile);
+  await assert.rejects(stage(f.root, f.approvalPath, f.target, runtimeFile), /outside/);
+  assert.equal(f.requests(), 0);
+});
+
+test("offline runtime symlink rejected", { skip: process.platform === "win32" }, async (t) => {
+  const f = darwinFixture(t);
+  const link = path.join(f.root, "runtime-link");
+  fs.symlinkSync(f.runtimeFile, link);
+  await assert.rejects(stage(f.root, f.approvalPath, f.target, link));
+  assert.equal(f.requests(), 0);
+});
+
+test("explicit CLI rejects incomplete, relative, duplicate and unsupported inputs", () => {
+  for (const args of [
+    ["--target", "darwin-arm64"],
+    ["--target", "win32-x64", "--approval", "/approval", "--runtime", "/runtime"],
+    ["--target", "darwin-arm64", "--approval", "relative", "--runtime", "/runtime"],
+    ["--target", "darwin-arm64", "--approval", "/approval", "--approval", "/again"],
+    ["--target", "darwin-arm64", "--approval", "/approval", "--unknown", "/runtime"]
+  ]) {
+    const result = spawnSync(process.execPath, [
+      path.join(__dirname, "stage-approved-predictor.cjs"),
+      ...args
+    ]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr.toString(), /explicit|usage|absolute|unsupported/);
+  }
+});
 
 test("stages four approved resources; repeated build validates without fetching", async (t) => {
   const f = fixture(t);

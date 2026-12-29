@@ -1,0 +1,107 @@
+name: Devtools 149 generator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/devtools149-generator.yml
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+      - name: Assert toolchain and capture immutable source
+        id: source
+        shell: bash
+        run: |
+          node_version=$(node --version)
+          npm_version=$(npm --version)
+          test "$node_version" = "v22.22.2"
+          test "$npm_version" = "10.9.7"
+          echo "node=$node_version" >> "$GITHUB_OUTPUT"
+          echo "npm=$npm_version" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+      - name: Prepare locked Electron before resolution imports
+        run: node node_modules/electron/install.js
+      - name: Generate devtools v4 candidate
+        id: generate
+        run: >-
+          npm install --save-dev --ignore-scripts --no-audit --fund=false
+          electron-devtools-installer@^4.0.0 @types/electron-devtools-installer@^4.0.0
+      - name: Build dependency declarations for static imports (TypeScript only)
+        run: npm rebuild pictures.bank-api
+      - name: Assert candidate and record public provenance
+        id: record
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          SOURCE_HEAD: ${{ steps.source.outputs.head }}
+          SOURCE_TREE: ${{ steps.source.outputs.tree }}
+          NODE_VERSION: ${{ steps.source.outputs.node }}
+          NPM_VERSION: ${{ steps.source.outputs.npm }}
+        run: |
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const { createHash } = require("node:crypto");
+          const { execFileSync } = require("node:child_process");
+          const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+          for (const name of ["electron-devtools-installer", "@types/electron-devtools-installer"]) {
+            assert.equal(manifest.devDependencies[name], "^4.0.0", name);
+            assert.equal(lock.packages[""].devDependencies[name], "^4.0.0", name);
+            assert.match(lock.packages[`node_modules/${name}`].version, /^4\./, name);
+          }
+          assert.equal(manifest.dependencies.uuid, "^14.0.3");
+          assert.equal(lock.packages[""].dependencies.uuid, "^14.0.3");
+          assert.equal(lock.packages["node_modules/uuid"].version, "14.0.3");
+          assert.equal(process.env.SOURCE_HEAD, process.env.EVENT_HEAD);
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+          assert.equal(git("rev-parse", "HEAD"), process.env.SOURCE_HEAD);
+          assert.equal(git("rev-parse", "HEAD^{tree}"), process.env.SOURCE_TREE);
+          assert.equal(process.version, "v22.22.2");
+          assert.equal(process.env.NODE_VERSION, process.version);
+          assert.equal(process.env.NPM_VERSION, "10.9.7");
+          const sha256 = {};
+          for (const name of ["package.json", "package-lock.json"]) {
+            sha256[name] = createHash("sha256").update(fs.readFileSync(name)).digest("hex");
+          }
+          const metadata = {
+            eventHead: process.env.EVENT_HEAD,
+            sourceHead: process.env.SOURCE_HEAD,
+            sourceTree: process.env.SOURCE_TREE,
+            node: process.version,
+            npm: process.env.NPM_VERSION,
+            sha256
+          };
+          fs.mkdirSync("test-results/devtools149-generator", { recursive: true });
+          fs.writeFileSync(
+            "test-results/devtools149-generator/metadata.json",
+            JSON.stringify(metadata, null, 2) + "\n"
+          );
+          NODE
+      - name: Reproduce actual typecheck result without masking failure
+        id: typecheck
+        shell: bash
+        run: npm run typecheck 2>&1 | tee test-results/devtools149-generator/typecheck.log
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.generate.outcome == 'success' && steps.record.outcome == 'success'
+        with:
+          name: devtools149-generator-${{ github.event.pull_request.head.sha }}
+          path: |
+            package.json
+            package-lock.json
+            test-results/devtools149-generator/metadata.json
+            test-results/devtools149-generator/typecheck.log
+          if-no-files-found: error
+          retention-days: 3

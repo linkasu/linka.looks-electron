@@ -184,6 +184,62 @@ describe("CardsStorage", () => {
     expect(readFileSync(source)).to.deep.equal(data);
   });
 
+  it("preserves a damaged text-image archive and retries after restoring its valid bytes", async () => {
+    const home = createHomeDir();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    const generateImage = vi.fn(async () => png);
+    vi.doMock("@/electron/utils/ImageFromText", () => ({
+      createImageFromText: generateImage
+    }));
+    try {
+      const storage = await createStorage(home);
+      const file = join(home, "text-image.linka");
+      const config = baseConfig();
+      config.pages![0].cards[0].imagePath = "existing.png";
+      config.pages![0].cards[0].audioPath = "voice.mp3";
+      const assets = {
+        "existing.png": png,
+        "voice.mp3": Buffer.from("existing audio")
+      };
+      writeLinka(file, config, assets);
+      const validBytes = readFileSync(file);
+      const originalConfig = new AdmZip(validBytes).readFile("config.json");
+      const before = readdirSync(home).sort();
+      const damagedBytes = validBytes.subarray(0, 12);
+      writeFileSync(file, damagedBytes);
+
+      await expectRejected(storage.createImageFromText(file, "Привет 🌍"));
+      expect(generateImage.mock.calls).to.have.length(1);
+      expect(readFileSync(file)).to.deep.equal(damagedBytes);
+      expect(readdirSync(home).sort()).to.deep.equal(before);
+
+      writeFileSync(file, validBytes);
+      const entry = await storage.createImageFromText(file, "Привет 🌍");
+      expect(generateImage.mock.calls).to.have.length(2);
+      expect(entry).to.match(/\.png$/);
+      const zip = new AdmZip(file);
+      expect(zip.readFile(entry ?? "")).to.deep.equal(png);
+      expect(storage.getImage(file, entry ?? "")).to.deep.equal(png);
+      expect(zip.readFile("config.json")).to.deep.equal(originalConfig);
+      expect(readConfig(file)).to.deep.equal(config);
+      expect(storage.getImage(file, "existing.png")).to.deep.equal(assets["existing.png"]);
+      expect(storage.getAudio(file, "voice.mp3")).to.deep.equal(assets["voice.mp3"]);
+      expect(
+        zip
+          .getEntries()
+          .map((item) => item.entryName)
+          .sort()
+      ).to.deep.equal(["config.json", "existing.png", "voice.mp3", entry].sort());
+      expect(readdirSync(home).sort()).to.deep.equal(before);
+    } finally {
+      vi.doUnmock("@/electron/utils/ImageFromText");
+      vi.resetModules();
+    }
+  });
+
   it("rejects extraction through an existing symlink entirely inside a temporary fixture", async () => {
     const home = createHomeDir();
     const storage = await createStorage(home);
@@ -325,6 +381,41 @@ describe("CardsStorage", () => {
     expect(zip.getEntry("image.png")).not.to.equal(null);
     expect(zip.getEntry("unused.png")).to.equal(null);
     expect(new AdmZip(source).getEntry("unused.png")).not.to.equal(null);
+  });
+
+  it("saves legacy null cards without changing source archive", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const source = join(homeDir, "legacy.linka");
+    const target = join(homeDir, "saved.linka");
+    const validAudioCard = {
+      ...baseConfig().pages![0].cards[0],
+      imagePath: "image.png",
+      audioPath: "voice.mp3"
+    };
+    const config: ConfigFile = JSON.parse(
+      JSON.stringify({
+        version: "2.0",
+        columns: 1,
+        rows: 1,
+        cards: [null, validAudioCard]
+      })
+    );
+    writeLinka(source, config, {
+      "image.png": Buffer.from("image bytes"),
+      "voice.mp3": Buffer.from("audio bytes")
+    });
+    const original = readFileSync(source);
+
+    expect(await storage.saveSet(source, target, config)).to.equal(undefined);
+
+    const cards = readConfig(target).pages!.flatMap((page) => page.cards);
+    expect(cards).to.have.length(1);
+    expect(cards).not.to.include(null);
+    expect(cards[0]).to.include(validAudioCard);
+    expect(storage.getImage(target, cards[0].imagePath ?? "")?.toString()).to.equal("image bytes");
+    expect(storage.getAudio(target, cards[0].audioPath ?? "")?.toString()).to.equal("audio bytes");
+    expect(readFileSync(source)).to.deep.equal(original);
   });
 
   it("keeps editor media available across saves and can reuse previously unreferenced audio", async () => {

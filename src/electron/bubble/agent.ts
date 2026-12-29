@@ -1,5 +1,5 @@
 import { app, Tray, Menu, screen, nativeImage } from "electron";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { access, writeFile, unlink } from "node:fs/promises";
 import { BubbleController } from "./controller";
@@ -11,8 +11,9 @@ import { createBubbleOverlay } from "./overlayWindow";
 import { GazePresentation } from "../../common/bubble/gazePresentation";
 import { DEFAULT_BUBBLE_PREFERENCES, type BubblePreferences } from "../../common/bubble/contract";
 
-export async function startBubbleAgent() {
+export async function startBubbleAgent(calibrationDirectory?: string) {
   await app.whenReady();
+  if (process.platform === "darwin") app.dock?.hide();
   const directory = app.getPath("userData");
   await assertPrivateBubbleDirectory(directory);
   const resourceRoot = app.isPackaged ? process.resourcesPath : join(__dirname, "..");
@@ -24,7 +25,7 @@ export async function startBubbleAgent() {
   );
   const presentation = new GazePresentation();
   let preferences: BubblePreferences = { ...DEFAULT_BUBBLE_PREFERENCES };
-  let tracker: BubbleTrackerProcess | undefined;
+  let tracker: Pick<BubbleTrackerProcess, "request" | "stop"> | undefined;
   let backendReady = false;
   let transition = Promise.resolve();
   let polling = false;
@@ -116,14 +117,21 @@ export async function startBubbleAgent() {
           await tracker.stop();
           tracker = undefined;
         }
-        try {
-          await access(executable);
-        } catch {
-          controller.runtime("unavailable", false, "BACKEND_MISSING");
-          return;
+        if (process.platform !== "darwin") {
+          try {
+            await access(executable);
+          } catch {
+            controller.runtime("unavailable", false, "BACKEND_MISSING");
+            return;
+          }
         }
         controller.runtime("connecting", false);
-        const source = new BubbleTrackerProcess(executable, (code) => failed(source, code));
+        const source =
+          process.platform === "darwin"
+            ? new (await import("./darwinTracker")).DarwinBubbleTracker(
+                calibrationDirectory ?? dirname(directory)
+              )
+            : new BubbleTrackerProcess(executable, (code) => failed(source, code));
         tracker = source;
         backendReady = false;
         ++generation;
@@ -148,7 +156,7 @@ export async function startBubbleAgent() {
       });
   }
 
-  function failed(source: BubbleTrackerProcess, code: string) {
+  function failed(source: Pick<BubbleTrackerProcess, "request" | "stop">, code: string) {
     if (stopping || !preferences.enabled || tracker !== source) return;
     backendReady = false;
     hide();
@@ -175,7 +183,10 @@ export async function startBubbleAgent() {
   const iconPath = app.isPackaged
     ? join(resourceRoot, "extraResources", "bubble.ico")
     : join(resourceRoot, "build", "icons", "icon.ico");
-  const icon = nativeImage.createFromPath(iconPath);
+  const icon =
+    process.platform === "darwin"
+      ? nativeImage.createFromNamedImage("NSQuickLookTemplate")
+      : nativeImage.createFromPath(iconPath);
   if (icon.isEmpty()) throw new Error("TRAY_ICON_MISSING");
   const activeTray = new Tray(icon);
   resources.tray = activeTray;
@@ -200,11 +211,14 @@ export async function startBubbleAgent() {
             void controller
               .change({ ...current, patch: { enabled: !current.preferences.enabled } })
               .then((result) => {
-                if (!result.ok)
-                  activeTray.displayBalloon({
-                    title: "LINKa Bubble",
-                    content: "Не удалось сохранить настройки."
-                  });
+                if (!result.ok) {
+                  if (process.platform === "win32")
+                    activeTray.displayBalloon({
+                      title: "LINKa Bubble",
+                      content: "Не удалось сохранить настройки."
+                    });
+                  else activeTray.setToolTip("LINKa Bubble — не удалось сохранить настройки");
+                }
               });
           }
         },

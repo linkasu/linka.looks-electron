@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import { assertElectronDesktopAllowed } from "./scripts/ci/electron-test-permission.cjs";
+
+assertElectronDesktopAllowed();
 
 process.env.NO_PROXY = [process.env.NO_PROXY, "localhost", "127.0.0.1", "::1"]
   .filter(Boolean)

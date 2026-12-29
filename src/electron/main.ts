@@ -1,6 +1,7 @@
 import { app, protocol } from "electron";
 import { join } from "node:path";
 import { mkdirSync, readFileSync } from "node:fs";
+import { reportStartupImportFailure } from "./startupFailure";
 
 if (process.env.IS_TEST === "1" && process.env.TEST_USER_DATA_DIR) {
   app.setPath("userData", process.env.TEST_USER_DATA_DIR);
@@ -24,7 +25,7 @@ if (process.env.PRINT_APP_VERSION === "1") {
   const directory = join(baseUserData, "bubble-agent");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   app.setPath("userData", directory);
-  if (process.platform !== "win32") app.quit();
+  if (!["win32", "darwin"].includes(process.platform)) app.quit();
   else if (control) {
     void import("./bubble/client")
       .then(({ prepareBubbleUpdate }) => prepareBubbleUpdate())
@@ -59,9 +60,12 @@ if (process.env.PRINT_APP_VERSION === "1") {
           app.quit();
           return;
         }
-        await startBubbleAgent();
+        await startBubbleAgent(baseUserData);
       })
       .catch(() => app.quit());
 } else if (process.env.IS_TEST === "1" || app.requestSingleInstanceLock()) {
-  void import("./looksMain").catch(() => app.exit(1));
+  void import("./looksMain").catch((error: unknown) => {
+    reportStartupImportFailure(error);
+    app.exit(1);
+  });
 } else app.quit();

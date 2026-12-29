@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import AdmZip from "adm-zip";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertZipPath, openLinkaZip, readLinkaZipEntry } from "@/common/utils/linkaZip";
@@ -47,6 +47,21 @@ describe("bounded .linka ZIP reading", () => {
     const zip = openLinkaZip(file);
     expect(zip.readAsText("asset.txt")).toBe("hello");
     expect(JSON.parse(zip.readAsText("config.json"))).toEqual({ version: "2.0" });
+  });
+
+  it("preserves nested Cyrillic assets while replacing config and removes temporary output", async () => {
+    const file = fixture();
+    const zip = new AdmZip(file);
+    const asset = Buffer.from([0, 1, 128, 255]);
+    zip.addFile("изображения/карточка.png", asset);
+    zip.addFile("config.json", Buffer.from('{"version":"old"}'));
+    zip.writeZip(file);
+    await appendZip(file, "config.json", Buffer.from('{"version":"new"}'));
+    const saved = openLinkaZip(file);
+    expect(saved.readFile("изображения/карточка.png")).toEqual(asset);
+    expect(saved.readAsText("asset.txt")).toBe("hello");
+    expect(JSON.parse(saved.readAsText("config.json"))).toEqual({ version: "new" });
+    expect(readdirSync(roots.at(-1)!)).toEqual(["test.linka"]);
   });
 
   it.each([0, 1, 1024, 501 * 1024 * 1024])("rejects a false DEFLATE size %s", async (size) => {
@@ -154,5 +169,6 @@ describe("bounded .linka ZIP reading", () => {
     const before = readFileSync(file);
     await expect(appendZip(file, "config.json", Buffer.from("{}"))).rejects.toThrow();
     expect(readFileSync(file)).toEqual(before);
+    expect(readdirSync(roots.at(-1)!)).toEqual(["test.linka"]);
   });
 });

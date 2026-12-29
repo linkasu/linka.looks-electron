@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AdmZip from "adm-zip";
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { observeTextImageOperation } from "./text-image-operation";
 import {
   cleanupE2EContext,
@@ -23,8 +23,10 @@ const oldImage = Buffer.from(
   "base64"
 );
 
-for (const span of [1, 3]) {
-  test(`text images fit without wrapping and round-trip in a ${span}-cell card`, async () => {
+for (const [span, mode] of [1, 3].flatMap((span) =>
+  (["single-line", "wrap"] as const).map((mode) => [span, mode] as const)
+)) {
+  test(`text images fit and round-trip in a ${span}-cell card (${mode})`, async () => {
     const startedAt = Date.now();
     const testInfo = test.info();
     test.setTimeout(90000);
@@ -81,23 +83,24 @@ for (const span of [1, 3]) {
         "Мне нужна помощь, пожалуйста, подойдите ко мне",
         "Оченьдлинноерусскоесловобезпробелов".repeat(4),
         '<script> & "кавычки" \' \\',
-        "Длинная фраза из нескольких русских слов ".repeat(30)
+        "Длинная фраза из нескольких русских слов ".repeat(3)
       ];
       for (const [index, text] of cases.entries()) {
         const previous = await image.getAttribute("style");
         await window.getByRole("button", { name: "Создать из текста" }).click();
+        const wrapControl = window.getByLabel("Переносить текст", { exact: true });
+        if (index === 0) await expect(wrapControl).not.toBeChecked();
+        await wrapControl.setChecked(mode === "wrap");
         await window.getByLabel("Текст для картинки").fill(text);
-        await window.evaluate(
-          async (urls) => {
-            const { storageService } = await import(urls.service);
-            const { observeTextImageOperation } = await import(urls.observer);
-            window.__textImageOperation = observeTextImageOperation(storageService);
-          },
-          {
-            service: "/src/frontend/services/card-storage-service.ts",
-            observer: "/tests/e2e/text-image-operation.ts"
-          }
-        );
+        if (index === 0) {
+          const dialogPath = testInfo.outputPath("text-image-dialog.png");
+          await window.getByRole("dialog").screenshot({ path: dialogPath });
+          await testInfo.attach("text-image-dialog", {
+            path: dialogPath,
+            contentType: "image/png"
+          });
+        }
+        await observeGeneration(window);
         await window.getByRole("button", { name: "Создать", exact: true }).click();
         // The dialog closes before its asynchronous IPC handler completes.
         await window.waitForFunction(() => window.__textImageOperation?.settled, undefined, {
@@ -157,8 +160,11 @@ for (const span of [1, 3]) {
         expect(metrics.top).toBeGreaterThan(1);
         expect(metrics.right).toBeLessThan(metrics.width - 2);
         expect(metrics.bottom).toBeLessThan(metrics.height - 2);
-        if (text === "Хочу пить") {
+        if (text === "Хочу пить" && mode === "single-line") {
           expect(metrics.right - metrics.left).toBeGreaterThan((metrics.bottom - metrics.top) * 3);
+        }
+        if (index === 2 && mode === "wrap") {
+          expect(metrics.bottom - metrics.top).toBeGreaterThan(metrics.height * 0.3);
         }
         const pngPath = testInfo.outputPath(`case-${index}-generated.png`);
         const cardPath = testInfo.outputPath(`case-${index}-card.png`);
@@ -166,6 +172,19 @@ for (const span of [1, 3]) {
         await window.locator(".cards .selected").screenshot({ path: cardPath });
         await testInfo.attach(`case-${index}-png`, { path: pngPath, contentType: "image/png" });
         await testInfo.attach(`case-${index}-card`, { path: cardPath, contentType: "image/png" });
+      }
+
+      if (mode === "wrap") {
+        const previous = await image.getAttribute("style");
+        await window.getByRole("button", { name: "Создать из текста" }).click();
+        await window.getByLabel("Текст для картинки").fill("Я ".repeat(5000));
+        await observeGeneration(window);
+        await window.getByRole("button", { name: "Создать", exact: true }).click();
+        await window.waitForFunction(() => window.__textImageOperation?.settled);
+        const operation = await window.evaluate(() => window.__textImageOperation!);
+        expect(operation.error).toContain("Сократите текст");
+        await expect(image).toHaveAttribute("style", previous!);
+        await expect(window.getByRole("button", { name: "Создать из текста" })).toBeEnabled();
       }
 
       const unchangedImage = await image.getAttribute("style");
@@ -218,4 +237,114 @@ for (const span of [1, 3]) {
       cleanupE2EContext(context);
     }
   });
+}
+
+test("text-image IPC preserves a damaged archive and retries after restoring its valid bytes", async () => {
+  const context = createE2EContext();
+  const setName = "text-image-retry.linka";
+  const file = join(context.homeDir, setName);
+  const audio = Buffer.from("existing audio asset");
+  writeLinkaSet(
+    context.homeDir,
+    setName,
+    {
+      version: "3.0",
+      withoutSpace: false,
+      pages: [
+        {
+          id: "page-1",
+          mode: "standard",
+          columns: 1,
+          rows: 1,
+          cards: [
+            {
+              id: "target",
+              cardType: 0,
+              title: "Исходная карточка",
+              imagePath: "old.png",
+              audioPath: "voice.mp3"
+            }
+          ]
+        }
+      ]
+    },
+    { "old.png": oldImage, "voice.mp3": audio }
+  );
+  const validBytes = readFileSync(file);
+  const originalConfig = new AdmZip(validBytes).readFile("config.json");
+  const app = await launchTestElectron(context);
+  try {
+    const window = await firstTestWindow(app);
+    const siblings = readdirSync(context.homeDir).sort();
+    const createImage = () =>
+      window.evaluate(
+        async ({ service, path, text }) => {
+          const { storageService } = await import(service);
+          return storageService.createImageFromText(path, text);
+        },
+        {
+          service: "/src/frontend/services/card-storage-service.ts",
+          path: file,
+          text: "Привет 🌍"
+        }
+      );
+    const damagedBytes = validBytes.subarray(0, 12);
+    writeFileSync(file, damagedBytes);
+
+    await expect(createImage()).rejects.toThrow();
+    expect(readFileSync(file)).toEqual(damagedBytes);
+    expect(readdirSync(context.homeDir).sort()).toEqual(siblings);
+
+    writeFileSync(file, validBytes);
+    const entry = await createImage();
+    expect(entry).toMatch(/\.png$/);
+    const zip = new AdmZip(file);
+    const png = zip.readFile(entry ?? "");
+    expect(png).not.toBeNull();
+    expect(png!.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const decoded = await app.evaluate(({ nativeImage }, bytes) => {
+      const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+      return { empty: image.isEmpty(), size: image.getSize() };
+    }, Array.from(png!));
+    expect(decoded).toEqual({ empty: false, size: { width: 1024, height: 1024 } });
+    expect(zip.readFile("config.json")).toEqual(originalConfig);
+    expect(zip.readFile("old.png")).toEqual(oldImage);
+    expect(zip.readFile("voice.mp3")).toEqual(audio);
+    expect(
+      zip
+        .getEntries()
+        .map((item) => item.entryName)
+        .sort()
+    ).toEqual(["config.json", "old.png", "voice.mp3", entry].sort());
+    expect(readdirSync(context.homeDir).sort()).toEqual(siblings);
+
+    await window.goto(`${devServerUrl}/#/set/§${setName}`);
+    await expect(
+      window.getByRole("button", { name: "Исходная карточка", exact: true })
+    ).toBeVisible();
+    await window.reload();
+    await expect(
+      window.getByRole("button", { name: "Исходная карточка", exact: true })
+    ).toBeVisible();
+  } finally {
+    try {
+      await app.close();
+    } finally {
+      cleanupE2EContext(context);
+    }
+  }
+});
+
+async function observeGeneration(window: Page) {
+  await window.evaluate(
+    async (urls) => {
+      const { storageService } = await import(urls.service);
+      const { observeTextImageOperation } = await import(urls.observer);
+      window.__textImageOperation = observeTextImageOperation(storageService);
+    },
+    {
+      service: "/src/frontend/services/card-storage-service.ts",
+      observer: "/tests/e2e/text-image-operation.ts"
+    }
+  );
 }

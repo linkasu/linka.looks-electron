@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       "dist/**",
       "dist-electron/**",
+      "dist_electron/**",
       "extraResources/bin/**",
       "test-results/**",
       "playwright-report/**",

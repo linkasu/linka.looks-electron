@@ -8,11 +8,13 @@ import {
   mockExternalServices,
   withTestBubbleCleanup
 } from "./helpers";
-import { ownedProcessIds } from "./process-census.cjs";
+import { createProcessCensusTracker, windowsProcessCensusCommand } from "./process-census.cjs";
+import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 
 for (const cycles of [2, 50]) {
   test(`eye typing route preserves the main BrowserWindow on enter, back and reenter (${cycles} cycles)`, async () => {
     test.setTimeout(240000);
+    assertElectronDesktopAllowed();
     const started = performance.now();
     const context = createE2EContext();
     if (cycles === 50) {
@@ -41,28 +43,26 @@ for (const cycles of [2, 50]) {
     });
     const app = await withTestBubbleCleanup(application, context);
     const ownedPids = new Set<number>([app.process().pid!]);
+    const processTracker = createProcessCensusTracker(process.platform, app.process().pid!);
     const measurements = [];
     const dialogs: string[] = [];
-    function recordProcesses() {
+    function readProcessCensus() {
       const options = { encoding: "utf8" as const, timeout: 5000, windowsHide: true };
-      const output =
-        process.platform === "win32"
-          ? execFileSync(
-              "powershell.exe",
-              [
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "$ErrorActionPreference = 'Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | Select-Object ProcessId,ParentProcessId)"
-              ],
-              options
-            )
-          : execFileSync("ps", ["-axo", "pid=,ppid="], options);
-      const liveOwned = ownedProcessIds(output, process.platform, app.process().pid!);
+      return process.platform === "win32"
+        ? execFileSync(
+            "powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-Command", windowsProcessCensusCommand],
+            options
+          )
+        : execFileSync("ps", ["-axo", "pid=,ppid="], options);
+    }
+    function recordProcesses() {
+      const liveOwned = processTracker.observe(readProcessCensus());
       for (const pid of liveOwned) ownedPids.add(pid);
       return liveOwned;
     }
     try {
+      recordProcesses();
       const page = await app.firstWindow();
       page.on("dialog", (dialog) => {
         dialogs.push(`${dialog.type()}: ${dialog.message()}`);
@@ -150,19 +150,9 @@ for (const cycles of [2, 50]) {
       try {
         await app.close();
         await expect
-          .poll(
-            () =>
-              [...ownedPids].filter((pid) => {
-                try {
-                  process.kill(pid, 0);
-                  return true;
-                } catch (error) {
-                  if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-                  throw error;
-                }
-              }),
-            { timeout: 10000 }
-          )
+          .poll(() => processTracker.remaining(readProcessCensus()), {
+            timeout: 10000
+          })
           .toEqual([]);
       } finally {
         writeFileSync(
@@ -175,6 +165,7 @@ for (const cycles of [2, 50]) {
               scope:
                 "built-file Electron, single process, tracker fixture, tiny predictor model; memory recorded without threshold",
               ownedPids: [...ownedPids],
+              ownedIdentities: processTracker.snapshot(),
               dialogs,
               measurements
             },
@@ -202,6 +193,7 @@ for (const layout of ["A", "B", "C", "invalid-old-layout"]) {
       })
     );
     async function launch() {
+      assertElectronDesktopAllowed();
       const application = await electron.launch({
         args: ["-r", resolve("tests/e2e/typing-tracker-fixture.cjs"), resolve(".")],
         env: {

@@ -1,0 +1,757 @@
+{
+  "schemaVersion": 1,
+  "appSha": "7cd2440ea9c95ff60f2e2d3db30d05fd11b27f6d",
+  "qualifiedAppSha": "7cd2440ea9c95ff60f2e2d3db30d05fd11b27f6d",
+  "version": "4.5.1",
+  "tree": "c76b04cd8b54a43ad76618635d70404c44d49029",
+  "scope": "HISTORICAL_EXACT_SOFTWARE_EVIDENCE_ONLY",
+  "issueUrl": "https://github.com/linkasu/linka.looks-electron/issues/181",
+  "limitation": "Applies only to these historical source bytes, not later UUID candidates or future main commits. Owner risk acceptance is not a test PASS or release authorization.",
+  "ownerRiskAccepted": true,
+  "hardwareQualified": false,
+  "installerQualified": false,
+  "signedArtifactQualified": false,
+  "releaseQualified": false,
+  "releaseAuthorized": false,
+  "sourceContinuity": {
+    "reviewedBaselineSha": "7b6988fc81d8937e800c317ccc9a70eb047a859e",
+    "verifiedThroughSha": "7cd2440ea9c95ff60f2e2d3db30d05fd11b27f6d",
+    "scope": "Previously accepted tracker/Tobii continuity through the reviewed baseline; final baseline-to-qualified delta contains no production Bubble/tracker/gaze/backend/SDK-lock/runtime-resource/installer changes.",
+    "limitation": "Not a claim that the whole application is unchanged; the delta includes UUID manifests, regression tests and scoped CI build environment/contract changes."
+  },
+  "ci": {
+    "main": {
+      "runId": 52383888705,
+      "runAttempt": 1,
+      "event": "push",
+      "appSha": "7cd2440ea9c95ff60f2e2d3db30d05fd11b27f6d",
+      "url": "https://github.com/linkasu/linka.looks-electron/actions/runs/52383888705",
+      "windowsJobUrl": "https://github.com/linkasu/linka.looks-electron/actions/runs/52383888705/job/162031241992",
+      "fastJobUrl": "https://github.com/linkasu/linka.looks-electron/actions/runs/52383888705/job/162031242027",
+      "unitJobUrl": "https://github.com/linkasu/linka.looks-electron/actions/runs/52383888705/job/162031242042",
+      "result": "PASS"
+    },
+    "sameTreePr": {
+      "runId": 52380977290,
+      "runAttempt": 1,
+      "event": "pull_request",
+      "headSha": "e517305c06bffa612dccaa613bf44d3fdf2492ee",
+      "checkoutSha": "da3da6719f9f3f143114ded351310cf562bd39f5",
+      "tree": "c76b04cd8b54a43ad76618635d70404c44d49029",
+      "url": "https://github.com/linkasu/linka.looks-electron/actions/runs/52380977290",
+      "windowsJobUrl": "https://github.com/linkasu/linka.looks-electron/actions/runs/52380977290/job/162021435386",
+      "result": "PASS"
+    }
+  },
+  "softwareQualification": {
+    "result": "PASS",
+    "auditReceipts": [
+      {
+        "name": "receipts.json",
+        "sha256": "bfd33926f4a5c7f8b716774167e953d87ccdc244a208f96c3f57709020dd5fe0"
+      },
+      {
+        "name": "qualification.md",
+        "sha256": "2b15e5d6d9edbbfbb7afd60f9583c4272d82236f07d3a97073f88465801b1bdb"
+      },
+      {
+        "name": "evidence-manifest.json",
+        "sha256": "7aca436f51dc277a0da931d7f33ffd58d0007107bba324233e5f142399bc5503"
+      },
+      {
+        "name": "main-52383888705-windows.log.excerpt.txt",
+        "sha256": "7ecdfcd74bc62c7a97d736f523a223769600e316eaa060d3ce345996843ba9e6"
+      },
+      {
+        "name": "windows-52380977290.log.excerpt.txt",
+        "sha256": "ac33d4c687596a308eb084153374088d319d567cb1356f87eda4a76bafee632e"
+      },
+      {
+        "name": "main-fast.excerpt.txt",
+        "sha256": "1ad53d7f95604f536efde250e22359c143cd2a6cc0554d7fc8e4086408ae32cf"
+      },
+      {
+        "name": "main-unit.excerpt.txt",
+        "sha256": "bf3aa34b44e226fc057a262615e8a79171491baa8066182361bcd991cc0d414d"
+      }
+    ],
+    "receiptAvailability": "Hash-bound local audit receipts; public CI run/job URLs above are the independently accessible source evidence. No private local paths are publication links.",
+    "checks": [
+      {
+        "caseId": "main-static-unit-aggregate",
+        "result": "PASS",
+        "evidence": "Main CI fast/unit/ci-required steps; unit excerpt.",
+        "limitation": "Successful required gates, not a claim that every optional test ran: renderer 547 passed / 1 skipped; node suite 220 passed."
+      },
+      {
+        "caseId": "bubble-settings-presentation",
+        "result": "PASS",
+        "evidence": "Main unit: BubbleSettings 9, BubblePresentation 10, BubbleContract 1, plus Bubble lifecycle/preferences/update/channel module tests.",
+        "limitation": "Software fixtures, not physical settings interaction."
+      },
+      {
+        "caseId": "backend-synthetic",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 776-777: executable EOF/hello/shutdown/mutex and protocol/latest/timestamps/300ms/invalidation checks.",
+        "limitation": "No SDK or physical device execution."
+      },
+      {
+        "caseId": "windows-bubble-ipc-acl",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 789-793: channel 2 + bootstrap 34 = 36 passed.",
+        "limitation": "No physical tracker."
+      },
+      {
+        "caseId": "runtime-signature-controls",
+        "result": "PASS",
+        "evidence": "Main Windows cold runtime suite: 12 passed; unsigned-file rejection at lines 824-825.",
+        "limitation": "Authenticode controls for prerequisites, not application signing."
+      },
+      {
+        "caseId": "verified-runtime-downloads",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 915-918: pinned hashes and Microsoft Authenticode verified ndp48.exe and vcredist_x64.exe.",
+        "limitation": "Prerequisites were not executed; no installed runtime acceptance."
+      },
+      {
+        "caseId": "backend-build-packaged-resources",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 907-918 and 1020: backend compiled, backend/SDK DLL/config staged, packaged resource smoke passed.",
+        "limitation": "Unpacked software build; SDK not executed by staging; no installer execution."
+      },
+      {
+        "caseId": "packaged-native-usb-app-and-helper",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 1030-1031: app-usb PASS and helper-usb PASS.",
+        "limitation": "Native module loading without hardware access."
+      },
+      {
+        "caseId": "plain-packaged-startup",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 1070-1071: UI + packaged IPC and Bubble default-off + IPC PASS.",
+        "limitation": "Does not prove working tracker/runtime or updater."
+      },
+      {
+        "caseId": "bubble-session-e2e",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 1442-1443: hidden image sender; survives main exit, reattaches without duplication and fixture cleanup.",
+        "limitation": "Synthetic session lifecycle, not physical OS/model lifecycle acceptance."
+      },
+      {
+        "caseId": "electron-and-packaged-e2e",
+        "result": "PASS",
+        "evidence": "Main Windows saved log lines 1501-1502: 51 passed / 2 skipped; line 1566: packaged startup/storage/editor 2 passed.",
+        "limitation": "Skipped physical Tobii and platform-specific cleanup cases are not PASS."
+      },
+      {
+        "caseId": "installer-source-contract",
+        "result": "PASS",
+        "evidence": "Main fast: installer cooperatively checks processes and embeds the required runtimes; pure contract suite 832 passed / 12 skipped / 0 failed.",
+        "limitation": "Static/synthetic contract only; no real install/cancel/upgrade/rollback/uninstall/profile-preservation acceptance."
+      },
+      {
+        "caseId": "same-tree-pr-sdk-process-controls",
+        "result": "PASS",
+        "evidence": "PR Windows saved log lines 913-949: 5 passed / 0 skipped, including hosted process descendant cleanup.",
+        "limitation": "PR-only controls were N/A/SKIP on main push, not main PASS; source tree is exactly identical."
+      },
+      {
+        "caseId": "same-tree-pr-sdk-sandbox-classification",
+        "result": "PASS",
+        "evidence": "PR Windows saved log lines 1659-1662: x86 VC110 probe, bounded launch, cleanup and exact missing-vc110-runtime-only classification.",
+        "limitation": "Software classification contract PASS only; NOT tracker/runtime/hardware acceptance. Main push step was N/A/SKIP."
+      }
+    ],
+    "limits": [
+      "Optional standalone NSIS syntax compilation for installer and BUILD_UNINSTALLER was SKIP: makensis absent from PATH; not compile PASS.",
+      "PR-only SDK process controls and sandboxed packaged SDK launch were N/A/SKIP on main push; only the identical-tree PR executions passed their software contracts.",
+      "The PR SDK sandbox classified missing x86 VC110 runtime only; it did not demonstrate initialized or functional tracking.",
+      "Plain startup logs include EyeLog DllNotFoundException and absent app-update.yml in the unpacked CI build; UI/startup PASS is not runtime/tracker/updater qualification.",
+      "The main build used --dir and skipped application signing; no signed 7cd installer or release is qualified.",
+      "No new tests, physical observations, installation or release actions were performed for this documentation record."
+    ]
+  },
+  "ownerRiskAcceptances": [
+    {
+      "id": "hardware-2026-12-28",
+      "decisionDate": "2026-12-28",
+      "ownerRiskAccepted": true,
+      "scope": "Omission of the physical tracker/DPI/monitor/lifecycle matrix for unchanged tracker/Tobii integration, conditional on source continuity and successful software acceptance.",
+      "issueUrl": "https://github.com/linkasu/linka.looks-electron/issues/181",
+      "actualResult": "NOT_TESTED",
+      "limitation": "Not hardware PASS; software regressions are not waived and no install/release action is authorized."
+    },
+    {
+      "id": "installer-2026-12-29",
+      "decisionDate": "2026-12-29",
+      "ownerRiskAccepted": true,
+      "scope": "Omission of real prerequisites/install/reinstall/cancel/failure/reboot-required/upgrade/rollback/uninstall/profile-preservation and standalone-conflict acceptance for honest issue closure after software gates.",
+      "issueUrl": "https://github.com/linkasu/linka.looks-electron/issues/181",
+      "actualResult": "NOT_TESTED",
+      "limitation": "Not installer PASS; no release/install/real-upgrade or destructive action is authorized."
+    }
+  ],
+  "sdkDistributionAttestation": {
+    "decisionDate": "2026-11-10",
+    "sdk": "Tobii Interaction SDK 0.7.3",
+    "scope": "Existing owner attestation in docs/bubble-release-checklist.md for the same locked SDK bytes in this test build.",
+    "limitation": "No new SDK approval, legal opinion, hardware acceptance or release authorization."
+  },
+  "caseInheritance": "Each physical/installer case inherits top-level appSha/version and caseDefaults. plannedTargetConfiguration describes targets only and never overrides observed fields.",
+  "caseDefaults": {
+    "configurationStatus": "PLANNED_TARGET_NOT_OBSERVED",
+    "installerSha256": null,
+    "testedAt": null,
+    "osBuild": null,
+    "trackerModel": null,
+    "trackerRuntimeVersion": null,
+    "dpi": null,
+    "monitors": null,
+    "artifactUrl": null,
+    "limitation": "Not executed. OS/model/DPI/monitor values under plannedTargetConfiguration are planned targets, not observed inventory. Owner risk acceptance does not change NOT_TESTED to PASS."
+  },
+  "caseGroups": {
+    "singlePrimary": "16 targets: Windows10/11 x64 × Tobii4C/5 × primary DPI100/125/150/200.",
+    "mixedDpi": "8 targets: each OS/model with secondary left at primary100/secondary150 and secondary above at primary200/secondary100.",
+    "lifecycle": "4 OS/model sequences: settings/tray sync; minimize/main quit; tray exit/restart restores saved choice; no duplicates; cards pause independence; USB loss/reconnect; backend crash/restart; stale300ms hides without replay; click-through/focus/cursor behavior.",
+    "installer": "4 OS/model sequences: runtime prerequisites; clean install/reinstall; running-Bubble upgrade; cancellation/failure/reboot-required; rollback/uninstall; profile preservation; standalone conflict without killing foreign processes or overwriting settings."
+  },
+  "cases": [
+    {
+      "caseId": "win10-4c-single-primary-dpi100",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-4c-single-primary-dpi125",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 125
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-4c-single-primary-dpi150",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-4c-single-primary-dpi200",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-4c-mixed-left-primary100-secondary150",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "left",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-4c-mixed-above-primary200-secondary100",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "above",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-4c-lifecycle",
+      "group": "lifecycle",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C"
+      }
+    },
+    {
+      "caseId": "win10-4c-installer",
+      "group": "installer",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "installer-2026-12-29",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C"
+      }
+    },
+    {
+      "caseId": "win10-5-single-primary-dpi100",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-5-single-primary-dpi125",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 125
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-5-single-primary-dpi150",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-5-single-primary-dpi200",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-5-mixed-left-primary100-secondary150",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "left",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-5-mixed-above-primary200-secondary100",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "above",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win10-5-lifecycle",
+      "group": "lifecycle",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5"
+      }
+    },
+    {
+      "caseId": "win10-5-installer",
+      "group": "installer",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "installer-2026-12-29",
+      "plannedTargetConfiguration": {
+        "os": "Windows 10",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5"
+      }
+    },
+    {
+      "caseId": "win11-4c-single-primary-dpi100",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-4c-single-primary-dpi125",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 125
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-4c-single-primary-dpi150",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-4c-single-primary-dpi200",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-4c-mixed-left-primary100-secondary150",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "left",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-4c-mixed-above-primary200-secondary100",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "above",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-4c-lifecycle",
+      "group": "lifecycle",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C"
+      }
+    },
+    {
+      "caseId": "win11-4c-installer",
+      "group": "installer",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "installer-2026-12-29",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 4C"
+      }
+    },
+    {
+      "caseId": "win11-5-single-primary-dpi100",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-5-single-primary-dpi125",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 125
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-5-single-primary-dpi150",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-5-single-primary-dpi200",
+      "group": "singlePrimary",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-5-mixed-left-primary100-secondary150",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 100
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "left",
+            "dpiPercent": 150
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-5-mixed-above-primary200-secondary100",
+      "group": "mixedDpi",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5",
+        "monitors": [
+          {
+            "role": "primary",
+            "dpiPercent": 200
+          },
+          {
+            "role": "secondary",
+            "relativeToPrimary": "above",
+            "dpiPercent": 100
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "win11-5-lifecycle",
+      "group": "lifecycle",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "hardware-2026-12-28",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5"
+      }
+    },
+    {
+      "caseId": "win11-5-installer",
+      "group": "installer",
+      "result": "NOT_TESTED",
+      "ownerRiskAcceptance": "installer-2026-12-29",
+      "plannedTargetConfiguration": {
+        "os": "Windows 11",
+        "arch": "x64",
+        "trackerModel": "Tobii Eye Tracker 5"
+      }
+    }
+  ]
+}

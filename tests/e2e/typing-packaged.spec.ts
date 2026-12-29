@@ -1,6 +1,7 @@
 import { test, expect, _electron as electron } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
+import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 import {
   createE2EContext,
   cleanupE2EContext,
@@ -33,6 +34,7 @@ test("main-window keyboard uses the real sidecar, denies foreign senders and per
   );
   const executablePath = process.env.TYPING_ELECTRON_EXECUTABLE;
   async function launch() {
+    assertElectronDesktopAllowed();
     const application = await electron.launch({
       executablePath,
       args: [

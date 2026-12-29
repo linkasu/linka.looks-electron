@@ -65,6 +65,19 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
       - run: npm run format:check
+        id: formatting
+      - name: Capture formatter patch without changing the failed verdict
+        if: failure() && steps.formatting.outcome == 'failure'
+        run: |
+          npm run format
+          git diff --binary > "$RUNNER_TEMP/formatting.patch"
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.formatting.outcome == 'failure'
+        with:
+          name: formatting-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/formatting.patch
+          if-no-files-found: error
+          retention-days: 3
       - name: Build dependency declarations for static imports (TypeScript only)
         if: needs.route.outputs.static == 'true'
         run: npm rebuild pictures.bank-api
@@ -103,6 +116,15 @@ jobs:
           scripts/ci/macos-single-build.test.cjs
           scripts/ci/provision-eyelog.test.cjs
           scripts/ci/stage-approved-predictor.test.cjs
+          scripts/ci/macos-predictor-runtime.test.cjs
+          scripts/ci/macos-runtime-input.test.cjs
+          scripts/ci/macos-candidate.test.cjs
+          scripts/ci/macos-artifacts.test.cjs
+          scripts/ci/macos-candidate-input.test.cjs
+          scripts/ci/macos-qualification-io.test.cjs
+          scripts/ci/macos-upgrade-smoke.test.mjs
+          scripts/ci/macos-upgrade-bubble.test.mjs
+          scripts/ci/macos-upgrade-workflow.test.cjs
           scripts/ci/candidate-eyelog-api.test.cjs
           scripts/ci/packaged-eyelog.test.cjs
           scripts/ci/build-bubble-backend.test.cjs
@@ -114,8 +136,17 @@ jobs:
           scripts/ci/release-security-audit.test.cjs
           scripts/ci/verify-predictor-resources.test.cjs
           scripts/ci/windows-sdk-launch.test.cjs
+          scripts/ci/electron-test-permission.test.cjs
+          scripts/ci/eslint-scope.test.cjs
           scripts/mirror/update.test.cjs
           scripts/mirror/public-verify.test.cjs
+      - name: Dependency security and consumer contracts (no compiler or network)
+        run: >-
+          node --test scripts/ci/dependency-security.test.cjs
+          scripts/ci/tar-toolchain-compat.test.cjs
+          scripts/ci/minimatch-toolchain-compat.test.cjs
+          scripts/ci/node-gyp-worker-compat.test.cjs
+          scripts/ci/node-gyp-cold-rebuild.test.mjs
       - name: Strict payload negative controls
         if: needs.route.outputs.contracts == 'true'
         run: |
@@ -141,6 +172,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
+      - name: Dependency security and consumer contracts (no compiler or network)
+        run: >-
+          node --test scripts/ci/dependency-security.test.cjs
+          scripts/ci/tar-toolchain-compat.test.cjs
+          scripts/ci/minimatch-toolchain-compat.test.cjs
+          scripts/ci/node-gyp-worker-compat.test.cjs
+          scripts/ci/node-gyp-cold-rebuild.test.mjs
       - name: Assert native probes cannot silently skip on this runner
         run: node -e 'const a=require("node:assert/strict");a.equal(process.platform,"win32");for(const [k,v] of Object.entries({GITHUB_ACTIONS:"true",RUNNER_ENVIRONMENT:"github-hosted",ImageOS:"win22",GITHUB_REPOSITORY:"linkasu/linka.looks-electron"}))a.equal(process.env[k],v,k)'
       - name: Windows native and candidate contracts (no app/model build)
@@ -148,7 +186,7 @@ jobs:
       - name: Bubble backend synthetic checks (no SDK or device execution)
         run: npm run bubble:backend:check
       - name: Windows Bubble IPC and ACL integration (no device)
-        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts --testTimeout=30000
+        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts src/electron/tests/unit/bubble-bootstrap.spec.ts --testTimeout=30000
       - name: Hosted PR SDK process self-checks (no app or device)
         if: github.event_name == 'pull_request'
         env:
@@ -167,6 +205,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
+      - name: Prepare locked Electron before parallel imports
+        timeout-minutes: 5
+        run: node node_modules/electron/install.js
+      - name: Cold Node and actual Electron worker compile and load (software only)
+        timeout-minutes: 10
+        env:
+          DEPENDENCY_EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/node-gyp-cold-rebuild.mjs
+      - name: Dependency toolchain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/dependency-toolchain/
+          retention-days: 7
       - name: Build dependency needed by unit imports (TypeScript only)
         run: npm rebuild pictures.bank-api
       - name: Checkout pinned synthetic test runtime source
@@ -196,6 +249,10 @@ jobs:
           install -m 755 predictor-resources/source/target/release/lp-electron predictor-resources/lp-electron
           cp predictor-resources/source/artifacts/tiny/runtime-v1.lpk predictor-resources/model.lpk
       - run: npm run test:unit
+      - name: Renderer TTS with installation tokens enabled
+        env:
+          TTS_INSTALLATION_TOKENS_ENABLED: "true"
+        run: npx --no-install vitest run src/frontend/tests/unit/TTSServer.spec.ts --maxWorkers=1
 
   windows:
     needs: route
@@ -211,6 +268,25 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           native: "true"
+      - name: Dependency security and consumer contracts (no compiler or network)
+        run: >-
+          node --test scripts/ci/dependency-security.test.cjs
+          scripts/ci/tar-toolchain-compat.test.cjs
+          scripts/ci/minimatch-toolchain-compat.test.cjs
+          scripts/ci/node-gyp-worker-compat.test.cjs
+          scripts/ci/node-gyp-cold-rebuild.test.mjs
+      - name: Cold Node and actual Electron worker compile and load (software only)
+        timeout-minutes: 10
+        env:
+          DEPENDENCY_EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/node-gyp-cold-rebuild.mjs
+      - name: Dependency toolchain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/dependency-toolchain/
+          retention-days: 7
       - name: Assert native probes cannot silently skip on this runner
         run: node -e 'const a=require("node:assert/strict");a.equal(process.platform,"win32");for(const [k,v] of Object.entries({GITHUB_ACTIONS:"true",RUNNER_ENVIRONMENT:"github-hosted",ImageOS:"win22",GITHUB_REPOSITORY:"linkasu/linka.looks-electron"}))a.equal(process.env[k],v,k)'
       - name: Windows native and candidate contracts (no app/model build)
@@ -218,7 +294,7 @@ jobs:
       - name: Bubble backend synthetic checks (no SDK or device execution)
         run: npm run bubble:backend:check
       - name: Windows Bubble IPC and ACL integration (no device)
-        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts --testTimeout=30000
+        run: npx vitest run --config vitest.node.config.ts src/electron/tests/unit/bubble-channel.spec.ts src/electron/tests/unit/bubble-bootstrap.spec.ts --testTimeout=30000
       - name: Cold Microsoft runtime signature checks (no installer execution)
         run: node --test scripts/ci/provision-bubble-runtime.test.cjs
       - name: Windows SDK process negative controls (no device)
@@ -231,6 +307,7 @@ jobs:
         shell: bash
         env:
           PACKAGING: ${{ needs.route.outputs.packaging }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           args=(--win --x64 -p never)
           if [[ "$PACKAGING" != true ]]; then args+=(--dir); fi
@@ -246,17 +323,14 @@ jobs:
       - name: Load native modules with packaged Windows Electron (no hardware access)
         env:
           ELECTRON_RUN_AS_NODE: "1"
-        run: |
-          & "dist/win-unpacked/LINKa. смотри.exe" node_modules/@linkasu/tobii-electron/native/tobiifree-native/scripts/smoke-test.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "dist/win-unpacked/LINKa. смотри.exe" -e 'const assert=require("node:assert/strict"); assert.equal(typeof require("usb").getDeviceList,"function");'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: node scripts/ci/windows-native-smoke.cjs
       - name: Plain executable startup
         timeout-minutes: 2
         run: node scripts/ci/plain-app-startup.mjs
       - name: Electron E2E
-        timeout-minutes: 8
-        run: npx playwright test --trace retain-on-failure
+        # The measured full suite takes about 7m25s; retain scheduling headroom.
+        timeout-minutes: 10
+        run: npx playwright test --reporter=list --trace retain-on-failure
       - name: Browser-only keyboard and caret regressions
         run: |
           npx playwright install chrome

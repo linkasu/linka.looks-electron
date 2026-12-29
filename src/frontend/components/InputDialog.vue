@@ -24,6 +24,7 @@
       <v-card-text>
         <v-form @submit.prevent="submit()">
           <v-text-field v-model="text" :label="label" :rules="[isValid]" />
+          <slot />
         </v-form>
       </v-card-text>
       <v-card-actions>

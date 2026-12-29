@@ -47,7 +47,7 @@ export class InstallationTokenTts {
   ) {}
 
   async synthesize(text: string, voice: string): Promise<Buffer> {
-    const idempotencyKey = this.installationId();
+    const idempotencyKey = this.createId();
     let token: InstallationToken;
     try {
       token = await this.token();
@@ -71,14 +71,6 @@ export class InstallationTokenTts {
       if (isCompatibilityError(error)) return this.direct(text, voice);
       throw error;
     }
-  }
-
-  private installationId(): string {
-    const current = this.store.get("ttsInstallationId") as string | undefined;
-    if (current) return current;
-    const id = this.createId();
-    this.store.set("ttsInstallationId", id);
-    return id;
   }
 
   private async token(force = false): Promise<InstallationToken> {

@@ -3,6 +3,67 @@ import { layoutTextImage } from "@/common/textImageLayout";
 const measure = (text: string, size: number) => Array.from(text).length * size * 0.6;
 
 describe("text image layout", () => {
+  it("wraps a Russian phrase at a larger font when explicitly requested", () => {
+    const text = "Мне нужна помощь, пожалуйста, подойдите ко мне";
+    const wrapped = layoutTextImage(text, 512, 512, measure, "wrap");
+    const single = layoutTextImage(text, 512, 512, measure);
+    expect(wrapped.lines.length).toBeGreaterThan(1);
+    expect(wrapped.lines.join(" ")).toBe(text);
+    expect(wrapped.fontSize).toBeGreaterThan(single.fontSize);
+  });
+  for (const [width, height] of [
+    [1024, 1024],
+    [1024, 341],
+    [512, 1024]
+  ]) {
+    for (const text of [
+      "Привет",
+      "Хочу пить",
+      "Мне нужна помощь, пожалуйста, подойдите ко мне",
+      "Длинная фраза из нескольких русских слов ".repeat(10).trim(),
+      "Оченьдлинноерусскоесловобезпробелов".repeat(4),
+      "Первая строка\r\n\r\nВторая строка",
+      "😀🧑🏽‍🦽 Привет <script> & кавычки \" ' \\"
+    ]) {
+      it(`wraps ${JSON.stringify(text.slice(0, 25))} within ${width}×${height}`, () => {
+        const layout = layoutTextImage(text, width, height, measure, "wrap");
+        expect(layout.fontSize).toBeGreaterThanOrEqual(24);
+        expect(layout.lines.length * layout.lineHeight).toBeLessThanOrEqual(
+          height - layout.padding * 2
+        );
+        for (const line of layout.lines) {
+          expect(measure(line, layout.fontSize)).toBeLessThanOrEqual(width - layout.padding * 2);
+        }
+        expect(layout.lines.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+      });
+    }
+  }
+  it("never splits a grapheme when breaking an overlong word", () => {
+    const grapheme = "🧑🏽‍🦽";
+    const layout = layoutTextImage(grapheme.repeat(40), 512, 1024, measure, "wrap");
+    for (const line of layout.lines) {
+      expect(line).toBe(grapheme.repeat(line.length / grapheme.length));
+    }
+  });
+  it("preserves empty paragraphs when wrapping", () => {
+    expect(layoutTextImage("Да\r\n\rНет\n", 512, 512, measure, "wrap").lines).toEqual([
+      "Да",
+      "",
+      "Нет",
+      ""
+    ]);
+  });
+  it("uses the extra space in merged cards for a larger wrapped font", () => {
+    const text = "Мне нужна помощь, пожалуйста, подойдите ко мне";
+    expect(layoutTextImage(text, 1536, 512, measure, "wrap").fontSize).toBeGreaterThan(
+      layoutTextImage(text, 512, 512, measure, "wrap").fontSize
+    );
+  });
+  it("rejects unreadable wrapped text rather than clipping or shrinking below the floor", () => {
+    expect(() => layoutTextImage("Я ".repeat(5000), 1024, 341, measure, "wrap")).toThrow(
+      "Сократите текст"
+    );
+  });
   it("shrinks a phrase instead of adding line breaks", () => {
     const text = "Мне нужна помощь, пожалуйста, подойдите ко мне";
     const layout = layoutTextImage(text, 512, 512, measure);

@@ -22,7 +22,9 @@
         :disabled="!waitingForNext || busy || startDialog || endDialog"
         @click="emit('next')"
       >
-        <span v-if="!waitingForNext" class="next-hint">Выберите ответ</span>
+        <span v-if="!waitingForNext" class="next-hint">
+          {{ isCategories ? "Распределите предметы" : "Выберите ответ" }}
+        </span>
         <h1 v-else>
           <v-icon>mdi-arrow-right</v-icon>
           Далее
@@ -33,9 +35,20 @@
       <v-dialog v-model="endDialog" @update:model-value="!$event && finishQuiz()">
         <v-card>
           <v-card-title>
-            <span class="headline">Викторина завершена</span>
+            <span class="headline">
+              {{ isExercise ? "Задание завершено" : "Викторина завершена" }}
+            </span>
           </v-card-title>
-          <v-card-text> Вы прошли все вопросы. Ошибок: {{ errors }} </v-card-text>
+          <v-card-text>
+            {{
+              isCategories
+                ? "Все предметы распределены."
+                : isSequence
+                  ? "Вы выбрали все шаги."
+                  : "Вы прошли все вопросы."
+            }}
+            Ошибок: {{ errors }}
+          </v-card-text>
           <v-card-text> Хотите начать сначала? </v-card-text>
           <div class="quiz-actions">
             <eye-button color="primary" @click="(emit('restart'), (endDialog = false))">
@@ -48,9 +61,13 @@
       <v-dialog v-model="startDialog">
         <v-card>
           <v-card-title>
-            <span class="headline">Викторина</span>
+            <span class="headline">
+              {{ isCategories ? "Распределение" : isSequence ? "Последовательность" : "Викторина" }}
+            </span>
           </v-card-title>
-          <v-card-text> Вам будут предложены вопросы, выбирайте ответы </v-card-text>
+          <v-card-text>
+            {{ isExercise ? question : "Вам будут предложены вопросы, выбирайте ответы" }}
+          </v-card-text>
           <div class="quiz-actions">
             <eye-button color="primary" @click="startDialog = false"> Начать </eye-button>
           </div>
@@ -86,8 +103,11 @@ const emit = defineEmits<{
 const router = useRouter();
 const route = useRoute();
 
-const startDialog = ref(true);
-const endDialog = ref(false);
+const end = computed(() => {
+  return props.page >= (props.config.pages?.length ?? 0);
+});
+const startDialog = ref(!end.value);
+const endDialog = ref(end.value);
 const questionBusy = ref(false);
 const questionError = ref("");
 let questionRevision = 0;
@@ -108,16 +128,19 @@ const currentPage = computed(() => {
   );
 });
 
+const isSequence = computed(() => currentPage.value.mode === "sequence");
+const isCategories = computed(() => currentPage.value.mode === "categories");
+const isExercise = computed(() => isSequence.value || isCategories.value);
 const question = computed(() => {
-  return currentPage.value.question ?? "";
+  return isCategories.value
+    ? "Выберите предмет, затем его категорию"
+    : isSequence.value
+      ? "Выберите карточки в правильном порядке"
+      : (currentPage.value.question ?? "");
 });
 
 const totalPages = computed(() => {
   return Math.max(1, props.config.pages?.length ?? 0);
-});
-
-const end = computed(() => {
-  return props.page >= (props.config.pages?.length ?? 0);
 });
 
 async function sayQuestion(manual = false) {
@@ -148,10 +171,22 @@ watch(startDialog, async (v, _, onCleanup) => {
   onCleanup(() => (active = false));
   if (v) {
     TTS.instance
-      .forcePlayText("Этот набор викторина! Вам будут предложены вопросы, выбирайте ответы")
+      .forcePlayText(
+        isExercise.value
+          ? question.value
+          : "Этот набор викторина! Вам будут предложены вопросы, выбирайте ответы"
+      )
       .catch(console.error);
   } else {
-    await TTS.instance.forcePlayText("Начинаем викторину").catch(console.error);
+    await TTS.instance
+      .forcePlayText(
+        isCategories.value
+          ? "Начинаем распределение"
+          : isSequence.value
+            ? "Начинаем последовательность"
+            : "Начинаем викторину"
+      )
+      .catch(console.error);
     if (active && props.config.quizReadQuestion) {
       await sayQuestion();
     }
@@ -173,7 +208,9 @@ watch(end, () => {
   endDialog.value = end.value;
   if (end.value) {
     TTS.instance
-      .forcePlayText(`Викторина окончена. Количество ошибок: ${props.errors}`)
+      .forcePlayText(
+        `${isExercise.value ? "Задание завершено" : "Викторина окончена"}. Количество ошибок: ${props.errors}`
+      )
       .catch(console.error);
   }
 });

@@ -4,6 +4,21 @@
 результаты и версии ОС, приложения, Tobii runtime и оборудования. Синтетический CI
 не является проверкой оборудования или разрешением на распространение SDK.
 
+## Историческая software-приёмка и решение владельца
+
+Для `7cd2440ea9c95ff60f2e2d3db30d05fd11b27f6d` (4.5.1) сохранена
+[запись software-приёмки](release-evidence/bubble-windows-acceptance.json):
+[main CI 52383888705](https://github.com/linkasu/linka.looks-electron/actions/runs/52383888705)
+и [PR CI 52380977290](https://github.com/linkasu/linka.looks-electron/actions/runs/52380977290)
+проверяли одинаковое дерево. PR-only SDK шаги на main были N/A/SKIP, не PASS.
+Владелец 28.12.2026 принял риск отсутствия физической tracker/DPI/lifecycle matrix
+при неизменённом tracker-пути, а 29.12.2026 — риск отсутствия реальных installer-сценариев.
+Все 32 физических/установочных case остаются **NOT_TESTED**; решения владельца
+позволяют приёмку #181 после software gates, но не означают hardware/installer/signing
+или release PASS и не разрешают установку либо выпуск. Непроверенные checkbox ниже
+не отмечены; существующее подтверждение SDK не расширяется. Запись относится только
+к указанному историческому SHA, не к более поздним кандидатам.
+
 ## Сборка и состав
 
 - [ ] `npm run bubble:backend:check`: синтетические Checks без подключения SDK/трекера.
