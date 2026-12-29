@@ -24,6 +24,7 @@ vi.mock("@/frontend/services/card-storage-service", () => ({
     copyToTemp: vi.fn(),
     defaultToTemp: vi.fn(),
     getConfigFile: vi.fn(),
+    removeTemp: vi.fn(),
     saveSet: vi.fn()
   }
 }));
@@ -42,6 +43,50 @@ describe("store", () => {
     resetStoreState();
     Object.values(storage).forEach((mock) => mock.mockReset());
     send.mockReset();
+  });
+
+  describe("temporary copies", () => {
+    const config = { version: "3.0", withoutSpace: false, pages: [] };
+
+    it("removes the previous copy when another set or an empty editor replaces it", async () => {
+      storage.copyToTemp.mockResolvedValueOnce("a.tmp").mockResolvedValueOnce("b.tmp");
+      storage.getConfigFile.mockResolvedValue(config);
+      await store.loadEditor("a.linka");
+      expect(storage.removeTemp.mock.calls).to.deep.equal([]);
+      await store.loadExplorer({
+        file: "b.linka",
+        owner: store.invalidateSetLoad(),
+        withEditor: true
+      });
+      expect(storage.removeTemp.mock.calls).to.deep.equal([["a.tmp"]]);
+      store.resetEditor();
+      expect(storage.removeTemp.mock.calls).to.deep.equal([["a.tmp"], ["b.tmp"]]);
+    });
+
+    it.each(["loadEditor", "loadExplorer"] as const)(
+      "%s removes a copy it could not use and keeps the current one",
+      async (load) => {
+        storage.copyToTemp.mockResolvedValueOnce("a.tmp").mockResolvedValueOnce("broken.tmp");
+        storage.getConfigFile.mockImplementation(async (file: string) =>
+          file === "broken.tmp" ? null : config
+        );
+        await store.loadEditor("a.linka");
+        const owner = store.invalidateSetLoad();
+        expect(await store[load]({ file: "b.linka", owner, withEditor: true })).to.equal(false);
+        expect(storage.removeTemp.mock.calls).to.deep.equal([["broken.tmp"]]);
+        expect(store.editor.temp).to.equal("a.tmp");
+      }
+    );
+
+    it("removes a copy that arrives after the user has moved on", async () => {
+      let arrive!: (temp: string) => void;
+      storage.copyToTemp.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+      const loading = store.loadEditor("a.linka");
+      store.invalidateSetLoad();
+      arrive("late.tmp");
+      expect(await loading).to.equal(false);
+      expect(storage.removeTemp.mock.calls).to.deep.equal([["late.tmp"]]);
+    });
   });
 
   it("updates button timeout and notifies Electron backend", () => {

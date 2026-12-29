@@ -265,6 +265,7 @@ export const useLooksStore = defineStore("looks", () => {
   }
 
   function applyEditor(current: string, temp: string, config: ConfigFile): void {
+    const previousTemp = state.editor.temp;
     const editor = {
       current,
       temp,
@@ -280,6 +281,17 @@ export const useLooksStore = defineStore("looks", () => {
     Object.assign(state.editor, editor, {
       cleanSnapshot: serializeEditorConfig(buildEditorConfig({ ...state, editor }))
     });
+    if (previousTemp !== temp) void discardTemp(previousTemp);
+  }
+
+  /** Every open set has a full copy on disk, so one nobody edits any more must go. */
+  async function discardTemp(temp: string): Promise<void> {
+    if (!temp) return;
+    try {
+      await storageService.removeTemp(temp);
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   function resetEditor(): void {
@@ -288,8 +300,8 @@ export const useLooksStore = defineStore("looks", () => {
   }
 
   async function readEditor(current: string, temp: string, owner: number): Promise<boolean> {
-    if (owner !== state.setLoadRevision) return false;
     try {
+      if (owner !== state.setLoadRevision) return false;
       const config = normalizeConfigFile(await storageService.getConfigFile(temp));
       if (owner !== state.setLoadRevision || !config) return false;
       applyEditor(current, temp, config);
@@ -297,6 +309,8 @@ export const useLooksStore = defineStore("looks", () => {
     } catch (error) {
       if (owner !== state.setLoadRevision) return false;
       throw error;
+    } finally {
+      if (state.editor.temp !== temp) void discardTemp(temp);
     }
   }
 
@@ -329,11 +343,12 @@ export const useLooksStore = defineStore("looks", () => {
     const { file, owner } =
       typeof request === "string" ? { file: request, owner: invalidateSetLoad() } : request;
     if (owner !== state.setLoadRevision) return false;
+    let temp = "";
     try {
       const config = normalizeConfigFile(await storageService.getConfigFile(file));
       if (owner !== state.setLoadRevision || !config) return false;
       if (typeof request !== "string" && request.withEditor) {
-        const temp = await storageService.copyToTemp(file);
+        temp = await storageService.copyToTemp(file);
         if (owner !== state.setLoadRevision) return false;
         const editorConfig = normalizeConfigFile(await storageService.getConfigFile(temp));
         if (owner !== state.setLoadRevision || !editorConfig) return false;
@@ -349,6 +364,8 @@ export const useLooksStore = defineStore("looks", () => {
     } catch (error) {
       if (owner !== state.setLoadRevision) return false;
       throw error;
+    } finally {
+      if (state.editor.temp !== temp) void discardTemp(temp);
     }
   }
 

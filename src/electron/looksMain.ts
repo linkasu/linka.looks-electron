@@ -26,7 +26,7 @@ if (process.env.IS_TEST === "1" && process.env.TEST_USER_DATA_DIR) {
 Store.initRenderer();
 
 const cardStorage = new CardsStorage();
-void cardStorage;
+app.on("will-quit", () => cardStorage.removeAllTemps());
 
 const isDevelopment = process.env.NODE_ENV !== "production";
 const isUpdateTestMode = process.env.UPDATE_TEST_MODE === "1";

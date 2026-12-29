@@ -9,10 +9,11 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { CardType, CURRENT_SET_VERSION, type ConfigFile } from "@/common/interfaces/ConfigFile";
 import { NAME_TAKEN } from "@/common/utils/storageName";
 
@@ -331,6 +332,54 @@ describe("CardsStorage", () => {
     writeFileSync(join(homeDir, ".default-sets.json"), "null");
     await createStorage(homeDir);
     expect(existsSync(homeDir)).to.equal(true);
+  });
+
+  it("removes only its own temporary copies", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const set = join(homeDir, "Еда.linka");
+    writeLinka(set, baseConfig());
+    const first = await storage.copyToTemp(set);
+    const second = await storage.copyToTemp(set);
+
+    await storage.removeTemp(first);
+    expect(existsSync(dirname(first))).to.equal(false);
+    expect(existsSync(second)).to.equal(true);
+    await expectRejected(storage.removeTemp(set));
+    await expectRejected(storage.removeTemp(first));
+    expect(existsSync(set)).to.equal(true);
+
+    storage.removeAllTemps();
+    expect(existsSync(dirname(second))).to.equal(false);
+    expect(existsSync(set)).to.equal(true);
+  });
+
+  it("removes copies left by earlier runs but not fresh ones or other folders", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const old = new Date(Date.now() - 2 * day);
+    const [stale, fresh, foreign] = ["linka-set-", "linka-set-", "other-app-"].map((prefix) => {
+      const dir = mkdtempSync(join(tmpdir(), prefix));
+      tmpFiles.push(dir);
+      writeFileSync(join(dir, "copy.linka"), "copy");
+      return dir;
+    });
+    utimesSync(stale, old, old);
+    utimesSync(foreign, old, old);
+    await createStorage(createHomeDir());
+    await vi.waitFor(() => expect(existsSync(stale)).to.equal(false));
+    expect(existsSync(join(fresh, "copy.linka"))).to.equal(true);
+    expect(existsSync(join(foreign, "copy.linka"))).to.equal(true);
+  });
+
+  it("leaves no temporary copy after merging sets", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    writeLinka(join(homeDir, "1.linka"), baseConfig());
+    writeLinka(join(homeDir, "2.linka"), baseConfig());
+    const copy = vi.spyOn(storage, "copyToTemp");
+    await storage.mergeSets(join(homeDir, "1.linka"), join(homeDir, "2.linka"));
+    const temp = await copy.mock.results[0].value;
+    expect(existsSync(dirname(temp))).to.equal(false);
   });
 
   it("opens the imported set again instead of adding another copy", async () => {

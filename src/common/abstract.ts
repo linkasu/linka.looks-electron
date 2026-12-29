@@ -12,6 +12,7 @@ export abstract class ICloudStorage {
       "getAudio",
       "moveToTrash",
       "copyToTemp",
+      "removeTemp",
       "selectImage",
       "selectAudio",
       "createImageFromText",
@@ -40,6 +41,7 @@ export abstract class ICloudStorage {
   abstract getAudio(path: string, entry: string): Buffer | null | Promise<Uint8Array | null>;
   abstract moveToTrash(path: string): Promise<void>;
   abstract copyToTemp(path: string): Promise<string>;
+  abstract removeTemp(path: string): Promise<void>;
   abstract selectImage(path: string): Promise<string | null>;
   abstract selectAudio(path: string): Promise<string | null>;
   abstract createImageFromText(

@@ -84,6 +84,10 @@ class StorageService extends ICloudStorage {
     return ipcRenderer.invoke("storage:copyToTemp", path);
   }
 
+  removeTemp(path: string): Promise<void> {
+    return ipcRenderer.invoke("storage:removeTemp", path);
+  }
+
   selectImage(path: string): Promise<string> {
     return ipcRenderer.invoke("storage:selectImage", path);
   }

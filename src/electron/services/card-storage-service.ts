@@ -47,6 +47,10 @@ const DEFAULT_SEED_ITEMS = ["Клавиатура.linka", "Крупная кла
 const COPIED_DEFAULT_SETS_FILE = ".default-sets.json";
 const DEFAULT_SETS_URL = "https://linka.su/dist/linka.looks/sasha.sets.zip";
 
+const TEMP_PREFIX = "linka-set-";
+// Fresh copies may belong to another running LINKa.
+const STALE_TEMP_MS = 24 * 60 * 60 * 1000;
+
 let win: BrowserWindow | null = null;
 
 export class CardsStorage extends ICloudStorage {
@@ -80,6 +84,7 @@ export class CardsStorage extends ICloudStorage {
       throw error;
     }
     this.copyDefaultSets(DEFAULT_SETS, HOME_DIR);
+    void this.removeStaleTemps();
   }
 
   async showItemInFolder(path: string) {
@@ -199,10 +204,43 @@ export class CardsStorage extends ICloudStorage {
   }
 
   private async getTmpFilename(path: string) {
-    const dir = await mkdtemp(join(tmpdir(), "linka-set-"));
+    const dir = await mkdtemp(join(tmpdir(), TEMP_PREFIX));
     const tmp = join(dir, `${uuid()}${extname(path) || ".linka"}`);
     this.tempPaths.add(resolve(tmp));
     return tmp;
+  }
+
+  async removeTemp(path: string): Promise<void> {
+    const temp = resolve(path);
+    if (!this.tempPaths.delete(temp)) throw new Error("Это не временная копия набора");
+    await rm(dirname(temp), { recursive: true, force: true });
+  }
+
+  /** Synchronous, because it runs while the app is quitting. */
+  removeAllTemps(): void {
+    for (const temp of this.tempPaths) {
+      try {
+        rmSync(dirname(temp), { recursive: true, force: true });
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    this.tempPaths.clear();
+  }
+
+  // Copies survive a crash or a power cut, so nothing else would ever remove them.
+  private async removeStaleTemps(): Promise<void> {
+    try {
+      for (const name of await readdir(tmpdir())) {
+        if (!name.startsWith(TEMP_PREFIX)) continue;
+        const dir = join(tmpdir(), name);
+        const { mtimeMs } = lstatSync(dir, { throwIfNoEntry: false }) ?? { mtimeMs: Infinity };
+        if (Date.now() - mtimeMs < STALE_TEMP_MS) continue;
+        await rm(dir, { recursive: true, force: true }).catch(console.error);
+      }
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   public async selectImage(path: string) {
@@ -373,55 +411,59 @@ export class CardsStorage extends ICloudStorage {
     }
 
     const tmp = await this.copyToTemp(base);
-    const zipBase = openLinkaZip(tmp);
-    const zipOther = openLinkaZip(other);
-    const baseEntries = zipBase.getEntries();
-    baseEntries.forEach((entry) => entry.getData());
-    const existingEntries = new Set(baseEntries.map((e) => e.entryName));
-    const entryMap = new Map<string, string>();
+    try {
+      const zipBase = openLinkaZip(tmp);
+      const zipOther = openLinkaZip(other);
+      const baseEntries = zipBase.getEntries();
+      baseEntries.forEach((entry) => entry.getData());
+      const existingEntries = new Set(baseEntries.map((e) => e.entryName));
+      const entryMap = new Map<string, string>();
 
-    const copyEntry = (name?: string) => {
-      if (!name) return name;
-      if (entryMap.has(name)) return entryMap.get(name);
-      const entry = zipOther.getEntry(name);
-      if (!entry) return name;
-      let newName = name;
-      if (existingEntries.has(newName)) {
-        const ext = extname(name);
-        newName = uuid() + ext;
-      }
-      existingEntries.add(newName);
-      zipBase.addFile(newName, entry.getData());
-      entryMap.set(name, newName);
-      return newName;
-    };
+      const copyEntry = (name?: string) => {
+        if (!name) return name;
+        if (entryMap.has(name)) return entryMap.get(name);
+        const entry = zipOther.getEntry(name);
+        if (!entry) return name;
+        let newName = name;
+        if (existingEntries.has(newName)) {
+          const ext = extname(name);
+          newName = uuid() + ext;
+        }
+        existingEntries.add(newName);
+        zipBase.addFile(newName, entry.getData());
+        entryMap.set(name, newName);
+        return newName;
+      };
 
-    const otherPages = (otherConfig.pages ?? []).map((page) => {
-      const copy = JSON.parse(JSON.stringify(page));
-      copy.id = uuid();
-      copy.cards = (copy.cards ?? []).filter(Boolean).map((card: Record<string, unknown>) => {
-        const next = JSON.parse(JSON.stringify(card));
-        next.id = uuid();
-        if (next.imagePath) next.imagePath = copyEntry(next.imagePath);
-        if (next.audioPath) next.audioPath = copyEntry(next.audioPath);
-        return next;
+      const otherPages = (otherConfig.pages ?? []).map((page) => {
+        const copy = JSON.parse(JSON.stringify(page));
+        copy.id = uuid();
+        copy.cards = (copy.cards ?? []).filter(Boolean).map((card: Record<string, unknown>) => {
+          const next = JSON.parse(JSON.stringify(card));
+          next.id = uuid();
+          if (next.imagePath) next.imagePath = copyEntry(next.imagePath);
+          if (next.audioPath) next.audioPath = copyEntry(next.audioPath);
+          return next;
+        });
+        return normalizePage(copy);
       });
-      return normalizePage(copy);
-    });
 
-    const mergedTmp = `${tmp}.merged`;
-    zipBase.writeZip(mergedTmp);
-    openLinkaZip(mergedTmp);
-    await rename(mergedTmp, tmp);
+      const mergedTmp = `${tmp}.merged`;
+      zipBase.writeZip(mergedTmp);
+      openLinkaZip(mergedTmp);
+      await rename(mergedTmp, tmp);
 
-    const mergedConfig: ConfigFile = {
-      ...baseConfig,
-      pages: [...(baseConfig.pages ?? []), ...otherPages]
-    };
+      const mergedConfig: ConfigFile = {
+        ...baseConfig,
+        pages: [...(baseConfig.pages ?? []), ...otherPages]
+      };
 
-    const target = this.getMergeTargetPath(base, other, targetName);
-    await this.saveSet(tmp, target, mergedConfig);
-    return target;
+      const target = this.getMergeTargetPath(base, other, targetName);
+      await this.saveSet(tmp, target, mergedConfig);
+      return target;
+    } finally {
+      await this.removeTemp(tmp).catch(console.error);
+    }
   }
 
   private cleanFile(path: string, config: ConfigFile) {
@@ -515,9 +557,13 @@ export class CardsStorage extends ICloudStorage {
       throw new Error("Недопустимый адрес загрузки наборов");
     }
     const file = await this.getTmpFilename(basename(url));
-    const stream = createWriteStream(file);
-    await this.downloadToStream(url, stream);
-    await this.unpack(file, HOME_DIR);
+    try {
+      const stream = createWriteStream(file);
+      await this.downloadToStream(url, stream);
+      await this.unpack(file, HOME_DIR);
+    } finally {
+      await this.removeTemp(file).catch(console.error);
+    }
   }
 
   private unpack(file: string, target: string) {
