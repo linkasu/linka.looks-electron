@@ -8,6 +8,8 @@ import {
   statSync,
   copyFileSync,
   rmSync,
+  readFileSync,
+  writeFileSync,
   createWriteStream,
   WriteStream
 } from "fs";
@@ -41,6 +43,8 @@ import { assertValidStorageName, NAME_TAKEN } from "@/common/utils/storageName";
 
 const DEFAULT_SETS = resolveExtraResource("defaultSets");
 const DEFAULT_SEED_ITEMS = ["Клавиатура.linka", "Крупная клавиатура", "цифры знаки.linka"];
+// Lives next to the sets, so a deleted LINKa folder gets the default sets again.
+const COPIED_DEFAULT_SETS_FILE = ".default-sets.json";
 const DEFAULT_SETS_URL = "https://linka.su/dist/linka.looks/sasha.sets.zip";
 
 let win: BrowserWindow | null = null;
@@ -589,21 +593,45 @@ export class CardsStorage extends ICloudStorage {
 
   private copyDefaultSets(srcPath: string, destPath: string) {
     mkdirSync(destPath, { recursive: true });
+    const record = join(destPath, COPIED_DEFAULT_SETS_FILE);
+    const copied = this.readCopiedDefaultSets(record);
+    const known = copied.size;
     DEFAULT_SEED_ITEMS.forEach((file: string) => {
+      if (copied.has(file)) return;
       const srcFilePath = join(srcPath, file);
       const destFilePath = join(destPath, file);
-      if (!existsSync(srcFilePath) || existsSync(destFilePath)) {
+      if (!existsSync(srcFilePath)) return;
+      if (existsSync(destFilePath)) {
+        copied.add(file);
         return;
       }
       // A missing default set must not keep the user from their own sets.
       try {
         if (lstatSync(srcFilePath).isDirectory()) this.copyFolderSync(srcFilePath, destFilePath);
         else copyFileSync(srcFilePath, destFilePath);
+        copied.add(file);
       } catch (error) {
         console.error(`Default set "${file}" was not copied`, error);
         this.removePartialCopy(destFilePath);
       }
     });
+    if (copied.size === known) return;
+    try {
+      writeFileSync(record, JSON.stringify([...copied]));
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  private readCopiedDefaultSets(record: string): Set<string> {
+    if (!existsSync(record)) return new Set();
+    try {
+      const names: unknown = JSON.parse(readFileSync(record, "utf8"));
+      if (Array.isArray(names)) return new Set(names);
+    } catch (error) {
+      console.error(error);
+    }
+    return new Set();
   }
 
   // A leftover would look like a finished copy and never be replaced.

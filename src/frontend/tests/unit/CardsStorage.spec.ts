@@ -297,6 +297,42 @@ describe("CardsStorage", () => {
     expect(config?.pages?.[0].cards[0].title).to.equal("one");
   });
 
+  it("does not bring back default sets the user deleted or renamed", async () => {
+    const homeDir = createHomeDir();
+    const defaults = join(homeDir, "..", "defaults");
+    mkdirSync(defaults);
+    writeFileSync(join(defaults, "Клавиатура.linka"), "first");
+    writeFileSync(join(defaults, "цифры знаки.linka"), "last");
+    vi.doMock("@/electron/utils/resolveExtraResource", () => ({
+      resolveExtraResource: () => defaults
+    }));
+    const sets = () => readdirSync(homeDir).filter((name) => name.endsWith(".linka"));
+    try {
+      await createStorage(homeDir);
+      expect(sets()).to.have.members(["Клавиатура.linka", "цифры знаки.linka"]);
+
+      rmSync(join(homeDir, "Клавиатура.linka"));
+      renameSync(join(homeDir, "цифры знаки.linka"), join(homeDir, "Мои цифры.linka"));
+      await createStorage(homeDir);
+      expect(sets()).to.deep.equal(["Мои цифры.linka"]);
+
+      rmSync(homeDir, { recursive: true });
+      await createStorage(homeDir);
+      expect(sets()).to.have.members(["Клавиатура.linka", "цифры знаки.linka"]);
+    } finally {
+      vi.doUnmock("@/electron/utils/resolveExtraResource");
+    }
+  });
+
+  it("starts when the record of copied default sets is damaged", async () => {
+    const homeDir = createHomeDir();
+    writeFileSync(join(homeDir, ".default-sets.json"), "{");
+    await createStorage(homeDir);
+    writeFileSync(join(homeDir, ".default-sets.json"), "null");
+    await createStorage(homeDir);
+    expect(existsSync(homeDir)).to.equal(true);
+  });
+
   it("opens the imported set again instead of adding another copy", async () => {
     const homeDir = createHomeDir();
     const storage = await createStorage(homeDir);
@@ -347,7 +383,7 @@ describe("CardsStorage", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await createStorage(homeDir);
-      expect(readdirSync(homeDir)).to.have.members([
+      expect(readdirSync(homeDir).filter((name) => !name.startsWith("."))).to.have.members([
         "Клавиатура.linka",
         "Мой.linka",
         "цифры знаки.linka"
