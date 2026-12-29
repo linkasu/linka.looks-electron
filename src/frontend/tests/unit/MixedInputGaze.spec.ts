@@ -47,11 +47,12 @@ describe("independent inputs through the real PageWatcher", () => {
   );
 
   it("does not activate by mouse when mouseActivation is false", async () => {
-    const { wrapper, watcher, activated } = setup({ mouseActivation: false });
+    const { wrapper, watcher, activated } = setup({ mouseActivation: false, animation: true });
     try {
       wrapper.element.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
       await wrapper.vm.$nextTick();
       expect(activated).not.toHaveBeenCalled();
+      expect(wrapper.find(".activation-feedback").exists()).toBe(false);
     } finally {
       watcher.destroy();
       wrapper.unmount();
@@ -86,7 +87,8 @@ describe("independent inputs through the real PageWatcher", () => {
   it("keeps gaze and keyboard activation available with the mouse disabled", async () => {
     const { wrapper, watcher, press, activated } = setup({
       mouseActivation: false,
-      keyboardActivation: true
+      keyboardActivation: true,
+      animation: true
     });
     try {
       await wrapper.vm.$nextTick();
@@ -95,6 +97,7 @@ describe("independent inputs through the real PageWatcher", () => {
       press("keyboard");
       await wrapper.vm.$nextTick();
       expect(activated).toHaveBeenCalledTimes(1);
+      const keyboardFeedback = wrapper.find(".activation-feedback");
       watcher.enterWatch(wrapper.element);
       await wrapper.vm.$nextTick();
       expect(wrapper.find(".progress-bar").exists()).toBe(true);
@@ -102,6 +105,8 @@ describe("independent inputs through the real PageWatcher", () => {
       await wrapper.vm.$nextTick();
       expect(activated).toHaveBeenCalledTimes(2);
       expect(wrapper.find(".progress-bar").exists()).toBe(false);
+      expect(keyboardFeedback.exists()).toBe(true);
+      expect(wrapper.get(".activation-feedback").element).not.toBe(keyboardFeedback.element);
     } finally {
       watcher.destroy();
       wrapper.unmount();
@@ -113,6 +118,7 @@ function setup(options: {
   keyboardActivation?: boolean;
   joystickActivation?: boolean;
   mouseActivation?: boolean;
+  animation?: boolean;
 }) {
   let frame: FrameRequestCallback | undefined;
   let pressed = false;
