@@ -14,29 +14,32 @@ function mountEditor(textDialog = false) {
   const deletePage = vi.fn();
   const copyPage = vi.fn();
   const { pinia, store } = createLooksTestContext();
-  store.$patch({
-    ui: { disabled: false },
-    editor: {
-      temp: "test.linka",
-      page: 0,
-      pages: [
-        {
-          mode: "standard",
-          rows: 1,
-          columns: 1,
-          cards: [
-            {
-              id: "card",
-              cardType: 0,
-              title: "Привет",
-              imagePath: "image.png"
-            }
-          ]
-        }
-      ]
-    }
-  });
-  vi.spyOn(store, "loadEditor").mockResolvedValue(true);
+  const load = async () => {
+    store.$patch({
+      ui: { disabled: false },
+      editor: {
+        temp: "test.linka",
+        page: 0,
+        pages: [
+          {
+            mode: "standard",
+            rows: 1,
+            columns: 1,
+            cards: [
+              {
+                id: "card",
+                cardType: 0,
+                title: "Привет",
+                imagePath: "image.png"
+              }
+            ]
+          }
+        ]
+      }
+    });
+    return true;
+  };
+  vi.spyOn(store, "loadEditor").mockImplementation(load);
   vi.spyOn(store, "deleteEditorPage").mockImplementation(deletePage);
   vi.spyOn(store, "copyEditorPage").mockImplementation(copyPage);
   const content = { template: "<div><slot /></div>" };
@@ -288,6 +291,7 @@ describe("Editor destructive actions", () => {
 
   it("requires confirmation before deleting a page", async () => {
     const { wrapper, deletePage } = mountEditor();
+    await flushPromises();
     await wrapper.get("[aria-label='Удалить страницу']").trigger("click");
     expect(deletePage).not.toHaveBeenCalled();
     await wrapper.get("aside button").trigger("click");

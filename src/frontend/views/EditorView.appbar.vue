@@ -5,9 +5,10 @@
       {{ title }}
     </v-app-bar-title>
     <v-spacer />
-    <notes-button edit />
-    <set-settings />
+    <notes-button v-if="path" edit />
+    <set-settings v-if="path" />
     <save-button
+      v-if="path"
       :path="path"
       :disabled="ui_disabled"
       @save="save"

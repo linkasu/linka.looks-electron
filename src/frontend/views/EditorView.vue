@@ -34,8 +34,19 @@
         <v-btn variant="text" @click="audioNotificationVisible = false">Закрыть</v-btn>
       </template>
     </v-snackbar>
-    <div class="editor-body">
-      <v-card v-if="filename" class="editor-canvas">
+    <div v-if="failedSetName" class="load-error" role="alert">
+      <v-icon size="48" color="warning">mdi-file-alert-outline</v-icon>
+      <h2>Не удалось открыть набор «{{ failedSetName }}»</h2>
+      <p>Проверьте, доступен ли файл, и попробуйте снова.</p>
+      <div class="load-error-actions">
+        <v-btn color="primary" variant="flat" @click="openSet()">Повторить</v-btn>
+        <v-btn variant="tonal" :to="{ name: 'home', params: { path: folder } }">
+          Вернуться к наборам
+        </v-btn>
+      </div>
+    </div>
+    <div v-else-if="filename" class="editor-body">
+      <v-card class="editor-canvas">
         <v-card-title> Карточки </v-card-title>
         <v-card-text v-if="pageMode === 'quiz' || pageMode === 'match'" class="page-instructions">
           <v-text-field
@@ -478,6 +489,8 @@ function confirmDelete() {
 }
 
 onMounted(() => {
+  // The store still holds the previously opened set: never show it or save into it.
+  store.resetEditor();
   if (route.params.path.toString().endsWith("new")) {
     newFileDialogShow.value = true;
   } else loadSet();
@@ -693,14 +706,38 @@ function cardPosition(index: number) {
   };
 }
 
-async function newFileName(text: string) {
-  await store.createSet(path.value.slice(0, -3) + text);
-  page.value = 0;
+const failedSetName = ref("");
+const folder = computed(() => path.value.split("§").slice(0, -1).join("§"));
+let setToOpen = { name: "", open: async () => false };
+
+function newFileName(text: string) {
+  return openSet({
+    name: text,
+    open: () => store.createSet(path.value.slice(0, -3) + text)
+  });
 }
 
-async function loadSet() {
-  await store.loadEditor(path.value);
-  page.value = 0;
+function loadSet() {
+  return openSet({
+    name: path.value
+      .split("§")
+      .pop()!
+      .replace(/\.linka$/i, ""),
+    open: () => store.loadEditor(path.value)
+  });
+}
+
+async function openSet(target = setToOpen) {
+  setToOpen = target;
+  failedSetName.value = "";
+  let opened = false;
+  try {
+    opened = await target.open();
+  } catch (error) {
+    console.error(error);
+  }
+  if (opened) page.value = 0;
+  else failedSetName.value = target.name;
 }
 
 function select(index: number) {
@@ -951,6 +988,24 @@ function clearMatchLink() {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
   gap: 16px;
+}
+
+.load-error {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.load-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .editor-canvas {
