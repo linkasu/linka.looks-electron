@@ -49,7 +49,13 @@ jobs:
           git merge-base --is-ancestor "$BASELINE" HEAD
           git merge-base --is-ancestor "$ORIGINAL_HEAD" HEAD
           test -z "$(git status --porcelain)"
-          owned="$(mktemp -d "$RUNNER_TEMP/delay151-generator.XXXXXX")"
+          test "$GITHUB_WORKSPACE" = "$(pwd -P)"
+          test ! -L "$GITHUB_WORKSPACE/test-results"
+          mkdir -p "$GITHUB_WORKSPACE/test-results"
+          test "$(realpath "$GITHUB_WORKSPACE/test-results")" = "$GITHUB_WORKSPACE/test-results"
+          git check-ignore -q "$GITHUB_WORKSPACE/test-results/"
+          # setup-node hashes lockfiles only inside GITHUB_WORKSPACE.
+          owned="$(mktemp -d "$GITHUB_WORKSPACE/test-results/delay151-generator.XXXXXX")"
           mkdir "$owned/prefix" "$owned/artifacts" "$owned/config"
           for name in package.json package-lock.json .npmrc; do
             test "$(git ls-tree "$BASELINE" -- "$name" | cut -d ' ' -f1)" = "100644"
@@ -163,7 +169,10 @@ jobs:
           git("merge-base", "--is-ancestor", env.BASELINE, "HEAD");
           git("merge-base", "--is-ancestor", env.ORIGINAL_HEAD, "HEAD");
           const owned = fs.realpathSync(env.OWNED);
-          assert.equal(path.dirname(owned), fs.realpathSync(env.RUNNER_TEMP));
+          assert.equal(fs.realpathSync(env.GITHUB_WORKSPACE), process.cwd());
+          const results = path.join(env.GITHUB_WORKSPACE, "test-results");
+          assert.equal(fs.realpathSync(results), results);
+          assert.equal(path.dirname(owned), results);
           assert.ok(path.basename(owned).startsWith("delay151-generator."));
           assert.equal(fs.realpathSync(env.PREFIX), path.join(owned, "prefix"));
           assert.equal(fs.realpathSync(env.ARTIFACTS), path.join(owned, "artifacts"));
