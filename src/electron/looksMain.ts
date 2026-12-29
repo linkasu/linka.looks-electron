@@ -1,7 +1,7 @@
 "use strict";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { BackWatch } from "@linkasu/tobii-electron/main";
-import installExtension, { VUEJS3_DEVTOOLS } from "electron-devtools-installer";
+import installExtension, { VUEJS_DEVTOOLS } from "electron-devtools-installer";
 import { CardsStorage } from "./services/card-storage-service";
 import { autoUpdater } from "electron-updater";
 import Store from "electron-store";
@@ -284,7 +284,7 @@ void app.whenReady().then(async () => {
   if (isDevelopment && !process.env.IS_TEST) {
     // Install Vue Devtools
     try {
-      await installExtension(VUEJS3_DEVTOOLS);
+      await installExtension(VUEJS_DEVTOOLS);
     } catch (e) {
       console.error("Vue Devtools failed to install:", (e as Error).toString());
     }

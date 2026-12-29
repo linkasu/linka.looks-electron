@@ -96,9 +96,13 @@ export function writeLinkaSet(
 
 export async function launchTestElectron(
   context: E2EContext,
-  realTracker = false
+  realTracker = false,
+  startupMode?: "development" | "production"
 ): Promise<ElectronApplication> {
   assertElectronDesktopAllowed();
+  if (realTracker && startupMode) {
+    throw new Error("E2E_STARTUP_MODE_REQUIRES_SYNTHETIC_TRACKER");
+  }
   const executablePath = realTracker ? process.env.TOBII_ELECTRON_EXECUTABLE : undefined;
   if (executablePath !== undefined) {
     try {
@@ -127,8 +131,9 @@ export async function launchTestElectron(
   }
   const app = await electron.launch({
     executablePath,
-    timeout: 20000,
+    timeout: startupMode === "development" ? 90000 : 20000,
     args: [
+      ...(startupMode ? ["-r", resolve("tests/e2e/devtools-startup-fixture.cjs")] : []),
       "-r",
       resolve("scripts/ci/startup-diagnostics.cjs"),
       ...(realTracker ? [] : ["-r", resolve("tests/e2e/typing-tracker-fixture.cjs")]),
@@ -138,15 +143,15 @@ export async function launchTestElectron(
     env: {
       ...process.env,
       ELECTRON_REMOTE_DEBUGGING_PORT: testElectronRemoteDebuggingPort,
-      IS_TEST: "1",
+      IS_TEST: startupMode ? "" : "1",
       LINKA_HOME_DIR: context.homeDir,
       LOCALAPPDATA: context.root,
-      NODE_ENV: executablePath ? "production" : "development",
+      NODE_ENV: startupMode || (executablePath ? "production" : "development"),
       NO_PROXY: [process.env.NO_PROXY, "localhost", "127.0.0.1", "::1"].filter(Boolean).join(","),
       TEST_USER_DATA_DIR: context.userDataDir,
       TOBIIFREE_SERVICE_SOCKET: join(context.root, "tracker.sock"),
       TOBIIFREE_HELPER_COMMAND: realTracker ? "" : process.execPath,
-      VITE_DEV_SERVER_URL: executablePath ? "" : devServerUrl
+      VITE_DEV_SERVER_URL: executablePath || startupMode === "production" ? "" : devServerUrl
     }
   });
   const wrapped = await withTestBubbleCleanup(app, context);
