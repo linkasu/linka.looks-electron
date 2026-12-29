@@ -1,5 +1,10 @@
 <template>
-  <v-dialog :model-value="dialog" max-width="480" @update:model-value="answer(false)">
+  <v-dialog
+    :model-value="dialog"
+    max-width="480"
+    @keydown.enter.stop
+    @update:model-value="answer(false)"
+  >
     <v-card>
       <v-card-title primary-title
         >Не поместились карточки: {{ store.hiddenCardCount }}</v-card-title

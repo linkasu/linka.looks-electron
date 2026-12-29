@@ -22,6 +22,7 @@ function mountDialog(hidden = 2) {
   });
   store.resizeEditorPage(0, { columns: 3 });
   const wrapper = mount(HiddenCardsDialog, {
+    attachTo: document.body,
     global: {
       plugins: [pinia],
       stubs: {
@@ -107,6 +108,17 @@ describe("hidden cards question", () => {
     void wrapper.vm.confirm();
     wrapper.unmount();
     expect(store.button.enabled).toBe(enabled);
+  });
+
+  it("keeps Enter on its buttons away from the global card shortcuts", async () => {
+    const { wrapper } = mountDialog();
+    const shortcut = vi.fn();
+    window.addEventListener("keydown", shortcut);
+    void wrapper.vm.confirm();
+    await wrapper.vm.$nextTick();
+    await wrapper.get("button").trigger("keydown", { key: "Enter" });
+    window.removeEventListener("keydown", shortcut);
+    expect(shortcut).not.toHaveBeenCalled();
   });
 
   it("resolves false on unmount", async () => {
