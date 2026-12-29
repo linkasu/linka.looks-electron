@@ -16,6 +16,7 @@ import { TelemetryPreferenceStore } from "./telemetry/preference";
 import { registerTtsIpc } from "./tts";
 import { registerTypingIpc } from "./typingIpc";
 import { prepareBubbleUpdate, registerBubbleClient } from "./bubble/client";
+import { registerUnsavedChanges } from "./unsavedChanges";
 
 if (process.env.IS_TEST === "1" && process.env.TEST_USER_DATA_DIR) {
   app.setPath("userData", process.env.TEST_USER_DATA_DIR);
@@ -246,6 +247,7 @@ async function createWindow() {
     process.env.VITE_DEV_SERVER_URL || pathToFileURL(join(__dirname, "../dist/index.html")).href;
   registerTypingIpc(win, rendererUrl);
   registerBubbleClient(win, rendererUrl, () => isQuittingForUpdate);
+  registerUnsavedChanges(win, () => isQuittingForUpdate);
   win.maximize();
   const openBubble = process.argv.includes("--bubble-settings");
   await win.loadURL(rendererUrl + (openBubble ? "#/settings?section=bubble" : ""));

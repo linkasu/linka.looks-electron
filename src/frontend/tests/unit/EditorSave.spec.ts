@@ -8,7 +8,13 @@ import { ipcRenderer } from "electron";
 import { ICloudStorage } from "@/common/abstract";
 
 const router = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn() }));
-vi.mock("vue-router", () => ({ useRouter: () => router }));
+const guard = vi.hoisted(() => ({ leave: undefined as undefined | (() => unknown) }));
+vi.mock("vue-router", () => ({
+  useRouter: () => router,
+  onBeforeRouteLeave: (leave: () => unknown) => {
+    guard.leave = leave;
+  }
+}));
 
 const content = { template: "<div><slot /></div>" };
 const stubs = {
@@ -57,6 +63,49 @@ function mountAppbar(save = vi.fn().mockResolvedValue(undefined), dirty = false)
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(ipcRenderer.invoke).mockResolvedValue("set копия 2.linka");
+});
+
+function closeWindow() {
+  return window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+}
+
+describe("Editor unsaved changes", () => {
+  it("holds the window only while the editor is open and has unsaved changes", () => {
+    const { wrapper, hasChanges } = mountAppbar();
+    expect(closeWindow()).toBe(true);
+    hasChanges.value = true;
+    expect(closeWindow()).toBe(false);
+    hasChanges.value = false;
+    expect(closeWindow()).toBe(true);
+    hasChanges.value = true;
+    wrapper.unmount();
+    expect(closeWindow()).toBe(true);
+  });
+
+  it("asks before another page replaces the editor", async () => {
+    const { wrapper, hasChanges } = mountAppbar();
+    expect(await guard.leave!()).toBe(true);
+    expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+    hasChanges.value = true;
+    vi.mocked(ipcRenderer.invoke).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(await guard.leave!()).toBe(false);
+    expect(await guard.leave!()).toBe(true);
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith("editor:confirmLeave");
+    wrapper.unmount();
+  });
+
+  it("does not ask twice after the exit question or after saving a copy", async () => {
+    for (const leave of ["exit", "saveAs"]) {
+      const { wrapper } = mountAppbar(undefined, true);
+      vi.mocked(ipcRenderer.invoke).mockClear();
+      if (leave === "exit") wrapper.getComponent(ExitButton).vm.$emit("exit");
+      else wrapper.getComponent(SaveButton).vm.$emit("saveAs", "copy");
+      await flushPromises();
+      expect(await guard.leave!()).toBe(true);
+      expect(ipcRenderer.invoke).not.toHaveBeenCalledWith("editor:confirmLeave");
+      wrapper.unmount();
+    }
+  });
 });
 
 describe("Editor save commands", () => {

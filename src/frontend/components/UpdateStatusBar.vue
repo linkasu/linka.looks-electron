@@ -39,6 +39,7 @@ import { useLooksStore } from "@/frontend/store";
 import { ipcRenderer } from "electron";
 import { ProgressInfo } from "electron-updater";
 import { Telemetry } from "@/frontend/utils/Telemetry";
+import { confirmLeave } from "@/frontend/utils/unsavedChanges";
 
 const store = useLooksStore();
 const state = reactive({ percent: 0, available: false, downloaded: false, error: "" });
@@ -125,9 +126,14 @@ function onUpdateError(event: unknown, message: string) {
   trackUpdateTelemetry("updateError");
 }
 
-function update() {
+async function update() {
   if (restartRequested || !downloaded.value) return;
   restartRequested = true;
+  const confirmation = confirmLeave();
+  if (confirmation !== true && !(await confirmation)) {
+    restartRequested = false;
+    return;
+  }
   trackUpdateTelemetry("updateInstallConfirmed");
   ipcRenderer.send("restart_app");
 }
