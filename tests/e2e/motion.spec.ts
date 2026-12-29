@@ -250,7 +250,7 @@ test("assistant routes fade in with an opacity-only 120ms transition", async () 
     await page.evaluate(() => {
       location.hash = "#/§";
     });
-    await expect(page.locator(".folder-item .eyebtn")).toBeVisible();
+    await expect(page.getByRole("button", { name: "motion", exact: true })).toBeVisible();
     const captured = await captureAssistantTransition(page);
     try {
       const evidence = await captured.evaluate((capture) => ({
@@ -283,7 +283,7 @@ test("assistant routes fade in with an opacity-only 120ms transition", async () 
       await page.evaluate(() => {
         location.hash = "#/§";
       });
-      await expect(page.locator(".folder-item .eyebtn")).toBeVisible();
+      await expect(page.getByRole("button", { name: "motion", exact: true })).toBeVisible();
       await freezeMotionClock(page);
       // Fresh effect: endpoint sampling above must not supply a queued natural transitionend.
       const capturing = captureAssistantTransition(page, [0, 60]);
@@ -383,7 +383,7 @@ for (const preference of ["OS reduced motion", "user animation off"] as const) {
       await page.evaluate(() => {
         location.hash = "#/§";
       });
-      await expect(page.locator(".folder-item .eyebtn")).toBeVisible();
+      await expect(page.getByRole("button", { name: "motion", exact: true })).toBeVisible();
       expect(await stationaryRoute(page, "#/settings", ".settings-view", ".settings-view")).toEqual(
         { mounted: true, stable: true, animated: [], frames: 12 }
       );
