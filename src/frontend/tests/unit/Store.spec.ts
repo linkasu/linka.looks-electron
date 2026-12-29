@@ -548,3 +548,47 @@ function resetStoreState() {
   store.commit("selectedKey", undefined);
   store.commit("editor_mark_clean");
 }
+
+describe("settings regression baseline before migration", () => {
+  it("restores legacy voice before writing defaults", async () => {
+    eStore.set("voice", "legacy-ru");
+    vi.resetModules();
+    const { eStore: restartedStorage } = await import("@/frontend/store/eStore");
+    const { default: restartedStore } = await import("@/frontend/store");
+
+    expect(restartedStore.state.voiceRu).to.equal("legacy-ru");
+    expect(restartedStorage.get("voiceRu")).to.equal("legacy-ru");
+    expect(
+      vi.mocked(restartedStorage.set).mock.calls.find(([key]: unknown[]) => key === "voiceRu")
+    ).to.deep.equal(["voiceRu", "legacy-ru"]);
+  });
+
+  it("persists normalized enum values", () => {
+    store.commit("button_dwellIndicator", "unsupported");
+    store.commit("ui_outputPosition", "invalid");
+
+    expect(store.state.button.dwellIndicator).to.equal("inward");
+    expect(eStore.get("button_dwellIndicator")).to.equal("inward");
+    expect(store.state.ui.outputPosition).to.equal("top");
+    expect(eStore.get("ui_outputPosition")).to.equal("top");
+  });
+
+  it("hydration does not emit product outcomes", async () => {
+    eStore.set("button_timeout", 2500);
+    eStore.set("button_multiply_scale", true);
+    vi.mocked(Telemetry.product).mockClear();
+    vi.mocked(Telemetry.outcome).mockClear();
+    send.mockClear();
+    vi.resetModules();
+    const { default: restartedStore } = await import("@/frontend/store");
+
+    expect(restartedStore.state.button.timeout).to.equal(2500);
+    expect(restartedStore.state.button.multiplyScale).to.equal(true);
+    expect(send.mock.calls).to.deep.equal([
+      ["button_timeout", 2500],
+      ["button_multiply_scale", true]
+    ]);
+    expect(vi.mocked(Telemetry.product).mock.calls).to.have.length(0);
+    expect(vi.mocked(Telemetry.outcome).mock.calls).to.have.length(0);
+  });
+});
