@@ -756,6 +756,9 @@ describe("Pinia persistence and renderer isolation", () => {
     expect(instance.ui.gazeSuspensions).to.deep.equal({ tools: false, updater: false });
     instance.initializeSettings();
     const writes = vi.mocked(eStore.set).mock.calls;
+    expect(writes).to.have.length(31);
+    expect(writes.some(([key]) => key === "typingLayout")).to.equal(false);
+    instance.setTypingLayout("C");
     expect(writes).to.have.length(32);
     expect(Object.fromEntries(writes)).to.deep.equal(snapshot);
     expect(
@@ -809,7 +812,7 @@ describe("Pinia persistence and renderer isolation", () => {
     expect(vi.mocked(Telemetry.product).mock.calls).to.have.length(0);
     second.initializeSettings();
     expect(second.button.timeout).to.equal(2500);
-    expect(vi.mocked(eStore.set).mock.calls).to.have.length(32);
+    expect(vi.mocked(eStore.set).mock.calls).to.have.length(31);
     expect(send.mock.calls).to.have.length(2);
   });
 

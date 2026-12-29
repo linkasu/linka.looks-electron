@@ -95,6 +95,8 @@ export const useLooksStore = defineStore("looks", () => {
     hydrateSettings(state);
     const snapshot = settingsSnapshot(state);
     for (const key of Object.keys(snapshot) as PersistedKey[]) {
+      // Read-time layout migration preserves the saved rollback preference.
+      if (key === "typingLayout") continue;
       persistSetting(key, snapshot[key]);
     }
     initialized = true;
