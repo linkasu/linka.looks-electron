@@ -16,6 +16,35 @@ describe("ExplorerGridButton", () => {
     expect(wrapper.get(".img").attributes("style")).to.contain('url("blob:unit-test")');
   });
 
+  it("releases the cover when the tile leaves the screen", async () => {
+    vi.spyOn(storageService, "getDefaultImage").mockResolvedValue(Buffer.from("image"));
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    revoke.mockClear();
+    const wrapper = mountExplorerGridButton({
+      file: { directory: false, file: "/sets/Игры.linka" }
+    });
+    await flushPromises();
+    expect(revoke.mock.calls).to.deep.equal([]);
+    wrapper.unmount();
+    expect(revoke.mock.calls).to.deep.equal([["blob:unit-test"]]);
+  });
+
+  it("does not keep a cover that arrives after the tile is gone", async () => {
+    let arrive!: (buffer: Buffer) => void;
+    vi.spyOn(storageService, "getDefaultImage").mockReturnValue(
+      new Promise((resolve) => (arrive = resolve))
+    );
+    const create = vi.spyOn(URL, "createObjectURL");
+    create.mockClear();
+    const wrapper = mountExplorerGridButton({
+      file: { directory: false, file: "/sets/Игры.linka" }
+    });
+    wrapper.unmount();
+    arrive(Buffer.from("image"));
+    await flushPromises();
+    expect(create.mock.calls).to.deep.equal([]);
+  });
+
   it("shows folder names on the home grid", () => {
     const wrapper = mountExplorerGridButton({
       file: {
