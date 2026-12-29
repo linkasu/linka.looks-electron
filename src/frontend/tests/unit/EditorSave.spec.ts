@@ -6,6 +6,7 @@ import SaveButton from "@/frontend/components/EditorView/SaveButton.vue";
 import ExitButton from "@/frontend/components/EditorView/ExitButton.vue";
 import { ipcRenderer } from "electron";
 import { ICloudStorage } from "@/common/abstract";
+import { CardType, normalizePage } from "@/common/interfaces/ConfigFile";
 
 const router = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn() }));
 const guard = vi.hoisted(() => ({ leave: undefined as undefined | (() => unknown) }));
@@ -376,4 +377,59 @@ describe("Editor save commands", () => {
     expect(wrapper.emitted("exit")).toBeUndefined();
     expect(wrapper.find("aside").exists()).toBe(false);
   });
+});
+
+describe("Editor save with hidden cards", () => {
+  function hideCards(store: ReturnType<typeof mountAppbar>["store"]) {
+    store.updateEditor({
+      pages: [
+        normalizePage({
+          id: "page",
+          columns: 5,
+          rows: 1,
+          cards: Array.from({ length: 5 }, (_, index) => ({
+            id: `${index}`,
+            cardType: CardType.AudioCard
+          }))
+        })
+      ]
+    });
+    store.resizeEditorPage(0, { columns: 3 });
+  }
+
+  for (const command of ["save", "saveAndExit", "saveAs"] as const) {
+    for (const agreed of [false, true]) {
+      it(`${command} waits for the answer and ${agreed ? "writes once" : "writes nothing"}`, async () => {
+        const { wrapper, store, save, saveAs } = mountAppbar();
+        hideCards(store);
+        const button = wrapper.getComponent(SaveButton).vm;
+        button.$emit(command, "copy");
+        button.$emit(command, "copy");
+        await flushPromises();
+        expect(save).not.toHaveBeenCalled();
+        expect(saveAs).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain("Не поместились карточки: 2");
+        expect(wrapper.text()).toContain(
+          command === "saveAs" ? "В копию они не попадут." : "После сохранения они будут удалены."
+        );
+
+        const dialog = wrapper
+          .findAll("aside")
+          .find((aside) => aside.text().includes("Не поместились"))!;
+        await dialog
+          .findAll("button")
+          .find((item) => item.text() === (agreed ? "Сохранить" : "Вернуться к набору"))!
+          .trigger("click");
+        await flushPromises();
+
+        expect(save.mock.calls.length + saveAs.mock.calls.length).toBe(agreed ? 1 : 0);
+        if (!agreed) {
+          expect(router.back).not.toHaveBeenCalled();
+          expect(router.push).not.toHaveBeenCalled();
+          expect(store.hiddenCardCount).toBe(2);
+        }
+        wrapper.unmount();
+      });
+    }
+  }
 });

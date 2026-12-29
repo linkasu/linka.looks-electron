@@ -15,6 +15,7 @@
       @saveAndExit="save(true)"
       @saveAs="(title: string) => saveAs(title)"
     />
+    <hidden-cards-dialog ref="hiddenCards" />
     <v-snackbar v-model="saveError" :timeout="5000">
       Не удалось сохранить набор
       <template #actions>
@@ -40,6 +41,7 @@ import { confirmLeave, trackUnsavedChanges } from "@/frontend/utils/unsavedChang
 import SaveButton from "@/frontend/components/EditorView/SaveButton.vue";
 import ExitButton from "@/frontend/components/EditorView/ExitButton.vue";
 import SetSettings from "@/frontend/components/EditorView/SetSettings.vue";
+import HiddenCardsDialog from "@/frontend/components/HiddenCardsDialog.vue";
 import NotesButton from "@/frontend/components/SetExplorer/NotesButton.vue";
 
 const router = useRouter();
@@ -48,6 +50,7 @@ const saveError = ref(false);
 const saveSuccess = ref(false);
 const savedWithChanges = ref(false);
 
+const hiddenCards = ref<InstanceType<typeof HiddenCardsDialog>>();
 const saving = ref(false);
 const ui_disabled = computed(() => store.ui.disabled || saving.value);
 const hasChanges = computed(() => store.editorHasChanges);
@@ -72,6 +75,7 @@ const title = computed(() => {
 
 async function save(exit = false) {
   if (ui_disabled.value) return;
+  if (!(await hiddenCards.value?.confirm())) return;
   saving.value = true;
   saveError.value = false;
   saveSuccess.value = false;
@@ -90,6 +94,7 @@ async function save(exit = false) {
 
 async function saveAs(title: string) {
   if (ui_disabled.value) return;
+  if (!(await hiddenCards.value?.confirm(true))) return;
   saving.value = true;
   saveError.value = false;
   saveSuccess.value = false;
