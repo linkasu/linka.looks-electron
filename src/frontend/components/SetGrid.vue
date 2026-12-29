@@ -78,7 +78,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import type { CardGridPlacement, ConfigFile, Card, SetPage } from "@/common/interfaces/ConfigFile";
 import { CardType, getCardGridPlacements, normalizePage } from "@/common/interfaces/ConfigFile";
 import EyeButton from "@/frontend/components/EyeButton.vue";
@@ -97,7 +97,7 @@ interface ISetGridProps {
   sequenceCards?: Card[];
 }
 
-const store = useStore();
+const store = useLooksStore();
 
 const props = withDefaults(defineProps<ISetGridProps>(), {
   matchedCardIds: () => [],
@@ -159,7 +159,7 @@ const matchGridColumns = computed(() =>
 
 const showPagination = computed(() => {
   return (
-    store.state.button.pageTurnMode !== "hidden" &&
+    store.button.pageTurnMode !== "hidden" &&
     currentPage.value.mode !== "quiz" &&
     currentPage.value.mode !== "sequence" &&
     totalPages.value > 1
@@ -169,7 +169,7 @@ const showPagination = computed(() => {
 const matchedCardIds = computed(() => props.matchedCardIds ?? []);
 const selectedCardId = computed(() => props.selectedCardId ?? null);
 const isPageTurnEyeDisabled = computed(
-  () => !store.state.button.enabled || store.state.button.pageTurnMode === "mouseOnly"
+  () => !store.button.enabled || store.button.pageTurnMode === "mouseOnly"
 );
 
 watch(() => props.page, onPageChanged);
@@ -178,18 +178,18 @@ watch(currentPage, () => {
 });
 
 onMounted(() => {
-  store.commit("explorer_page", currentPageIndex.value);
+  store.setExplorerPage(currentPageIndex.value);
   setTimeout(() => PageWatcher.instance?.watchElementsChange(true), 10);
 });
 
 function changePage(offset: number) {
   const next = Math.max(0, Math.min(totalPages.value - 1, currentPageIndex.value + offset));
   emit("update:page", next);
-  store.commit("explorer_page", next);
+  store.setExplorerPage(next);
 }
 
 function onPageChanged(page: number) {
-  store.commit("explorer_page", Math.max(0, Math.min(totalPages.value - 1, page ?? 0)));
+  store.setExplorerPage(Math.max(0, Math.min(totalPages.value - 1, page ?? 0)));
 }
 
 function cardPosition(index: number) {

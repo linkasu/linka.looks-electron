@@ -1,5 +1,6 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
+import { storageService } from "@/frontend/services/card-storage-service";
 import { reactive } from "vue";
 import SetExplorer from "@/frontend/views/SetExplorerView.vue";
 import SetGrid from "@/frontend/components/SetGrid.vue";
@@ -111,49 +112,25 @@ async function mountQuiz(quizAutoNext = false) {
 }
 
 async function mountSet(config: ConfigFile, withLayoutSettings = false, withQuizOutput = false) {
-  const store = createStore({
-    state: {
-      setLoadRevision: 0,
-      explorer: {
-        config: undefined as typeof config | undefined,
-        page: 0,
-        interactionBlocked: false
-      },
-      layoutSettings: { isOpened: false, fontSize: 24, fontBold: false },
-      button: { animation: false, enabled: true, borders: 1, timeout: 1000, clickSound: false },
-      ui: { outputLine: true, exitButton: true },
-      editor: { pages: config.pages ?? [], current: "§quiz.linka" }
+  const { pinia, store } = createLooksTestContext();
+  vi.spyOn(storageService, "getConfigFile").mockResolvedValue(config);
+  vi.spyOn(storageService, "copyToTemp").mockResolvedValue("temp-quiz.linka");
+  vi.spyOn(storageService, "saveSet").mockResolvedValue(undefined);
+  store.$patch({
+    setLoadRevision: 0,
+    explorer: {
+      config: undefined as typeof config | undefined,
+      page: 0,
+      interactionBlocked: false
     },
-    getters: { editor_hasChanges: () => false },
-    mutations: {
-      explorer_interactionBlocked(state, blocked: boolean) {
-        state.explorer.interactionBlocked = blocked;
-      },
-      set_load_invalidate(state, owner?: number) {
-        if (owner === undefined || owner === state.setLoadRevision) state.setLoadRevision++;
-      },
-      explorer_config(state, value) {
-        state.explorer.config = value;
-      },
-      explorer_page(state, value) {
-        state.explorer.page = value;
-      }
-    },
-    actions: {
-      open_file({ commit }) {
-        commit("explorer_config", config);
-        commit("explorer_page", 0);
-      },
-      editor_current: vi.fn(),
-      editor_save: vi.fn(),
-      toggle_settings_opened({ state }) {
-        state.layoutSettings.isOpened = !state.layoutSettings.isOpened;
-      }
-    }
+    layoutSettings: { isOpened: false, fontSize: 24, fontBold: false },
+    button: { animation: false, enabled: true, borders: 1, timeout: 1000, clickSound: false },
+    ui: { outputLine: true, exitButton: true },
+    editor: { pages: config.pages ?? [], current: "§quiz.linka" }
   });
   const wrapper = shallowMount(SetExplorer, {
     global: {
-      plugins: [store],
+      plugins: [pinia],
       stubs: {
         VLayout: { template: "<div><slot /></div>" },
         VDialog: { name: "VDialog", props: ["modelValue"], template: "<div><slot /></div>" },
@@ -222,7 +199,7 @@ it("restores completion and restart after the last category speech finishes insi
   await flushPromises();
   expect(wrapper.getComponent(QuizOutputLine).props("page")).toBe(0);
   expect(wrapper.getComponent(CategoryGrid).props("interactionBlocked")).toBe(true);
-  store.state.layoutSettings.isOpened = true;
+  store.layoutSettings.isOpened = true;
   await flushPromises();
   expect(wrapper.findComponent(QuizOutputLine).exists()).toBe(false);
   complete();
@@ -296,7 +273,7 @@ it.each([
     }
     expect(output.props("page")).toBe(1);
     expect(output.props("errors")).toBe(totalPages === 1 ? 1 : 0);
-    expect(store.state.explorer.page).toBe(totalPages === 1 ? 0 : 1);
+    expect(store.explorer.page).toBe(totalPages === 1 ? 0 : 1);
     expect(wrapper.getComponent(CategoryGrid).props("interactionBlocked")).toBe(totalPages === 1);
     output.vm.$emit("restart");
     await flushPromises();
@@ -309,7 +286,7 @@ it.each([
 
 it("preserves placed items, selection and shuffle through unchanged category layout settings", async () => {
   const { wrapper, store } = await mountCategories(true, 2, categoryCards, true);
-  store.commit("explorer_page", 1);
+  store.setExplorerPage(1);
   await flushPromises();
   for (const id of ["bear", "forest", "cow"]) {
     wrapper.getComponent(CategoryGrid).vm.$emit(
@@ -319,11 +296,11 @@ it("preserves placed items, selection and shuffle through unchanged category lay
     await flushPromises();
   }
   const attempt = wrapper.getComponent(CategoryGrid).props("attempt");
-  store.state.layoutSettings.isOpened = true;
+  store.layoutSettings.isOpened = true;
   await flushPromises();
   await wrapper.getComponent(LayoutSettingsPanel).get(".btn_close").trigger("click");
   await flushPromises();
-  expect(store.state.explorer.page).toBe(1);
+  expect(store.explorer.page).toBe(1);
   expect(wrapper.getComponent(CategoryGrid).props("placedItemIds")).toEqual(["bear"]);
   expect(wrapper.getComponent(CategoryGrid).props("selectedCardId")).toBe("cow");
   expect(wrapper.getComponent(CategoryGrid).props("attempt")).toEqual(attempt);
@@ -354,12 +331,12 @@ for (const phase of ["card", "feedback"]) {
       await flushPromises();
       expect(wrapper.getComponent(CategoryGrid).props("interactionBlocked")).toBe(true);
       if (change === "restart") wrapper.getComponent(QuizOutputLine).vm.$emit("restart");
-      if (change === "page") store.commit("explorer_page", 1);
+      if (change === "page") store.setExplorerPage(1);
       if (change === "file") route.params.path = "§categories-replacement.linka";
       await flushPromises();
       complete();
       await flushPromises();
-      expect(store.state.explorer.page).toBe(change === "page" ? 1 : 0);
+      expect(store.explorer.page).toBe(change === "page" ? 1 : 0);
       expect(wrapper.getComponent(CategoryGrid).props("placedItemIds")).toEqual([]);
       expect(wrapper.getComponent(CategoryGrid).props("selectedCardId")).toBe(null);
       expect(wrapper.getComponent(CategoryGrid).props("interactionBlocked")).toBe(false);
@@ -404,23 +381,23 @@ it("keeps category retry available after header media fails", async () => {
 
 it("closes unchanged real layout settings without reloading and resetting a later sequence page", async () => {
   const { wrapper, store } = await mountSequence(true, 2, sequenceCards, true);
-  store.commit("explorer_page", 1);
+  store.setExplorerPage(1);
   await flushPromises();
   const grid = wrapper.getComponent(SetGrid);
   grid.vm.$emit("card", sequenceCards[1], 0);
   await flushPromises();
   const shuffled = grid.props("sequenceCards");
-  store.state.layoutSettings.isOpened = true;
+  store.layoutSettings.isOpened = true;
   await flushPromises();
   expect(grid.props("matchedCardIds")).toEqual(["step1"]);
-  const dispatch = vi.spyOn(store, "dispatch");
+  const save = vi.spyOn(store, "saveEditor");
   await wrapper.getComponent(LayoutSettingsPanel).get(".btn_close").trigger("click");
   await flushPromises();
-  expect(store.state.layoutSettings.isOpened).toBe(false);
-  expect(store.state.explorer.page).toBe(1);
+  expect(store.layoutSettings.isOpened).toBe(false);
+  expect(store.explorer.page).toBe(1);
   expect(grid.props("matchedCardIds")).toEqual(["step1"]);
   expect(grid.props("sequenceCards")).toEqual(shuffled);
-  expect(dispatch).not.toHaveBeenCalledWith("editor_save");
+  expect(save).not.toHaveBeenCalled();
   wrapper.unmount();
 });
 
@@ -469,7 +446,7 @@ it.each([
     }
     expect(output.props("page")).toBe(1);
     expect(output.props("errors")).toBe(totalPages === 1 ? 1 : 0);
-    expect(store.state.explorer.page).toBe(totalPages === 1 ? 0 : 1);
+    expect(store.explorer.page).toBe(totalPages === 1 ? 0 : 1);
     expect(grid.props("matchedCardIds")).toEqual(
       totalPages === 1 ? ["step1", "step2", "step3"] : []
     );
@@ -490,10 +467,10 @@ it("keeps the sequence shuffle and prefix when opening and saving unchanged layo
   grid.vm.$emit("card", sequenceCards[1], 0);
   await flushPromises();
   const calls = random.mock.calls.length;
-  store.state.layoutSettings.isOpened = true;
+  store.layoutSettings.isOpened = true;
   await flushPromises();
-  store.commit("explorer_config", JSON.parse(JSON.stringify(store.state.explorer.config)));
-  store.state.layoutSettings.isOpened = false;
+  store.explorer.config = JSON.parse(JSON.stringify(store.explorer.config));
+  store.layoutSettings.isOpened = false;
   await flushPromises();
   expect(grid.props("sequenceCards")).toEqual(shuffled);
   expect(grid.props("matchedCardIds")).toEqual(["step1"]);
@@ -522,14 +499,14 @@ it.each(["restart", "page", "file"])("ignores late sequence speech after %s", as
   await flushPromises();
   expect(grid.props("interactionBlocked")).toBe(true);
   if (change === "restart") wrapper.getComponent(QuizOutputLine).vm.$emit("restart");
-  if (change === "page") store.commit("explorer_page", 1);
+  if (change === "page") store.setExplorerPage(1);
   if (change === "file") {
     route.params.path = "§replacement.linka";
   }
   await flushPromises();
   complete();
   await flushPromises();
-  expect(store.state.explorer.page).toBe(change === "page" ? 1 : 0);
+  expect(store.explorer.page).toBe(change === "page" ? 1 : 0);
   expect(wrapper.getComponent(SetGrid).props("matchedCardIds")).toEqual([]);
   expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(false);
   expect(wrapper.getComponent(QuizOutputLine).props("waitingForNext")).toBe(false);
@@ -561,7 +538,7 @@ it("keeps visible wrong-answer feedback and allows retry even when speech fails"
   expect(wrapper.getComponent(QuizOutputLine).props("feedback")).toContain("Озвучка недоступна");
   expect(wrapper.getComponent(QuizOutputLine).props("errors")).toBe(1);
   expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(false);
-  expect(store.state.explorer.page).toBe(0);
+  expect(store.explorer.page).toBe(0);
   wrapper.unmount();
 });
 
@@ -588,14 +565,14 @@ it("waits for every correct answer on an all-answers quiz page", async () => {
   const grid = wrapper.getComponent(SetGrid);
   grid.vm.$emit("card", right, 1);
   await flushPromises();
-  expect(store.state.explorer.page).toBe(0);
+  expect(store.explorer.page).toBe(0);
   expect(grid.props("matchedCardIds")).toEqual(["right"]);
   expect(wrapper.getComponent(QuizOutputLine).props("feedback")).toBe(
     "Верно. Найдите остальные правильные ответы"
   );
   grid.vm.$emit("card", wrong, 0);
   await flushPromises();
-  expect(store.state.explorer.page).toBe(0);
+  expect(store.explorer.page).toBe(0);
   expect(wrapper.getComponent(QuizOutputLine).props("errors")).toBe(1);
   expect(wrapper.getComponent(QuizOutputLine).props("feedback")).toBe("Попробуйте ещё раз");
   expect(grid.props("matchedCardIds")).toEqual(["right"]);
@@ -607,7 +584,7 @@ it("waits for every correct answer on an all-answers quiz page", async () => {
   expect(grid.props("matchedCardIds")).toEqual(["right"]);
   grid.vm.$emit("card", second, 2);
   await flushPromises();
-  expect(store.state.explorer.page).toBe(1);
+  expect(store.explorer.page).toBe(1);
   expect(wrapper.getComponent(SetGrid).props("matchedCardIds")).toEqual([]);
   wrapper.unmount();
 });
@@ -653,7 +630,7 @@ it.each([true, false])(
     }
     expect(output.props("page")).toBe(1);
     expect(output.props("errors")).toBe(1);
-    expect(store.state.explorer.page).toBe(0);
+    expect(store.explorer.page).toBe(0);
     output.vm.$emit("restart");
     await flushPromises();
     expect(output.props("page")).toBe(0);
@@ -670,7 +647,7 @@ it("marks only direct user speech, not exercise feedback, as an utterance", asyn
     withoutSpace: false,
     pages: [{ id: "direct", mode: "standard", rows: 1, columns: 1, cards: [right] }]
   });
-  store.state.ui.outputLine = false;
+  store.ui.outputLine = false;
   await flushPromises();
   wrapper.getComponent(SetGrid).vm.$emit("card", right, 0);
   await flushPromises();
@@ -689,11 +666,11 @@ it("does not apply old answer speech completion to a replacement set", async () 
       })
   );
   wrapper.getComponent(SetGrid).vm.$emit("card", wrong, 0);
-  store.commit("explorer_config", { ...store.state.explorer.config, description: "B" });
+  store.explorer.config = { ...store.explorer.config!, description: "B" };
   await flushPromises();
   complete();
   await flushPromises();
-  expect(store.state.explorer.page).toBe(0);
+  expect(store.explorer.page).toBe(0);
   expect(wrapper.getComponent(QuizOutputLine).props("feedback")).toBe("");
   expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(false);
   wrapper.unmount();
@@ -713,9 +690,9 @@ it("retains first match selection, counts one error and recovers when card speec
   });
   const grid = wrapper.getComponent(SetGrid);
   grid.vm.$emit("card", cards[0], 0);
-  expect(store.state.explorer.interactionBlocked).toBe(true);
+  expect(store.explorer.interactionBlocked).toBe(true);
   await flushPromises();
-  expect(store.state.explorer.interactionBlocked).toBe(false);
+  expect(store.explorer.interactionBlocked).toBe(false);
   audio.playCards.mockRejectedValueOnce(new Error("unavailable"));
   grid.vm.$emit("card", cards[3], 3);
   grid.vm.$emit("card", cards[3], 3);
@@ -746,12 +723,12 @@ it("serializes answer feedback and preserves configured auto-next for a wrong an
   await flushPromises();
   expect(audio.forcePlayText).toHaveBeenCalledOnce();
   expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(true);
-  expect(store.state.explorer.interactionBlocked).toBe(true);
-  expect(store.state.explorer.page).toBe(0);
+  expect(store.explorer.interactionBlocked).toBe(true);
+  expect(store.explorer.page).toBe(0);
   complete();
   await flushPromises();
-  expect(store.state.explorer.page).toBe(1);
-  expect(store.state.explorer.interactionBlocked).toBe(false);
+  expect(store.explorer.page).toBe(1);
+  expect(store.explorer.interactionBlocked).toBe(false);
   expect(wrapper.getComponent(QuizOutputLine).props("errors")).toBe(1);
   wrapper.unmount();
 });
@@ -766,21 +743,21 @@ it("does not allow manual next before feedback or repeated next to skip an unans
       })
   );
   wrapper.getComponent(SetGrid).vm.$emit("card", right, 1);
-  expect(store.state.explorer.interactionBlocked).toBe(true);
+  expect(store.explorer.interactionBlocked).toBe(true);
   wrapper.getComponent(QuizOutputLine).vm.$emit("next");
   await flushPromises();
-  expect(store.state.explorer.page).toBe(0);
+  expect(store.explorer.page).toBe(0);
   complete();
   await flushPromises();
-  expect(store.state.explorer.interactionBlocked).toBe(true);
+  expect(store.explorer.interactionBlocked).toBe(true);
   wrapper.getComponent(QuizOutputLine).vm.$emit("next");
   wrapper.getComponent(QuizOutputLine).vm.$emit("next");
   await flushPromises();
-  expect(store.state.explorer.page).toBe(1);
+  expect(store.explorer.page).toBe(1);
   expect(wrapper.getComponent(QuizOutputLine).props("page")).toBe(1);
-  expect(store.state.explorer.interactionBlocked).toBe(false);
+  expect(store.explorer.interactionBlocked).toBe(false);
   wrapper.getComponent(QuizOutputLine).vm.$emit("dialog", true);
-  expect(store.state.explorer.interactionBlocked).toBe(true);
+  expect(store.explorer.interactionBlocked).toBe(true);
   wrapper.unmount();
-  expect(store.state.explorer.interactionBlocked).toBe(false);
+  expect(store.explorer.interactionBlocked).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import CategoryGrid from "@/frontend/components/CategoryGrid.vue";
 import SetGridButton from "@/frontend/components/SetGridButton.vue";
@@ -31,20 +31,19 @@ function mountGrid(count = 10) {
     cardType: CardType.AudioCard,
     categoryId: header.categoryId
   }));
-  const store = createStore({
-    state: {
-      button: {
-        enabled: true,
-        eyeSelect: true,
-        eyeActivation: true,
-        keyboardActivation: true,
-        joystickActivation: true,
-        clickSound: false,
-        timeout: 1000,
-        borders: 1
-      },
-      layoutSettings: { fontSize: 24, fontBold: false }
-    }
+  const { pinia, store } = createLooksTestContext();
+  store.$patch({
+    button: {
+      enabled: true,
+      eyeSelect: true,
+      eyeActivation: true,
+      keyboardActivation: true,
+      joystickActivation: true,
+      clickSound: false,
+      timeout: 1000,
+      borders: 1
+    },
+    layoutSettings: { fontSize: 24, fontBold: false }
   });
   const wrapper = mount(CategoryGrid, {
     attachTo: document.body,
@@ -57,7 +56,7 @@ function mountGrid(count = 10) {
       selectedCardId: items[0].id,
       interactionBlocked: false
     },
-    global: { plugins: [store], stubs: { VIcon: true } }
+    global: { plugins: [pinia], stubs: { VIcon: true } }
   });
   return { wrapper, store, headers, items };
 }
@@ -65,7 +64,7 @@ function mountGrid(count = 10) {
 it("pages headers and pool independently through the real gaze/button input path", async () => {
   const { wrapper, store, headers, items } = mountGrid();
   const watcher = new PageWatcher({
-    getSettings: () => store.state.button,
+    getSettings: () => store.button,
     ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
   });
   const refresh = vi.spyOn(watcher, "watchElementsChange");

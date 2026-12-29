@@ -45,7 +45,7 @@
         icon
         :title="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}. Переместить ${outputAtBottom ? 'вверх' : 'вниз'}`"
         :aria-label="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}`"
-        @click="store.commit('ui_outputPosition', outputAtBottom ? 'top' : 'bottom')"
+        @click="store.updateUI({ outputPosition: outputAtBottom ? 'top' : 'bottom' })"
       >
         <v-icon>{{ outputAtBottom ? "mdi-dock-bottom" : "mdi-dock-top" }}</v-icon>
       </v-btn>
@@ -165,7 +165,7 @@ import NotesButton from "@/frontend/components/SetExplorer/NotesButton.vue";
 import GazePauseButton from "@/frontend/components/GazePauseButton.vue";
 import EyeButton from "@/frontend/components/EyeButton.vue";
 
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { useRoute, useRouter } from "vue-router";
 
 import { storageService } from "@/frontend/services/card-storage-service";
@@ -178,19 +178,19 @@ import { isPlayableMatchPage } from "@/frontend/utils/setGameLogic";
 
 const route = useRoute();
 const router = useRouter();
-const store = useStore();
-const outputAtBottom = computed(() => store.state.ui.outputPosition === "bottom");
+const store = useLooksStore();
+const outputAtBottom = computed(() => store.ui.outputPosition === "bottom");
 const toolsDialog = ref(false);
 const operationBusy = ref(false);
 const operationError = ref("");
 let previousToolsEnabled: boolean | null = null;
 watch(toolsDialog, (open) => {
-  store.commit("ui_gazeSuspended", { owner: "tools", suspended: open });
+  store.setGazeSuspension("tools", open);
   if (open) {
-    previousToolsEnabled = store.state.button.enabled;
-    store.commit("button_enabled", false);
+    previousToolsEnabled = store.button.enabled;
+    store.updateButton({ enabled: false });
   } else if (previousToolsEnabled !== null) {
-    store.commit("button_enabled", previousToolsEnabled);
+    store.updateButton({ enabled: previousToolsEnabled });
     previousToolsEnabled = null;
   }
 });
@@ -208,12 +208,12 @@ watch(
 );
 
 const file = computed(() => route.params.path.toString());
-const config = computed(() => store.state.explorer.config);
+const config = computed(() => store.explorer.config);
 const exitBlocked = computed(
   () =>
-    store.state.explorer.interactionBlocked ||
-    store.state.ui.disabled ||
-    store.state.ui.gazeSuspended ||
+    store.explorer.interactionBlocked ||
+    store.ui.disabled ||
+    store.ui.gazeSuspended ||
     isSettingsOpened.value
 );
 const emergencyMatchExit = computed(() => {
@@ -229,11 +229,9 @@ const emergencyMatchExit = computed(() => {
 });
 const exitGazeEnabled = computed(
   () =>
-    (store.state.ui.exitButton || emergencyMatchExit.value) &&
-    store.state.button.enabled &&
-    !exitBlocked.value
+    (store.ui.exitButton || emergencyMatchExit.value) && store.button.enabled && !exitBlocked.value
 );
-const page = computed(() => store.state.explorer.page ?? 0);
+const page = computed(() => store.explorer.page ?? 0);
 const pageMode = computed(() => config.value?.pages?.[page.value]?.mode ?? "standard");
 
 const totalPages = computed(() => {
@@ -251,19 +249,19 @@ const editLink = computed(() => {
 });
 
 const interfaceOutputLine = computed(() => {
-  return store.state.ui.outputLine;
+  return store.ui.outputLine;
 });
 
 const buttonEnabled = computed(() => {
-  return store.state.button.enabled;
+  return store.button.enabled;
 });
 
 function switchButtonEnabled() {
-  store.dispatch("button_enabled");
+  store.updateButton({ enabled: !store.button.enabled });
 }
 
 function switchInterfaceOutputLine() {
-  store.dispatch("interface_outputLine");
+  store.updateUI({ outputLine: !store.ui.outputLine });
 }
 
 function back() {
@@ -275,13 +273,13 @@ function back() {
 }
 
 const isSettingsOpened = computed(() => {
-  return store.state.layoutSettings.isOpened;
+  return store.layoutSettings.isOpened;
 });
 
 async function toggleSettingsOpen() {
   await runOperation(async () => {
-    if (isSettingsOpened.value) await store.dispatch("editor_save");
-    await store.dispatch("toggle_settings_opened");
+    if (isSettingsOpened.value) await store.saveEditor();
+    store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
   });
 }
 
@@ -360,13 +358,13 @@ function toRoutePath(absolutePath: string) {
 }
 
 onUnmounted(async () => {
-  store.commit("ui_gazeSuspended", { owner: "tools", suspended: false });
-  if (previousToolsEnabled !== null) store.commit("button_enabled", previousToolsEnabled);
+  store.setGazeSuspension("tools", false);
+  if (previousToolsEnabled !== null) store.updateButton({ enabled: previousToolsEnabled });
   if (isSettingsOpened.value) {
     // Pending assistant work must not suppress the settings save on exit.
     try {
-      await store.dispatch("editor_save");
-      await store.dispatch("toggle_settings_opened");
+      await store.saveEditor();
+      store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
     } catch (error) {
       console.error(error);
     }

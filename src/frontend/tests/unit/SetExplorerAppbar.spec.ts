@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import SetExplorerAppbar from "@/frontend/views/SetExplorerView.appbar.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
@@ -17,50 +17,36 @@ vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }
 describe("SetExplorer assistant tools", () => {
   function mountAppbar() {
     const cards: Card[] = [];
-    const store = createStore({
-      state: {
-        explorer: {
-          config: { pages: [{ mode: "standard", columns: 1, rows: 1, cards }] },
-          page: 0,
-          interactionBlocked: false
-        },
-        ui: {
-          outputLine: true,
-          exitButton: true,
-          disabled: false,
-          gazeSuspended: false,
-          gazeSuspensions: { tools: false, updater: false }
-        },
-        button: {
-          enabled: true,
-          eyeSelect: true,
-          eyeActivation: true,
-          keyboardActivation: true,
-          joystickActivation: true,
-          clickSound: false,
-          timeout: 1000,
-          borders: 1
-        },
-        layoutSettings: { isOpened: false }
+    const { pinia, store } = createLooksTestContext();
+    store.$patch({
+      explorer: {
+        config: { pages: [{ mode: "standard", columns: 1, rows: 1, cards }] },
+        page: 0,
+        interactionBlocked: false
       },
-      mutations: {
-        ui_gazeSuspended(
-          state,
-          { owner, suspended }: { owner: "tools" | "updater"; suspended: boolean }
-        ) {
-          state.ui.gazeSuspensions[owner] = suspended;
-          state.ui.gazeSuspended =
-            state.ui.gazeSuspensions.tools || state.ui.gazeSuspensions.updater;
-        },
-        button_enabled(state, enabled: boolean) {
-          state.button.enabled = enabled;
-        }
-      }
+      ui: {
+        outputLine: true,
+        exitButton: true,
+        disabled: false,
+        gazeSuspended: false,
+        gazeSuspensions: { tools: false, updater: false }
+      },
+      button: {
+        enabled: true,
+        eyeSelect: true,
+        eyeActivation: true,
+        keyboardActivation: true,
+        joystickActivation: true,
+        clickSound: false,
+        timeout: 1000,
+        borders: 1
+      },
+      layoutSettings: { isOpened: false }
     });
     const wrapper = mount(SetExplorerAppbar, {
       attachTo: document.body,
       global: {
-        plugins: [store],
+        plugins: [pinia],
         stubs: {
           ...Object.fromEntries(
             [
@@ -106,17 +92,17 @@ describe("SetExplorer assistant tools", () => {
     vi.restoreAllMocks();
   });
 
-  for (const mode of ["standard", "quiz", "match"]) {
+  for (const mode of ["standard", "quiz", "match"] as const) {
     it(`keeps a single compact gaze exit after the page indicator in ${mode} regardless of output settings`, async () => {
       const { wrapper, store } = mountAppbar();
       const watcher = new PageWatcher({
-        getSettings: () => store.state.button,
+        getSettings: () => store.button,
         ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
       });
       try {
-        store.state.explorer.config.pages[0].mode = mode;
+        store.explorer.config!.pages![0].mode = mode;
         for (const outputLine of [true, false]) {
-          store.state.ui.outputLine = outputLine;
+          store.ui.outputLine = outputLine;
           await wrapper.vm.$nextTick();
           const exits = wrapper.findAll('[aria-label="Вернуться к наборам"]');
           expect(exits).toHaveLength(1);
@@ -141,10 +127,10 @@ describe("SetExplorer assistant tools", () => {
     const { wrapper, store } = mountAppbar();
     try {
       for (const setBlocked of [
-        (value: boolean) => (store.state.explorer.interactionBlocked = value),
-        (value: boolean) => (store.state.ui.gazeSuspended = value),
-        (value: boolean) => (store.state.ui.disabled = value),
-        (value: boolean) => (store.state.layoutSettings.isOpened = value)
+        (value: boolean) => (store.explorer.interactionBlocked = value),
+        (value: boolean) => (store.ui.gazeSuspended = value),
+        (value: boolean) => (store.ui.disabled = value),
+        (value: boolean) => (store.layoutSettings.isOpened = value)
       ]) {
         setBlocked(true);
         await wrapper.vm.$nextTick();
@@ -159,7 +145,7 @@ describe("SetExplorer assistant tools", () => {
         await wrapper.vm.$nextTick();
         expect(wrapper.get('[aria-label="Вернуться к наборам"]').classes()).toContain("eye");
       }
-      store.state.button.enabled = false;
+      store.button.enabled = false;
       await wrapper.vm.$nextTick();
       const exit = wrapper.get('[aria-label="Вернуться к наборам"]');
       expect(exit.classes()).not.toContain("eye");
@@ -174,9 +160,9 @@ describe("SetExplorer assistant tools", () => {
   it("keeps a single emergency gaze exit for an invalid match even with the saved setting off", async () => {
     const { wrapper, store } = mountAppbar();
     try {
-      store.state.ui.exitButton = false;
-      store.state.explorer.config.pages[0].mode = "match";
-      store.state.explorer.config.pages[0].cards = [
+      store.ui.exitButton = false;
+      store.explorer.config!.pages![0].mode = "match";
+      store.explorer.config!.pages![0].cards = [
         { id: "unpaired", cardType: CardType.AudioCard, title: "Без пары" }
       ];
       await wrapper.vm.$nextTick();
@@ -185,8 +171,8 @@ describe("SetExplorer assistant tools", () => {
       expect(exits[0].classes()).toContain("eye");
       await exits[0].trigger("click");
       expect(push).toHaveBeenCalledExactlyOnceWith("/§");
-      expect(store.state.ui.exitButton).toBe(false);
-      store.state.button.enabled = false;
+      expect(store.ui.exitButton).toBe(false);
+      store.button.enabled = false;
       await wrapper.vm.$nextTick();
       expect(wrapper.get('[aria-label="Вернуться к наборам"]').classes()).not.toContain("eye");
     } finally {
@@ -197,16 +183,16 @@ describe("SetExplorer assistant tools", () => {
   it("keeps a normal assistant exit when the saved gaze-exit setting is off, even on pause", async () => {
     const { wrapper, store } = mountAppbar();
     try {
-      store.state.ui.exitButton = false;
-      store.state.button.enabled = false;
-      store.state.explorer.interactionBlocked = true;
+      store.ui.exitButton = false;
+      store.button.enabled = false;
+      store.explorer.interactionBlocked = true;
       await wrapper.vm.$nextTick();
       const exit = wrapper.get('[aria-label="Вернуться к наборам"]');
       expect(exit.classes()).not.toContain("eye");
       expect((exit.element as HTMLButtonElement).disabled).toBe(false);
       await exit.trigger("click");
       expect(push).toHaveBeenCalledExactlyOnceWith("/§");
-      expect(store.state.ui.exitButton).toBe(false);
+      expect(store.ui.exitButton).toBe(false);
     } finally {
       wrapper.unmount();
     }
@@ -222,8 +208,8 @@ describe("SetExplorer assistant tools", () => {
     );
     expect(wrapper.text()).not.toContain("Копировать набор");
     await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
-    expect(store.state.button.enabled).toBe(false);
-    expect(store.state.ui.gazeSuspended).toBe(true);
+    expect(store.button.enabled).toBe(false);
+    expect(store.ui.gazeSuspended).toBe(true);
     expect(wrapper.text()).toContain("Копировать набор");
     expect(wrapper.text()).toContain("Переместить набор");
     await wrapper.get("[aria-label='Удалить набор']").trigger("click");
@@ -237,14 +223,14 @@ describe("SetExplorer assistant tools", () => {
     expect(trash).toHaveBeenCalledExactlyOnceWith("§§Игры.linka");
     expect(push).toHaveBeenCalledWith("/§");
     wrapper.unmount();
-    expect(store.state.button.enabled).toBe(true);
-    expect(store.state.ui.gazeSuspended).toBe(false);
+    expect(store.button.enabled).toBe(true);
+    expect(store.ui.gazeSuspended).toBe(false);
   });
 
   it("cancels delete without trashing, navigating or changing the set", async () => {
     const trash = vi.spyOn(storageService, "moveToTrash").mockResolvedValue(undefined);
     const { wrapper, store } = mountAppbar();
-    const config = store.state.explorer.config;
+    const config = store.explorer.config!;
     const savedConfig = JSON.parse(JSON.stringify(config));
     const title = wrapper.get("h1").text();
     try {
@@ -258,8 +244,8 @@ describe("SetExplorer assistant tools", () => {
       await flushPromises();
       expect(trash).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
-      expect(store.state.explorer.config).toBe(config);
-      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(store.explorer.config).toBe(config);
+      expect(store.explorer.config).toEqual(savedConfig);
       expect(wrapper.get("h1").text()).toBe(title);
     } finally {
       wrapper.unmount();
@@ -284,7 +270,7 @@ describe("SetExplorer assistant tools", () => {
           })
       );
     const { wrapper, store } = mountAppbar();
-    const config = store.state.explorer.config;
+    const config = store.explorer.config!;
     const savedConfig = JSON.parse(JSON.stringify(config));
     const title = wrapper.get("h1").text();
     try {
@@ -298,8 +284,8 @@ describe("SetExplorer assistant tools", () => {
       expect(trash).toHaveBeenCalledExactlyOnceWith("§§Игры.linka");
       expect(push).not.toHaveBeenCalled();
       expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("true");
-      expect(store.state.explorer.config).toBe(config);
-      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(store.explorer.config).toBe(config);
+      expect(store.explorer.config).toEqual(savedConfig);
       expect(wrapper.get("h1").text()).toBe(title);
 
       reject(new Error("trash unavailable"));
@@ -308,8 +294,8 @@ describe("SetExplorer assistant tools", () => {
       expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("false");
       expect(trash).toHaveBeenCalledTimes(1);
       expect(push).not.toHaveBeenCalled();
-      expect(store.state.explorer.config).toBe(config);
-      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(store.explorer.config).toBe(config);
+      expect(store.explorer.config).toEqual(savedConfig);
       expect(wrapper.get("h1").text()).toBe(title);
 
       await wrapper.get("[aria-label='Удалить набор']").trigger("click");
@@ -320,8 +306,8 @@ describe("SetExplorer assistant tools", () => {
       expect(push).not.toHaveBeenCalled();
       expect(wrapper.find("[role='alert']").exists()).toBe(false);
       expect(wrapper.get(".assistant-actions").attributes("aria-busy")).toBe("true");
-      expect(store.state.explorer.config).toBe(config);
-      expect(store.state.explorer.config).toEqual(savedConfig);
+      expect(store.explorer.config).toBe(config);
+      expect(store.explorer.config).toEqual(savedConfig);
       expect(wrapper.get("h1").text()).toBe(title);
 
       resolve();
@@ -421,10 +407,8 @@ describe("SetExplorer assistant tools", () => {
     );
     const { wrapper, store } = mountAppbar();
     const save = vi.fn(async () => undefined);
-    store.hotUpdate({
-      actions: { editor_save: save, toggle_settings_opened: vi.fn(() => undefined) }
-    });
-    store.state.layoutSettings.isOpened = true;
+    vi.spyOn(store, "saveEditor").mockImplementation(save);
+    store.layoutSettings.isOpened = true;
     await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
     await wrapper
       .findAll("button")
@@ -437,15 +421,15 @@ describe("SetExplorer assistant tools", () => {
 
   it("releases only tools ownership on unmount and preserves an explicit user pause", async () => {
     const { wrapper, store } = mountAppbar();
-    store.commit("button_enabled", false);
+    store.updateButton({ enabled: false });
     await wrapper.get("[aria-label='Инструменты помощника']").trigger("click");
-    store.commit("ui_gazeSuspended", { owner: "updater", suspended: true });
+    store.setGazeSuspension("updater", true);
     wrapper.unmount();
-    expect(store.state.ui.gazeSuspensions).toEqual({ tools: false, updater: true });
-    expect(store.state.ui.gazeSuspended).toBe(true);
-    expect(store.state.button.enabled).toBe(false);
-    store.commit("ui_gazeSuspended", { owner: "updater", suspended: false });
-    expect(store.state.ui.gazeSuspended).toBe(false);
-    expect(store.state.button.enabled).toBe(false);
+    expect(store.ui.gazeSuspensions).toEqual({ tools: false, updater: true });
+    expect(store.ui.gazeSuspended).toBe(true);
+    expect(store.button.enabled).toBe(false);
+    store.setGazeSuspension("updater", false);
+    expect(store.ui.gazeSuspended).toBe(false);
+    expect(store.button.enabled).toBe(false);
   });
 });

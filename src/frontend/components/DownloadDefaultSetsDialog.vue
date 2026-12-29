@@ -39,12 +39,11 @@
 
 <script lang="ts" setup>
 import { onMounted, onUnmounted, ref, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { ipcRenderer, shell } from "electron";
-import { LINKaStore } from "../store/LINKaStore";
 
-const store = useStore<LINKaStore>();
+const store = useLooksStore();
 
 const dialog = ref(false);
 const downloading = ref(false);
@@ -53,12 +52,12 @@ const error = ref("");
 const previousButtonEnabled = ref<boolean | null>(null);
 
 onMounted((): void => {
-  // const newLocal = +store.state.defaultSetsDownloaded;
+  // const newLocal = +store.defaultSetsDownloaded;
 
   // dialog.value = (newLocal) < 2;
 
   // // dialog = true
-  // store.commit("button_enabled", !dialog.value);
+  // store.updateButton({ enabled: !dialog.value });
   ipcRenderer.on("download_progress", onDownloadProgress);
 });
 
@@ -91,14 +90,14 @@ async function consultation() {
 
 function onDialog(v: boolean) {
   if (v) {
-    previousButtonEnabled.value = store.state.button.enabled;
-    store.commit("button_enabled", false);
+    previousButtonEnabled.value = store.button.enabled;
+    store.updateButton({ enabled: false });
   } else {
     if (previousButtonEnabled.value !== null) {
-      store.commit("button_enabled", previousButtonEnabled.value);
+      store.updateButton({ enabled: previousButtonEnabled.value });
       previousButtonEnabled.value = null;
     }
-    store.commit("defaultSetsDownloaded", 2);
+    store.setDefaultSetsDownloaded(2);
   }
 }
 

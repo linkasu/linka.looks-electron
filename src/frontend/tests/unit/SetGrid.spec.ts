@@ -1,6 +1,8 @@
 import chai from "chai";
 import { mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { getActivePinia } from "pinia";
+import { createLooksTestContext } from "./helpers/looksStore";
+import type { PageTurnMode } from "@/frontend/store/LINKaStore";
 import SetGrid from "@/frontend/components/SetGrid.vue";
 import { CardType, type ConfigFile } from "@/common/interfaces/ConfigFile";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
@@ -45,7 +47,7 @@ describe("SetGrid", () => {
   });
 
   it("emits next page and stores explorer page on page turn button click", async () => {
-    const store = createVuexStore();
+    const store = createGridStore();
     const wrapper = mountSetGrid({
       config: createConfig([
         {
@@ -70,11 +72,11 @@ describe("SetGrid", () => {
     await pageTurnButtons(wrapper)[1].trigger("click");
 
     expect(wrapper.emitted("update:page")?.[0]).to.deep.equal([1]);
-    expect(store.state.explorer.page).to.equal(1);
+    expect(store.explorer.page).to.equal(1);
   });
 
   it("emits previous page and stores explorer page on page turn button click", async () => {
-    const store = createVuexStore();
+    const store = createGridStore();
     const wrapper = mountSetGrid({
       config: createConfig([
         {
@@ -99,7 +101,7 @@ describe("SetGrid", () => {
     await pageTurnButtons(wrapper)[0].trigger("click");
 
     expect(wrapper.emitted("update:page")?.[0]).to.deep.equal([0]);
-    expect(store.state.explorer.page).to.equal(0);
+    expect(store.explorer.page).to.equal(0);
   });
 
   it("disables gaze for page turn buttons in mouse only mode", () => {
@@ -120,7 +122,7 @@ describe("SetGrid", () => {
           cards: [{ id: "second", cardType: CardType.AudioCard }]
         }
       ]),
-      store: createVuexStore("mouseOnly")
+      store: createGridStore("mouseOnly")
     });
 
     expect(
@@ -146,7 +148,7 @@ describe("SetGrid", () => {
           cards: [{ id: "second", cardType: CardType.AudioCard }]
         }
       ]),
-      store: createVuexStore("mouseAndEyes")
+      store: createGridStore("mouseAndEyes")
     });
 
     expect(
@@ -202,9 +204,9 @@ describe("SetGrid", () => {
     ]);
   });
 
-  for (const mode of ["hidden", "mouseOnly", "mouseAndEyes"]) {
+  for (const mode of ["hidden", "mouseOnly", "mouseAndEyes"] as const) {
     it(`hides arrows for a one-page set in ${mode} mode`, () => {
-      const wrapper = mountSetGrid({ store: createVuexStore(mode) });
+      const wrapper = mountSetGrid({ store: createGridStore(mode) });
       expect(pageTurnButtons(wrapper)).to.have.length(0);
       expect(wrapper.find(".right-grid").exists()).to.equal(false);
     });
@@ -217,7 +219,7 @@ describe("SetGrid", () => {
       }));
       const wrapper = mountSetGrid({
         config: createConfig(pages),
-        store: createVuexStore(mode)
+        store: createGridStore(mode)
       });
       expect(pageTurnButtons(wrapper)).to.have.length(0);
       expect(wrapper.find(".right-grid").exists()).to.equal(false);
@@ -228,7 +230,7 @@ describe("SetGrid", () => {
     it(`keeps only page controls for pagination=${pagination}`, () => {
       const wrapper = mountSetGrid({
         config: createConfig([createConfig().pages[0], createConfig().pages[0]]),
-        store: createVuexStore(pagination ? "mouseAndEyes" : "hidden")
+        store: createGridStore(pagination ? "mouseAndEyes" : "hidden")
       });
       try {
         expect(wrapper.classes().includes("grid--no-controls")).to.equal(!pagination);
@@ -246,30 +248,30 @@ describe("SetGrid", () => {
   }
 
   it("removes arrows when hidden and restores the selected input mode without changing page", async () => {
-    const store = createVuexStore("mouseOnly");
+    const store = createGridStore("mouseOnly");
     const wrapper = mountSetGrid({
       config: createConfig([createConfig().pages[0], createConfig().pages[0]]),
       page: 1,
       store
     });
 
-    store.state.button.pageTurnMode = "hidden";
+    store.button.pageTurnMode = "hidden";
     await wrapper.vm.$nextTick();
     expect(pageTurnButtons(wrapper)).to.have.length(0);
     expect(wrapper.emitted("update:page")).to.equal(undefined);
-    expect(store.state.explorer.page).to.equal(1);
+    expect(store.explorer.page).to.equal(1);
     expect(cardButtons(wrapper)).to.have.length(1);
 
-    store.state.button.pageTurnMode = "mouseAndEyes";
+    store.button.pageTurnMode = "mouseAndEyes";
     await wrapper.vm.$nextTick();
     expect(pageTurnButtons(wrapper)).to.have.length(2);
     expect(pageTurnButtons(wrapper)[0].attributes("data-eye-disabled")).to.equal(undefined);
   });
 
-  for (const mode of ["mouseOnly", "mouseAndEyes"]) {
+  for (const mode of ["mouseOnly", "mouseAndEyes"] as const) {
     for (const page of [0, 1]) {
       it(`clamps navigation at page ${page} in ${mode} mode`, async () => {
-        const store = createVuexStore(mode);
+        const store = createGridStore(mode);
         const wrapper = mountSetGrid({
           config: createConfig([createConfig().pages[0], createConfig().pages[0]]),
           page,
@@ -277,7 +279,7 @@ describe("SetGrid", () => {
         });
         await pageTurnButtons(wrapper)[page].trigger("click");
         expect(wrapper.emitted("update:page")?.[0]).to.deep.equal([page]);
-        expect(store.state.explorer.page).to.equal(page);
+        expect(store.explorer.page).to.equal(page);
       });
     }
   }
@@ -370,7 +372,7 @@ describe("SetGrid", () => {
 
   for (const page of [-10, 10]) {
     it(`clamps an external page index ${page} before selecting cards and storing the page`, () => {
-      const store = createVuexStore();
+      const store = createGridStore();
       const pages = [0, 1].map((index) => ({
         ...createConfig().pages[0],
         id: `page-${index}`,
@@ -380,7 +382,7 @@ describe("SetGrid", () => {
       try {
         const expected = page < 0 ? 0 : 1;
         expect(cardButtons(wrapper)[0].attributes("data-id")).to.equal(`card-${expected}`);
-        expect(store.state.explorer.page).to.equal(expected);
+        expect(store.explorer.page).to.equal(expected);
       } finally {
         wrapper.unmount();
       }
@@ -393,13 +395,13 @@ function mountSetGrid({
   matchedCardIds = [],
   page = 0,
   selectedCardId = null,
-  store = createVuexStore()
+  store = createGridStore()
 }: {
   config?: ConfigFile;
   matchedCardIds?: string[];
   page?: number;
   selectedCardId?: string | null;
-  store?: ReturnType<typeof createVuexStore>;
+  store?: ReturnType<typeof createGridStore>;
 } = {}) {
   return mount(SetGrid, {
     props: {
@@ -410,7 +412,7 @@ function mountSetGrid({
       selectedCardId
     },
     global: {
-      plugins: [store],
+      plugins: [getActivePinia()!],
       stubs: {
         EyeButton: {
           props: ["eyeDisabled", "lock"],
@@ -428,27 +430,22 @@ function mountSetGrid({
   });
 }
 
-function createVuexStore(pageTurnMode = "mouseAndEyes") {
-  return createStore({
-    state: {
-      button: {
-        enabled: true,
-        pageTurnMode
-      },
-      explorer: {
-        page: 0
-      },
-      ui: {
-        exitButton: false,
-        outputLine: true
-      }
+function createGridStore(pageTurnMode: PageTurnMode = "mouseAndEyes") {
+  const { store } = createLooksTestContext();
+  store.$patch({
+    button: {
+      enabled: true,
+      pageTurnMode
     },
-    mutations: {
-      explorer_page(state, value: number) {
-        state.explorer.page = value;
-      }
+    explorer: {
+      page: 0
+    },
+    ui: {
+      exitButton: false,
+      outputLine: true
     }
   });
+  return store;
 }
 
 function createConfig(

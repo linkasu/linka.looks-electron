@@ -30,10 +30,10 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { Side } from "@/frontend/store/LINKaStore";
 
-const store = useStore();
+const store = useLooksStore();
 
 const props = defineProps<{ side: Side }>();
 
@@ -57,15 +57,15 @@ onUnmounted((): void => {
 });
 
 const keys = computed(() => {
-  return store.state.keyMapping[props.side];
+  return store.keyMapping[props.side];
 });
 
 const selected = computed({
   get() {
-    return store.state.selectedKey;
+    return store.selectedKey;
   },
   set(side: Side | undefined) {
-    store.commit("selectedKey", side);
+    store.setSelectedKey(side);
   }
 });
 
@@ -80,7 +80,7 @@ function onKeyDown(ev: KeyboardEvent) {
       selected.value = undefined;
       return;
     }
-    store.dispatch("keymap_push", { side: props.side, code: ev.code });
+    store.addKeyBinding(ev.code);
   }
 }
 
@@ -89,7 +89,7 @@ function onJoystickKeyDown() {
 }
 
 function remove(code: string) {
-  store.dispatch("keymap_remove", { side: props.side, code });
+  store.removeKeyBinding(props.side, code);
 }
 
 function select() {

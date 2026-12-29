@@ -5,7 +5,7 @@
     class="root"
     :class="{
       root_settings: isSettingsOpened,
-      root_bottom: showStandardOutput && store.state.ui.outputPosition === 'bottom',
+      root_bottom: showStandardOutput && store.ui.outputPosition === 'bottom',
       root_hide: !showStandardOutput && !isAnswerTask && !isMatch && !isSettingsOpened
     }"
   >
@@ -110,7 +110,7 @@
 <script lang="ts" setup>
 import type { Ref } from "vue";
 import { computed, ref, watch, onUnmounted } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { useRoute } from "vue-router";
 import OutputLine from "@/frontend/components/OutputLine.vue";
 import QuizOutputLine from "@/frontend/components/QuizOutputLine.vue";
@@ -139,7 +139,7 @@ import {
   shouldAddCardToStandardOutput
 } from "@/frontend/utils/setGameLogic";
 
-const store = useStore();
+const store = useLooksStore();
 const route = useRoute();
 
 const filename: Ref<string | null> = ref(null);
@@ -167,27 +167,27 @@ const selectedCardId = ref<string | null>(null);
 const matchedCardIds = ref<string[]>([]);
 const solvedMatchPairIds = ref<string[]>([]);
 
-const isSettingsOpened = computed(() => store.state.layoutSettings.isOpened);
+const isSettingsOpened = computed(() => store.layoutSettings.isOpened);
 
 const config = computed(() => {
-  if (isSettingsOpened.value && store.state.explorer.config) {
+  if (isSettingsOpened.value && store.explorer.config) {
     return {
-      ...store.state.explorer.config,
-      pages: store.state.editor.pages
+      ...store.explorer.config,
+      pages: store.editor.pages
     };
   }
-  return store.state.explorer.config;
+  return store.explorer.config;
 });
 
 const totalPages = computed(() => Math.max(1, config.value?.pages?.length ?? 0));
 
 const page = computed({
   get(): number {
-    return Math.max(0, Math.min(totalPages.value - 1, store.state.explorer.page ?? 0));
+    return Math.max(0, Math.min(totalPages.value - 1, store.explorer.page ?? 0));
   },
   set(value: number) {
     const next = Math.max(0, Math.min(totalPages.value - 1, value));
-    store.commit("explorer_page", next);
+    store.setExplorerPage(next);
   }
 });
 
@@ -202,7 +202,7 @@ const currentPage = computed(() => {
   );
 });
 
-const interfaceOutputLine = computed(() => store.state.ui.outputLine);
+const interfaceOutputLine = computed(() => store.ui.outputLine);
 const isQuiz = computed(() => currentPage.value.mode === "quiz");
 const isSequence = computed(() => currentPage.value.mode === "sequence");
 const isCategories = computed(() => currentPage.value.mode === "categories");
@@ -243,7 +243,7 @@ const interactionBlocked = computed(
     (isAnswerTask.value && (quizDialogOpen.value || waitingForNext.value || quizFinished.value)) ||
     !isValidAnswerTask.value
 );
-watch(interactionBlocked, (blocked) => store.commit("explorer_interactionBlocked", blocked), {
+watch(interactionBlocked, (blocked) => store.setExplorerBlocked(blocked), {
   immediate: true,
   flush: "sync"
 });
@@ -260,7 +260,7 @@ const solvedPairs = computed(() => getSolvedMatchPairCount(solvedMatchPairIds.va
 
 watch(
   () => {
-    const source = store.state.explorer.config?.pages?.[page.value];
+    const source = store.explorer.config?.pages?.[page.value];
     // Layout previews and an unchanged settings save are not a new task attempt.
     return source?.mode === "sequence" || source?.mode === "categories"
       ? JSON.stringify([page.value, source])
@@ -273,7 +273,7 @@ watch(
   () => route.params.path,
   async (value) => {
     if (!value) {
-      if (loadOwner !== undefined) store.commit("set_load_invalidate", loadOwner);
+      if (loadOwner !== undefined) store.invalidateSetLoad(loadOwner);
       loadOwner = undefined;
       filename.value = null;
       return;
@@ -292,7 +292,7 @@ function resetInteractivePageState() {
   foundAnswerIds.value = [];
   sequenceErrors.value = 0;
   categoryErrors.value = 0;
-  const source = store.state.explorer.config?.pages?.[page.value];
+  const source = store.explorer.config?.pages?.[page.value];
   sequenceAttempt.value =
     source?.mode === "sequence" ? createSequenceAttempt(normalizePage(source)) : null;
   categoryAttempt.value =
@@ -307,8 +307,8 @@ function resetInteractivePageState() {
 }
 
 onUnmounted(() => {
-  store.commit("explorer_interactionBlocked", false);
-  if (loadOwner !== undefined) store.commit("set_load_invalidate", loadOwner);
+  store.setExplorerBlocked(false);
+  if (loadOwner !== undefined) store.invalidateSetLoad(loadOwner);
   loadOwner = undefined;
   interactionRevision++;
   clearTimeout(advanceTimer);
@@ -321,31 +321,30 @@ function restartQuiz() {
 }
 
 async function loadSet(nextFilename: string) {
-  store.commit("set_load_invalidate");
-  const owner = store.state.setLoadRevision;
+  const owner = store.invalidateSetLoad();
   loadOwner = owner;
   filename.value = null;
   loadError.value = false;
-  store.commit("explorer_config", undefined);
+  store.$patch({ explorer: { config: undefined } });
   cards.value = [];
   quizErrors.value = 0;
   resetInteractivePageState();
   try {
-    const opened = await store.dispatch("open_file", {
+    const opened = await store.loadExplorer({
       file: nextFilename,
       owner,
       withEditor: true
     });
-    if (owner !== store.state.setLoadRevision || owner !== loadOwner) return;
-    if (opened === false || !store.state.explorer.config) {
+    if (owner !== store.setLoadRevision || owner !== loadOwner) return;
+    if (opened === false || !store.explorer.config) {
       loadError.value = true;
       return;
     }
     filename.value = nextFilename;
     Telemetry.product("openSet");
   } catch {
-    if (owner !== store.state.setLoadRevision || owner !== loadOwner) return;
-    store.commit("explorer_config", undefined);
+    if (owner !== store.setLoadRevision || owner !== loadOwner) return;
+    store.$patch({ explorer: { config: undefined } });
     loadError.value = true;
   }
 }

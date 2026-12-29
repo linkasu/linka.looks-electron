@@ -398,7 +398,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { useRoute } from "vue-router";
 
 import SetGridButton from "@/frontend/components/SetGridButton.vue";
@@ -437,7 +437,7 @@ import {
   toggleMatchLink as toggleEditorMatchLink
 } from "@/frontend/utils/editorLogic";
 
-const store = useStore();
+const store = useLooksStore();
 const route = useRoute();
 const editorRef = ref<HTMLElement | null>(null);
 
@@ -493,19 +493,16 @@ const cardTypeOptions = [
   { text: "Новая карточка", value: 3 }
 ];
 
-const ui_disabled = computed(() => store.state.ui.disabled);
+const ui_disabled = computed(() => store.ui.disabled);
 
 const path = computed(() => route.params.path.toString());
 
 const pages = computed({
   get(): SetPage[] {
-    return store.state.editor.pages ?? [];
+    return store.editor.pages ?? [];
   },
   set(value: SetPage[]) {
-    store.commit(
-      "editor_pages",
-      value.map((page) => normalizePage(page))
-    );
+    store.updateEditor({ pages: value.map((page) => normalizePage(page)) });
   }
 });
 
@@ -513,10 +510,10 @@ const totalPages = computed(() => Math.max(1, pages.value.length || 0));
 
 const page = computed({
   get(): number {
-    return Math.max(0, Math.min(totalPages.value - 1, store.state.editor.page ?? 0));
+    return Math.max(0, Math.min(totalPages.value - 1, store.editor.page ?? 0));
   },
   set(value: number) {
-    store.commit("editor_page", Math.max(0, Math.min(totalPages.value - 1, value)));
+    store.selectEditorPage(Math.max(0, Math.min(totalPages.value - 1, value)));
     selectedCardId.value = null;
     pendingMatchCardId.value = null;
   }
@@ -606,7 +603,7 @@ const question = computed({
   }
 });
 
-const filename = computed(() => store.state.editor.temp);
+const filename = computed(() => store.editor.temp);
 
 const selectedIndex = computed(() =>
   current.value.findIndex((card) => card.id === selectedCardId.value)
@@ -697,12 +694,12 @@ function cardPosition(index: number) {
 }
 
 async function newFileName(text: string) {
-  await store.dispatch("editor_new_file", path.value.slice(0, -3) + text);
+  await store.createSet(path.value.slice(0, -3) + text);
   page.value = 0;
 }
 
 async function loadSet() {
-  await store.dispatch("editor_current", path.value);
+  await store.loadEditor(path.value);
   page.value = 0;
 }
 
@@ -745,12 +742,12 @@ function copySelected() {
 }
 
 function copyPage() {
-  store.dispatch("editor_copy_page");
+  store.copyEditorPage();
   selectedCardId.value = null;
 }
 
 function deletePage() {
-  store.dispatch("editor_delete_page");
+  store.deleteEditorPage();
   selectedCardId.value = null;
 }
 
@@ -813,7 +810,7 @@ function applySpanResult(result: { cards: Card[]; selectedCardId: string | null 
 
 async function selectImage() {
   if (!filename.value) return;
-  store.dispatch("disable_ui");
+  store.setUIDisabled(true);
   try {
     const id = await storageService.selectImage(filename.value);
 
@@ -823,7 +820,7 @@ async function selectImage() {
   } catch (error) {
     console.error(error);
   } finally {
-    store.dispatch("enable_ui");
+    store.setUIDisabled(false);
   }
 }
 
@@ -849,7 +846,7 @@ function onAudioFromTTS({
 
 async function selectAudio() {
   if (!filename.value) return;
-  store.dispatch("disable_ui");
+  store.setUIDisabled(true);
   try {
     const id = await storageService.selectAudio(filename.value);
 
@@ -861,7 +858,7 @@ async function selectAudio() {
   } catch (error) {
     console.error(error);
   } finally {
-    store.dispatch("enable_ui");
+    store.setUIDisabled(false);
   }
 }
 

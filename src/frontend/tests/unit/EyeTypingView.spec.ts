@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import { createRouter, createMemoryHistory } from "vue-router";
 import EyeTypingView from "@/frontend/views/EyeTypingView.vue";
@@ -34,33 +34,23 @@ afterEach(() => {
 });
 
 async function setup(predictor?: TypingPredictor, typingLayout: unknown = "A") {
-  const store = createStore({
-    state: {
-      typingLayout,
-      button: {
-        enabled: true,
-        borders: 1,
-        timeout: 1500,
-        dwellIndicator: "circle",
-        clickSound: false,
-        eyeSelect: true,
-        eyeActivation: true,
-        keyboardActivation: true,
-        joystickActivation: true
-      },
-      ui: { gazeSuspended: false, outputPosition: "top" }
+  const { pinia, store } = createLooksTestContext();
+  store.$patch({
+    button: {
+      enabled: true,
+      borders: 1,
+      timeout: 1500,
+      dwellIndicator: "circle",
+      clickSound: false,
+      eyeSelect: true,
+      eyeActivation: true,
+      keyboardActivation: true,
+      joystickActivation: true
     },
-    mutations: {
-      ui_outputPosition({ ui }, position: string) {
-        ui.outputPosition = position;
-      }
-    },
-    actions: {
-      button_enabled({ state }) {
-        state.button.enabled = !state.button.enabled;
-      }
-    }
+    ui: { gazeSuspended: false, outputPosition: "top" }
   });
+  // @ts-expect-error exercise legacy/invalid renderer snapshots at the UI boundary
+  store.typingLayout = typingLayout;
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -72,7 +62,7 @@ async function setup(predictor?: TypingPredictor, typingLayout: unknown = "A") {
   const wrapper = mount(EyeTypingView, {
     attachTo: document.body,
     props: { predictor },
-    global: { plugins: [store, router], stubs: { "v-icon": true } }
+    global: { plugins: [pinia, router], stubs: { "v-icon": true } }
   });
   wrappers.push(wrapper);
   await flushPromises();
@@ -279,7 +269,7 @@ describe("eye typing UI", () => {
     };
     const send = vi.fn<(channel: string, data: { id: string }) => void>();
     const watcher = new PageWatcher({
-      getSettings: () => store.state.button,
+      getSettings: () => store.button,
       getKeyMapping: () => ({ enter: ["Enter"] }),
       ipcRenderer: { ...ipc, send }
     });
@@ -312,9 +302,9 @@ describe("eye typing UI", () => {
       await gaze("б");
       expect(loadTypingDraft()).toEqual({ text: "баа1", caret: 1 });
       await gaze("Приостановить управление");
-      expect(store.state.button.enabled).toBe(false);
+      expect(store.button.enabled).toBe(false);
       await gaze("Возобновить управление");
-      expect(store.state.button.enabled).toBe(true);
+      expect(store.button.enabled).toBe(true);
     } finally {
       watcher.destroy();
       Reflect.deleteProperty(navigator, "getGamepads");
@@ -428,13 +418,13 @@ describe("eye typing UI", () => {
     expect(key.find(".dwell-circle").exists()).toBe(true);
     expect(key.get(".progress-bar").attributes("style")).toContain("1.5s");
     await wrapper.get('[aria-label="Приостановить управление"]').trigger("click");
-    expect(store.state.button.enabled).toBe(false);
+    expect(store.button.enabled).toBe(false);
     expect((key.element as HTMLButtonElement).disabled).toBe(true);
     expect(key.classes()).not.toContain("eye");
     const resume = wrapper.get('[aria-label="Возобновить управление"]');
     expect(resume.classes()).toContain("eye");
     await resume.trigger("click");
-    expect(store.state.button.enabled).toBe(true);
+    expect(store.button.enabled).toBe(true);
   });
 
   it("discards stale predictor results and keeps manual input after errors", async () => {
@@ -457,6 +447,26 @@ describe("eye typing UI", () => {
     suggest.mockRejectedValueOnce(new Error("offline"));
     await click(wrapper, "в");
     expect(loadTypingDraft().text).toBe("абв");
+  });
+
+  it("keeps typing, caret and pause local without settings/account/telemetry transport", async () => {
+    saveTypingDraft({ text: "привет", caret: 3 });
+    vi.clearAllMocks();
+    const { wrapper } = await setup({ suggest: async () => [] });
+    await click(wrapper, "а");
+    await click(wrapper, "Приостановить управление");
+    await click(wrapper, "Возобновить управление");
+    expect(loadTypingDraft()).toEqual({ text: "приавет", caret: 4 });
+    expect(vi.mocked(eStore.get).mock.calls.every(([key]) => key === "eyeTypingDraftV1")).toBe(
+      true
+    );
+    expect(vi.mocked(eStore.set).mock.calls.every(([key]) => key === "eyeTypingDraftV1")).toBe(
+      true
+    );
+    expect(eStore.has).not.toHaveBeenCalled();
+    expect(eStore.delete).not.toHaveBeenCalled();
+    expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+    expect(ipcRenderer.send).not.toHaveBeenCalled();
   });
 
   it("reports a failed save and preserves the in-memory draft", async () => {

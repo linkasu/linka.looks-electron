@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import CreateFromTextDialog from "@/frontend/components/EditorView/CreateFromTextDialog.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 
@@ -131,22 +131,12 @@ describe("CreateFromTextDialog", () => {
 });
 
 function mountDialog(disabled = false) {
+  const { pinia, store } = createLooksTestContext();
+  store.setUIDisabled(disabled);
   return mount(CreateFromTextDialog, {
     props: { file: "set.linka" },
     global: {
-      plugins: [
-        createStore({
-          state: { ui: { disabled } },
-          actions: {
-            disable_ui: ({ state }) => {
-              state.ui.disabled = true;
-            },
-            enable_ui: ({ state }) => {
-              state.ui.disabled = false;
-            }
-          }
-        })
-      ],
+      plugins: [pinia],
       stubs: {
         VDialog: { template: "<div><slot name='activator' :props='{}' /><slot /></div>" },
         VCard: { template: "<div><slot /></div>" },

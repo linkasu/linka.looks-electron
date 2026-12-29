@@ -46,9 +46,9 @@
 <script lang="ts" setup>
 import { TTS } from "@/frontend/utils/TTS";
 import { computed, ref } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 
-const store = useStore();
+const store = useLooksStore();
 const isPlayingExample = ref(false);
 const playingLanguage = ref<"ru" | "en">();
 const previewError = ref("");
@@ -60,19 +60,19 @@ const enVoices = computed(() => voices.filter((voice) => voice.langCode?.startsW
 
 const voiceRu = computed({
   get() {
-    return store.state.voiceRu;
+    return store.voiceRu;
   },
   set(value: string) {
-    store.dispatch("voiceRu_change", value);
+    store.setVoice("ru", value);
   }
 });
 
 const voiceEn = computed({
   get() {
-    return store.state.voiceEn;
+    return store.voiceEn;
   },
   set(value: string) {
-    store.dispatch("voiceEn_change", value);
+    store.setVoice("en", value);
   }
 });
 

@@ -78,7 +78,7 @@
 
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { useRoute } from "vue-router";
 import { ipcRenderer, type IpcRendererEvent } from "electron";
 
@@ -89,15 +89,15 @@ import { Telemetry } from "@/frontend/utils/Telemetry";
 import type { TobiiStatus } from "@linkasu/tobii-electron/main";
 
 const route = useRoute();
-const store = useStore();
+const store = useLooksStore();
 const toolsDialog = ref(false);
 let previousToolsEnabled: boolean | null = null;
 watch(toolsDialog, (open) => {
   if (open) {
-    previousToolsEnabled = store.state.button.enabled;
-    store.commit("button_enabled", false);
+    previousToolsEnabled = store.button.enabled;
+    store.updateButton({ enabled: false });
   } else if (previousToolsEnabled !== null) {
-    store.commit("button_enabled", previousToolsEnabled);
+    store.updateButton({ enabled: previousToolsEnabled });
     previousToolsEnabled = null;
   }
 });
@@ -201,7 +201,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (previousToolsEnabled !== null) store.commit("button_enabled", previousToolsEnabled);
+  if (previousToolsEnabled !== null) store.updateButton({ enabled: previousToolsEnabled });
   ipcRenderer.off("tobii:status", onTobiiStatus);
 });
 </script>

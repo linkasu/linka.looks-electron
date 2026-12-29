@@ -1,5 +1,7 @@
 import { createApp, nextTick, watch, h } from "vue";
-import { createStore } from "vuex";
+import { createPinia, setActivePinia } from "pinia";
+import { useLooksStore } from "../store";
+import { normalizeTypingLayout } from "@/common/typingLayout";
 import { createRouter, createMemoryHistory } from "vue-router";
 import { createVuetify } from "vuetify";
 import { VApp, VIcon } from "vuetify/components";
@@ -10,12 +12,15 @@ import { watchGazeGeometry } from "../utils/watchGazeGeometry";
 import { DEFAULT_COLORS } from "../plugins/visualDefaults";
 
 const settings = window.typingBridge.settings();
-const store = createStore({
-  state: { ...settings, ui: { gazeSuspended: false } },
-  actions: {
-    button_enabled({ state }) {
-      state.button.enabled = !state.button.enabled;
-    }
+const pinia = createPinia();
+setActivePinia(pinia);
+const store = useLooksStore(pinia);
+store.$patch({
+  ...settings,
+  typingLayout: normalizeTypingLayout(settings.typingLayout),
+  button: {
+    ...settings.button,
+    dwellIndicator: settings.button.dwellIndicator === "circle" ? "circle" : "inward"
   }
 });
 const router = createRouter({ history: createMemoryHistory(), routes: [] });
@@ -30,7 +35,7 @@ const app = createApp({
     ])
 });
 app
-  .use(store)
+  .use(pinia)
   .use(router)
   .use(
     createVuetify({
@@ -40,11 +45,11 @@ app
   );
 app.mount("#app");
 const watcher = new PageWatcher({
-  getSettings: () => store.state.button,
-  getKeyMapping: () => store.state.keyMapping
+  getSettings: () => store.button,
+  getKeyMapping: () => store.keyMapping
 });
 watch(
-  () => store.state.button.enabled,
+  () => store.button.enabled,
   async () => {
     await nextTick();
     watcher.watchElementsChange(true);

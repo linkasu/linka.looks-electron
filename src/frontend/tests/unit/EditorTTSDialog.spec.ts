@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import TTSDialog from "@/frontend/components/EditorView/TTSDialog.vue";
 
 const audio = vi.hoisted(() => ({ create: vi.fn(), play: vi.fn() }));
@@ -15,15 +15,14 @@ vi.mock("@/frontend/utils/TTS", () => ({
 
 function mountDialog() {
   const enable = vi.fn();
+  const { pinia, store } = createLooksTestContext();
+  store.$onAction(({ name, args }) => {
+    if (name === "setUIDisabled" && args[0] === false) enable();
+  });
   const wrapper = mount(TTSDialog, {
     props: { file: "test.linka", audioText: "Привет", audioVoice: "voice" },
     global: {
-      plugins: [
-        createStore({
-          state: { ui: { disabled: false } },
-          actions: { disable_ui: vi.fn(), enable_ui: enable }
-        })
-      ],
+      plugins: [pinia],
       stubs: {
         VDialog: {
           props: ["modelValue"],

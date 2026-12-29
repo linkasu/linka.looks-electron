@@ -3,22 +3,18 @@ import { flushPromises, shallowMount, type VueWrapper } from "@vue/test-utils";
 import { defineComponent } from "vue";
 import TobiiCalibrationView from "@/frontend/views/TobiiCalibrationView.vue";
 import { Telemetry } from "@/frontend/utils/Telemetry";
+import { createLooksTestContext } from "./helpers/looksStore";
 
-const { invoke, on, off, push, commit, settings } = vi.hoisted(() => ({
+const { invoke, on, off, push } = vi.hoisted(() => ({
   invoke: vi.fn(),
   on: vi.fn(),
   off: vi.fn(),
-  push: vi.fn(),
-  commit: vi.fn(),
-  settings: { animation: false }
+  push: vi.fn()
 }));
 vi.mock("electron", () => ({ ipcRenderer: { invoke, on, off } }));
 vi.mock("vue-router", () => ({
   useRoute: () => ({ query: { first: "1" } }),
   useRouter: () => ({ back: vi.fn(), push })
-}));
-vi.mock("@/frontend/store", () => ({
-  default: { state: { button: settings }, commit }
 }));
 vi.mock("@/frontend/plugins/platform", () => ({ platform: { isMacOS: true } }));
 vi.mock("@/frontend/utils/Telemetry", () => ({
@@ -43,11 +39,14 @@ function deferred<T = void>() {
 
 describe("Tobii calibration UI lifecycle", () => {
   let wrapper: VueWrapper;
+  let context: ReturnType<typeof createLooksTestContext>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.resetAllMocks();
-    settings.animation = false;
+    context = createLooksTestContext();
+    context.store.button.animation = false;
+    vi.spyOn(context.store, "setFirstCalibration");
     invoke.mockImplementation((channel: string) =>
       Promise.resolve(
         channel === "tobii:status:get" ? { state: "tracking", deviceFound: true } : true
@@ -64,6 +63,7 @@ describe("Tobii calibration UI lifecycle", () => {
   async function mountView() {
     wrapper = shallowMount(TobiiCalibrationView, {
       global: {
+        plugins: [context.pinia],
         stubs: {
           "v-container": Slot,
           "v-card": Slot,
@@ -112,7 +112,7 @@ describe("Tobii calibration UI lifecycle", () => {
       await flushPromises();
       expect(wrapper.get('[role="status"]').text()).toBe("Подготовка…");
       expect(wrapper.find(".is-holding").exists()).toBe(false);
-      expect(commit).not.toHaveBeenCalled();
+      expect(context.store.setFirstCalibration).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
     }
   );
@@ -133,7 +133,7 @@ describe("Tobii calibration UI lifecycle", () => {
       if (reply === "success") finish.resolve();
       else finish.reject(new Error("old finish failed"));
       await flushPromises();
-      expect(commit).not.toHaveBeenCalled();
+      expect(context.store.setFirstCalibration).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
       expect(wrapper.text()).toContain("Калибровка Tobii отменена.");
       expect(wrapper.text()).not.toContain("сохранена и применена");
@@ -186,7 +186,7 @@ describe("Tobii calibration UI lifecycle", () => {
     await flushPromises();
     await vi.advanceTimersByTimeAsync(30000);
     expect(invoke).toHaveBeenCalledTimes(callsBeforeReply);
-    expect(commit).not.toHaveBeenCalled();
+    expect(context.store.setFirstCalibration).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     expect(Telemetry.product).not.toHaveBeenCalled();
     expect(Telemetry.outcome).not.toHaveBeenCalled();
@@ -209,7 +209,7 @@ describe("Tobii calibration UI lifecycle", () => {
     finish.resolve();
     await flushPromises();
     expect(wrapper.get('[role="status"]').text()).toBe("Подготовка…");
-    expect(commit).not.toHaveBeenCalled();
+    expect(context.store.setFirstCalibration).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -233,7 +233,7 @@ describe("Tobii calibration UI lifecycle", () => {
     await mountView();
     await click("Применить сохранённую");
     expect(wrapper.text()).toContain("Сохранённая калибровка применена.");
-    expect(commit).toHaveBeenCalledExactlyOnceWith("first_calibrate", true);
+    expect(context.store.setFirstCalibration).toHaveBeenCalledExactlyOnceWith(true);
     expect(push).toHaveBeenCalledExactlyOnceWith("/");
   });
 
@@ -247,7 +247,7 @@ describe("Tobii calibration UI lifecycle", () => {
       expect(wrapper.text()).toContain(
         reply === "missing" ? "Сохранённая калибровка пока не найдена." : "saved calibration failed"
       );
-      expect(commit).not.toHaveBeenCalled();
+      expect(context.store.setFirstCalibration).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
       await click("Начать калибровку");
       expect(wrapper.find(".is-holding").exists()).toBe(true);
@@ -266,11 +266,11 @@ describe("Tobii calibration UI lifecycle", () => {
     ).toHaveLength(1);
     expect(invoke).not.toHaveBeenCalledWith("tobii:calibration:start");
     await click("Пропустить");
-    expect(commit).toHaveBeenCalledTimes(1);
+    expect(context.store.setFirstCalibration).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledTimes(1);
     saved.resolve(true);
     await flushPromises();
-    expect(commit).toHaveBeenCalledTimes(1);
+    expect(context.store.setFirstCalibration).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledTimes(1);
   });
 
@@ -292,7 +292,7 @@ describe("Tobii calibration UI lifecycle", () => {
   it.each([false, true])(
     "preserves automatic six-point timing with animation=%s without gaze events",
     async (animation) => {
-      settings.animation = animation;
+      context.store.button.animation = animation;
       await mountView();
       expect(wrapper.text()).toContain("Если отвести взгляд, таймер не остановится.");
       await click("Начать калибровку");
@@ -318,7 +318,7 @@ describe("Tobii calibration UI lifecycle", () => {
         { x: 0.5, y: 0.78 }
       ]);
       expect(invoke).toHaveBeenCalledWith("tobii:calibration:finish");
-      expect(commit).toHaveBeenCalledWith("first_calibrate", true);
+      expect(context.store.setFirstCalibration).toHaveBeenCalledWith(true);
       expect(push).toHaveBeenCalledWith("/");
     }
   );

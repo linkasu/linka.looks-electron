@@ -58,7 +58,7 @@
 <script lang="ts" setup>
 import type { Ref } from "vue";
 import { ref, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 
 import { HOME_DIR } from "@/common/constants";
 import { storageService } from "@/frontend/services/card-storage-service";
@@ -66,7 +66,7 @@ import { Directory } from "@/common/interfaces/Directory";
 import pathModule from "path";
 import { DirectoryFile } from "../../../common/interfaces/Directory";
 
-const store = useStore();
+const store = useLooksStore();
 const props = defineProps<{ file: string; text?: string }>();
 const emit = defineEmits<{ (e: "move", payload: string): void }>();
 
@@ -79,12 +79,12 @@ watch(dialog, onDialog);
 
 function onDialog(v: boolean) {
   if (v) {
-    previousButtonEnabled.value = store.state.button.enabled;
-    store.commit("button_enabled", false);
+    previousButtonEnabled.value = store.button.enabled;
+    store.updateButton({ enabled: false });
     current.value = props.file.split("§").slice(0, -1).join("/");
     loadSet();
   } else if (previousButtonEnabled.value !== null) {
-    store.commit("button_enabled", previousButtonEnabled.value);
+    store.updateButton({ enabled: previousButtonEnabled.value });
     previousButtonEnabled.value = null;
   }
 }

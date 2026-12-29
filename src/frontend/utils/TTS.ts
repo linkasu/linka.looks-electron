@@ -3,7 +3,7 @@ import { Card, CardType } from "@/common/interfaces/ConfigFile";
 import { tts } from "./TTSServer";
 import { Voice } from "@/common/interfaces/Voice";
 import axios from "axios";
-import store from "@/frontend/store";
+import { useLooksStore } from "@/frontend/store";
 import { reactive } from "vue";
 import { Telemetry } from "./Telemetry";
 
@@ -183,11 +183,12 @@ export class TTS {
   }
 
   public resolveVoice(text: string): string {
+    const store = useLooksStore();
     const hasCyrillic = /[\u0400-\u04FF]/.test(text);
     const hasLatin = /[A-Za-z]/.test(text);
     if (hasLatin && !hasCyrillic) {
-      return store.state.voiceEn || "john";
+      return store.voiceEn || "john";
     }
-    return store.state.voiceRu || "alena";
+    return store.voiceRu || "alena";
   }
 }

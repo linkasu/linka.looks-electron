@@ -169,7 +169,7 @@
             <p class="mt-2" role="status" data-testid="settings-trial-status">
               {{ trialCount ? `Сработало: ${trialCount}` : "Ожидание активации" }}
             </p>
-            <p v-if="!store.state.button.enabled" class="text-caption text-medium-emphasis">
+            <p v-if="!store.button.enabled" class="text-caption text-medium-emphasis">
               Управление приостановлено. Включите его в наборе, затем вернитесь к проверке.
             </p>
             <details class="settings-disclosure">
@@ -212,7 +212,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { shell } from "electron";
 
 import ColorSettings from "@/frontend/components/Settings/ColorsSettings.vue";
@@ -224,10 +224,10 @@ import { Telemetry } from "@/frontend/utils/Telemetry";
 import type { PageTurnMode, DwellIndicatorMode } from "@/frontend/store/LINKaStore";
 import type { TelemetryConsent } from "@/frontend/utils/TelemetryConsent";
 
-const store = useStore();
+const store = useLooksStore();
 const outputPosition = computed({
-  get: () => store.state.ui.outputPosition,
-  set: (value: "top" | "bottom") => store.commit("ui_outputPosition", value)
+  get: () => store.ui.outputPosition,
+  set: (value: "top" | "bottom") => store.updateUI({ outputPosition: value })
 });
 const trialCount = ref(0);
 const dwellIndicatorOptions = [
@@ -235,8 +235,8 @@ const dwellIndicatorOptions = [
   { title: "Круг по центру", value: "circle" }
 ];
 const dwellIndicator = computed({
-  get: (): DwellIndicatorMode => store.state.button.dwellIndicator ?? "inward",
-  set: (value: DwellIndicatorMode) => store.commit("button_dwellIndicator", value)
+  get: (): DwellIndicatorMode => store.button.dwellIndicator ?? "inward",
+  set: (value: DwellIndicatorMode) => store.updateButton({ dwellIndicator: value })
 });
 
 const pageTurnModeOptions: { text: string; value: PageTurnMode }[] = [
@@ -251,100 +251,100 @@ onMounted(() => {
 
 const timeout = computed({
   get() {
-    return store.state.button.timeout / 1000;
+    return store.button.timeout / 1000;
   },
   set(value: number) {
-    store.commit("button_timeout", value * 1000);
+    store.updateButton({ timeout: value * 1000 });
   }
 });
 
 const eyeSelect = computed({
   get() {
-    return store.state.button.eyeSelect;
+    return store.button.eyeSelect;
   },
   set(value: boolean) {
-    store.commit("button_eyeSelect", value);
+    store.updateButton({ eyeSelect: value });
   }
 });
 
 const clickSound = computed({
   get() {
-    return store.state.button.clickSound;
+    return store.button.clickSound;
   },
   set(value: boolean) {
-    store.commit("button_clickSound", value);
+    store.updateButton({ clickSound: value });
   }
 });
 
 const pageTurnMode = computed({
   get() {
-    return store.state.button.pageTurnMode;
+    return store.button.pageTurnMode;
   },
   set(value: PageTurnMode) {
-    store.commit("button_pageTurnMode", value);
+    store.updateButton({ pageTurnMode: value });
   }
 });
 
 const eyeActivation = computed({
   get() {
-    return store.state.button.eyeActivation;
+    return store.button.eyeActivation;
   },
   set(value: boolean) {
-    store.commit("button_eyeActivation", value);
+    store.updateButton({ eyeActivation: value });
   }
 });
 
 const joystickActivation = computed({
   get() {
-    return store.state.button.joystickActivation;
+    return store.button.joystickActivation;
   },
   set(value: boolean) {
-    store.commit("button_joystickActivation", value);
+    store.updateButton({ joystickActivation: value });
   }
 });
 
 const keyboardActivation = computed({
   get() {
-    return store.state.button.keyboardActivation;
+    return store.button.keyboardActivation;
   },
   set(value: boolean) {
-    store.commit("button_keyboardActivation", value);
+    store.updateButton({ keyboardActivation: value });
   }
 });
 
 const mouseActivation = computed({
   get() {
-    return store.state.button.mouseActivation;
+    return store.button.mouseActivation;
   },
   set(value: boolean) {
-    store.commit("button_mouseActivation", value);
+    store.updateButton({ mouseActivation: value });
   }
 });
 
 const animation = computed({
   get() {
-    return store.state.button.animation;
+    return store.button.animation;
   },
   set() {
-    store.dispatch("button_animation_toggle");
+    store.updateButton({ animation: !store.button.animation });
   }
 });
 
 const isExitButton = computed({
   get() {
-    return store.state.ui.exitButton;
+    return store.ui.exitButton;
   },
   set(value: boolean) {
-    store.commit("ui_exitButton", value);
+    store.updateUI({ exitButton: value });
   }
 });
 
 const telemetryConsent = computed({
   get() {
-    return store.state.telemetryConsent as TelemetryConsent;
+    return store.telemetryConsent;
   },
   set(value: TelemetryConsent) {
-    if (value !== "unknown") void store.dispatch("setTelemetryPreference", value);
+    if (value !== "unknown") void store.setTelemetryPreference(value);
   }
 });
 

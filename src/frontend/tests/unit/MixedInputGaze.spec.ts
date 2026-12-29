@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import EyeButton from "@/frontend/components/EyeButton.vue";
 
@@ -125,31 +125,30 @@ function setup(options: {
     configurable: true,
     value: () => [{ id: "qualification", buttons: [{ value: Number(pressed) }] }]
   });
-  const store = createStore({
-    state: {
-      button: {
-        enabled: true,
-        eyeActivation: true,
-        eyeSelect: true,
-        keyboardActivation: false,
-        joystickActivation: false,
-        mouseActivation: true,
-        clickSound: false,
-        timeout: 1000,
-        borders: 1,
-        ...options
-      }
+  const { pinia, store } = createLooksTestContext();
+  store.$patch({
+    button: {
+      enabled: true,
+      eyeActivation: true,
+      eyeSelect: true,
+      keyboardActivation: false,
+      joystickActivation: false,
+      mouseActivation: true,
+      clickSound: false,
+      timeout: 1000,
+      borders: 1,
+      ...options
     }
   });
   const activated = vi.fn();
   const wrapper = mount(EyeButton, {
     attachTo: document.body,
     attrs: { onClick: activated },
-    global: { plugins: [store] }
+    global: { plugins: [pinia] }
   });
   vi.spyOn(wrapper.element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
   const watcher = new PageWatcher({
-    getSettings: () => store.state.button,
+    getSettings: () => store.button,
     getKeyMapping: () => ({ enter: ["Enter", "joy0"] }),
     ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
   });

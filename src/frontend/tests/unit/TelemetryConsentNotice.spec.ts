@@ -1,11 +1,16 @@
 import chai from "chai";
-import { mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { shell } from "electron";
 import TelemetryConsentNotice from "@/frontend/components/TelemetryConsentNotice.vue";
 
 const expect = chai.expect;
 const openExternal = shell.openExternal as unknown as ReturnType<typeof vi.fn>;
+vi.mock("@/frontend/utils/Telemetry", () => ({
+  Telemetry: {
+    setPreference: vi.fn(async (value: "enabled" | "disabled") => value)
+  }
+}));
 
 describe("TelemetryConsentNotice", () => {
   beforeEach(() => {
@@ -22,7 +27,8 @@ describe("TelemetryConsentNotice", () => {
 
     await wrapper.get("[data-testid='telemetry-disable']").trigger("click");
 
-    expect(store.state.telemetryConsent).to.equal("disabled");
+    await flushPromises();
+    expect(store.store.telemetryConsent).to.equal("disabled");
   });
 
   it("persists opt-in and opens the detailed privacy notice", async () => {
@@ -33,7 +39,8 @@ describe("TelemetryConsentNotice", () => {
     expect(openExternal.mock.calls[0]).to.deep.equal(["https://metric.linka.su/privacy"]);
 
     await wrapper.get("[data-testid='telemetry-enable']").trigger("click");
-    expect(store.state.telemetryConsent).to.equal("enabled");
+    await flushPromises();
+    expect(store.store.telemetryConsent).to.equal("enabled");
   });
 
   it("can be dismissed without changing the unknown state", async () => {
@@ -42,33 +49,21 @@ describe("TelemetryConsentNotice", () => {
 
     await wrapper.get("[data-testid='telemetry-defer']").trigger("click");
 
-    expect(store.state.telemetryConsent).to.equal("unknown");
+    expect(store.store.telemetryConsent).to.equal("unknown");
     expect(wrapper.text()).not.to.contain("Техническая статистика");
   });
 });
 
 function createConsentStore() {
-  return createStore({
-    state: {
-      telemetryConsent: "unknown"
-    },
-    mutations: {
-      telemetryConsent(state, value: "enabled" | "disabled") {
-        state.telemetryConsent = value;
-      }
-    },
-    actions: {
-      setTelemetryPreference({ commit }, value: "enabled" | "disabled") {
-        commit("telemetryConsent", value);
-      }
-    }
-  });
+  const context = createLooksTestContext();
+  context.store.initializeSettings();
+  return context;
 }
 
 function mountNotice(store: ReturnType<typeof createConsentStore>) {
   return mount(TelemetryConsentNotice, {
     global: {
-      plugins: [store],
+      plugins: [store.pinia],
       stubs: {
         VSnackbar: {
           props: ["modelValue"],

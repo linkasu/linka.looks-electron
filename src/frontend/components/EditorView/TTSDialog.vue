@@ -59,17 +59,17 @@
 
 <script lang="ts" setup>
 import { ref, watch, computed, Ref } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { TTS } from "@/frontend/utils/TTS";
 
-const store = useStore();
+const store = useLooksStore();
 const props = defineProps<{ file: string; audioText?: string; audioVoice?: string }>();
 const emit = defineEmits<{
   (e: "audio", payload: { audioSrcFile: string; audioText: string; audioVoice: string }): void;
 }>();
 
-const ui_disabled = computed(() => store.state.ui.disabled);
+const ui_disabled = computed(() => store.ui.disabled);
 
 const dialog = ref(false);
 const operation = ref<"create" | "preview" | null>(null);
@@ -103,7 +103,7 @@ async function create() {
   if (busy.value || !hasText.value) return;
   operation.value = "create";
   errorMessage.value = "";
-  store.dispatch("disable_ui");
+  store.setUIDisabled(true);
   try {
     const audioSrcFile = await storageService.createAudioFromText(
       props.file,
@@ -119,7 +119,7 @@ async function create() {
     errorMessage.value = "Не удалось создать озвучку. Попробуйте ещё раз.";
   } finally {
     operation.value = null;
-    store.dispatch("enable_ui");
+    store.setUIDisabled(false);
   }
 }
 

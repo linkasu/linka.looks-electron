@@ -31,7 +31,7 @@
 import type { Ref } from "vue";
 import { ref, computed, onMounted } from "vue";
 
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { useRoute } from "vue-router";
 
 import axios from "axios";
@@ -46,12 +46,12 @@ interface PopupData {
 
 type Nullable<T> = T | null;
 
-const store = useStore();
+const store = useLooksStore();
 const route = useRoute();
 
 const pData: Ref<Nullable<PopupData>> = ref(null);
 const showPopup = computed(() => {
-  return route.name === "home" && !!pData.value && pData.value.version > store.state.popupVersion;
+  return route.name === "home" && !!pData.value && pData.value.version > store.popupVersion;
 });
 
 onMounted((): void => {
@@ -69,7 +69,7 @@ async function fetch() {
 }
 
 function closePopup() {
-  store.commit("popupVersion", pData.value?.version ?? 0);
+  store.setPopupVersion(pData.value?.version ?? 0);
 }
 
 function openLink(url: string) {

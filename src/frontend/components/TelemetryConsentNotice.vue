@@ -34,16 +34,16 @@
 <script lang="ts" setup>
 import { computed, ref } from "vue";
 import { shell } from "electron";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import type { TelemetryConsent } from "@/frontend/utils/TelemetryConsent";
 
-const store = useStore();
-const telemetryConsent = computed(() => store.state.telemetryConsent as TelemetryConsent);
+const store = useLooksStore();
+const telemetryConsent = computed(() => store.telemetryConsent);
 const deferred = ref(false);
 const showNotice = computed(() => telemetryConsent.value === "unknown" && !deferred.value);
 
 function choose(consent: Exclude<TelemetryConsent, "unknown">) {
-  void store.dispatch("setTelemetryPreference", consent);
+  void store.setTelemetryPreference(consent);
 }
 
 function defer() {

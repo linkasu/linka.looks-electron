@@ -94,11 +94,11 @@
 
 <script lang="ts" setup>
 import { computed, ref } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import type { PageMode, SetPage } from "@/common/interfaces/ConfigFile";
 import { normalizePage } from "@/common/interfaces/ConfigFile";
 
-const store = useStore();
+const store = useLooksStore();
 
 const props = withDefaults(defineProps<{ defaultOpen?: boolean }>(), { defaultOpen: false });
 
@@ -110,14 +110,14 @@ const modeOptions = [
   { text: "Соотнесение", value: "match" }
 ];
 
-const pageIndex = computed(() => store.state.editor.page ?? 0);
+const pageIndex = computed(() => store.editor.page ?? 0);
 
 const pages = computed({
   get(): SetPage[] {
-    return store.state.editor.pages ?? [];
+    return store.editor.pages ?? [];
   },
   set(value: SetPage[]) {
-    store.commit("editor_pages", value);
+    store.updateEditor({ pages: value });
   }
 });
 
@@ -208,37 +208,37 @@ const mode = computed({
 
 const isWithoutSpace = computed({
   get(): boolean {
-    return store.state.editor.isWithoutSpace;
+    return store.editor.isWithoutSpace;
   },
   set(value: boolean) {
-    store.commit("editor_isWithoutSpace", value);
+    store.updateEditor({ isWithoutSpace: value });
   }
 });
 
 const isDirectSet = computed({
   get(): boolean {
-    return store.state.editor.isDirectSet;
+    return store.editor.isDirectSet;
   },
   set(value: boolean) {
-    store.commit("editor_isDirectSet", value);
+    store.updateEditor({ isDirectSet: value });
   }
 });
 
 const editor_quizReadQuestion = computed({
   get(): boolean {
-    return store.state.editor.quizReadQuestion;
+    return store.editor.quizReadQuestion;
   },
   set(value: boolean) {
-    store.commit("editor_quizReadQuestion", value);
+    store.updateEditor({ quizReadQuestion: value });
   }
 });
 
 const editor_quizAutoNext = computed({
   get(): boolean {
-    return store.state.editor.quizAutoNext;
+    return store.editor.quizAutoNext;
   },
   set(value: boolean) {
-    store.commit("editor_quizAutoNext", value);
+    store.updateEditor({ quizAutoNext: value });
   }
 });
 </script>

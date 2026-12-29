@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import SetGrid from "@/frontend/components/SetGrid.vue";
 import { CardType, type ConfigFile } from "@/common/interfaces/ConfigFile";
@@ -11,27 +11,21 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
   afterAll(() => Reflect.deleteProperty(navigator, "getGamepads"));
 
   it("uses the real gaze and button path for sequence cards and retains solved step numbers", async () => {
-    const store = createStore({
-      state: {
-        button: {
-          pageTurnMode: "mouseAndEyes",
-          enabled: true,
-          eyeSelect: true,
-          eyeActivation: true,
-          keyboardActivation: true,
-          joystickActivation: true,
-          clickSound: false,
-          timeout: 1000,
-          borders: 1
-        },
-        layoutSettings: { fontSize: 24, fontBold: false },
-        explorer: { page: 0 }
+    const { pinia, store } = createLooksTestContext();
+    store.$patch({
+      button: {
+        pageTurnMode: "mouseAndEyes",
+        enabled: true,
+        eyeSelect: true,
+        eyeActivation: true,
+        keyboardActivation: true,
+        joystickActivation: true,
+        clickSound: false,
+        timeout: 1000,
+        borders: 1
       },
-      mutations: {
-        explorer_page(state, page: number) {
-          state.explorer.page = page;
-        }
-      }
+      layoutSettings: { fontSize: 24, fontBold: false },
+      explorer: { page: 0 }
     });
     const cards = [2, 1].map((sequenceOrder) => ({
       id: `step${sequenceOrder}`,
@@ -60,10 +54,10 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
         page: 0,
         matchedCardIds: ["step1"]
       },
-      global: { plugins: [store], stubs: { VIcon: true } }
+      global: { plugins: [pinia], stubs: { VIcon: true } }
     });
     const watcher = new PageWatcher({
-      getSettings: () => store.state.button,
+      getSettings: () => store.button,
       ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
     });
     try {
@@ -91,30 +85,24 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
     }
   });
 
-  for (const mode of ["hidden", "mouseOnly", "mouseAndEyes"]) {
+  for (const mode of ["hidden", "mouseOnly", "mouseAndEyes"] as const) {
     for (const enabled of [true, false]) {
       for (const interactionBlocked of [true, false]) {
         it(`${mode} preserves gaze and specialist mouse contracts while enabled=${enabled}, blocked=${interactionBlocked}`, async () => {
-          const store = createStore({
-            state: {
-              button: {
-                pageTurnMode: mode,
-                enabled,
-                eyeSelect: true,
-                eyeActivation: true,
-                keyboardActivation: true,
-                joystickActivation: true,
-                clickSound: false,
-                timeout: 1000,
-                borders: 1
-              },
-              explorer: { page: 0 }
+          const { pinia, store } = createLooksTestContext();
+          store.$patch({
+            button: {
+              pageTurnMode: mode,
+              enabled,
+              eyeSelect: true,
+              eyeActivation: true,
+              keyboardActivation: true,
+              joystickActivation: true,
+              clickSound: false,
+              timeout: 1000,
+              borders: 1
             },
-            mutations: {
-              explorer_page(state, page: number) {
-                state.explorer.page = page;
-              }
-            }
+            explorer: { page: 0 }
           });
           const config: ConfigFile = {
             version: "3.0",
@@ -135,10 +123,10 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
               page: 0,
               interactionBlocked
             },
-            global: { plugins: [store], stubs: { SetGridButton: true, VIcon: true } }
+            global: { plugins: [pinia], stubs: { SetGridButton: true, VIcon: true } }
           });
           const watcher = new PageWatcher({
-            getSettings: () => store.state.button,
+            getSettings: () => store.button,
             ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
           });
           try {
@@ -163,7 +151,7 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
                 (arrow.element as HTMLButtonElement).click();
               }
               expect(wrapper.emitted("update:page")).toBeUndefined();
-              expect(store.state.explorer.page).toBe(0);
+              expect(store.explorer.page).toBe(0);
               return;
             }
             expect((arrows[1].element as HTMLButtonElement).disabled).toBe(false);
@@ -174,11 +162,11 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
               enabled && mode === "mouseAndEyes" ? [[1]] : undefined
             );
             await arrows[1].trigger("click");
-            expect(store.state.explorer.page).toBe(1);
+            expect(store.explorer.page).toBe(1);
             expect(wrapper.emitted("update:page")?.at(-1)).toEqual([1]);
             watcher.clickWatch(arrows[0].element as HTMLElement, false);
             await wrapper.vm.$nextTick();
-            expect(store.state.explorer.page).toBe(0);
+            expect(store.explorer.page).toBe(0);
             expect(wrapper.emitted("update:page")?.at(-1)).toEqual([0]);
             await wrapper.setProps({ interactionBlocked: true });
             expect((wrapper.findAll("button.lock")[1].element as HTMLButtonElement).disabled).toBe(
@@ -187,15 +175,15 @@ describe("page arrows with real gaze watcher and EyeButton", () => {
             expect(wrapper.findAll(".eye")).toHaveLength(0);
             await wrapper.setProps({ interactionBlocked: false });
             expect(wrapper.findAll(".eye")).toHaveLength(2);
-            store.state.button.enabled = !enabled;
+            store.button.enabled = !enabled;
             await wrapper.vm.$nextTick();
             expect(arrows[1].attributes("data-eye-disabled")).toBe(
               !enabled && mode === "mouseAndEyes" ? undefined : "1"
             );
-            store.state.button.pageTurnMode = "hidden";
+            store.button.pageTurnMode = "hidden";
             await wrapper.vm.$nextTick();
             expect(wrapper.findAll(".eye")).toHaveLength(0);
-            store.state.button.pageTurnMode = mode;
+            store.button.pageTurnMode = mode;
             await wrapper.vm.$nextTick();
             expect(wrapper.findAll(".eye")).toHaveLength(2);
           } finally {

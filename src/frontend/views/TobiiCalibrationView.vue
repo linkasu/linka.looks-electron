@@ -71,7 +71,7 @@
     <div
       v-else
       class="calibration-stage"
-      :class="{ 'is-finishing': phase === 'finish', 'no-animation': !store.state.button.animation }"
+      :class="{ 'is-finishing': phase === 'finish', 'no-animation': !store.button.animation }"
     >
       <div class="calibration-toolbar">
         <span role="status">{{
@@ -131,7 +131,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ipcRenderer, type IpcRendererEvent } from "electron";
-import store from "@/frontend/store";
+import { useLooksStore } from "@/frontend/store";
 import { platform } from "@/frontend/plugins/platform";
 import { Telemetry } from "@/frontend/utils/Telemetry";
 import type { TobiiStatus } from "@linkasu/tobii-electron/main";
@@ -153,6 +153,7 @@ type TobiiDebugState = {
 };
 
 const router = useRouter();
+const store = useLooksStore();
 const route = useRoute();
 const calibrationBusy = ref(false);
 const calibrationActive = ref(false);
@@ -498,7 +499,7 @@ function skipFirstTobiiCalibration() {
 
 function finishFirstFlow() {
   calibrationRevision += 1;
-  store.commit("first_calibrate", true);
+  store.setFirstCalibration(true);
   calibrationActive.value = false;
   calibrationBusy.value = false;
   phase.value = "idle";

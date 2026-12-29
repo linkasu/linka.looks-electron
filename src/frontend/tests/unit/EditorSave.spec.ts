@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
-import { ref } from "vue";
+import { createLooksTestContext } from "./helpers/looksStore";
+import { computed } from "vue";
 import EditorAppbar from "@/frontend/views/EditorView.appbar.vue";
 import SaveButton from "@/frontend/components/EditorView/SaveButton.vue";
 import ExitButton from "@/frontend/components/EditorView/ExitButton.vue";
@@ -41,13 +41,16 @@ const stubs = {
 
 function mountAppbar(save = vi.fn().mockResolvedValue(undefined), dirty = false) {
   const saveAs = vi.fn().mockResolvedValue({ current: "folder§copy.linka", hasChanges: false });
-  const hasChanges = ref(dirty);
-  const store = createStore({
-    state: { ui: { disabled: false }, editor: { current: "folder§set.linka", temp: "temp.linka" } },
-    actions: { editor_save: save, editor_save_as: saveAs },
-    getters: { editor_hasChanges: () => hasChanges.value }
+  const { pinia, store } = createLooksTestContext();
+  store.updateEditor({ current: "folder§set.linka", temp: "temp.linka" });
+  const hasChanges = computed({
+    get: () => store.editorHasChanges,
+    set: (value: boolean) => store.updateEditor({ description: value ? "unsaved" : undefined })
   });
-  const wrapper = mount(EditorAppbar, { global: { plugins: [store], stubs } });
+  hasChanges.value = dirty;
+  vi.spyOn(store, "saveEditor").mockImplementation(save);
+  vi.spyOn(store, "saveEditorAs").mockImplementation(saveAs);
+  const wrapper = mount(EditorAppbar, { global: { plugins: [pinia], stubs } });
   return { wrapper, store, save, saveAs, hasChanges };
 }
 
@@ -67,7 +70,10 @@ describe("Editor save commands", () => {
     expect(save).toHaveBeenCalledTimes(2);
     expect(router.back).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
-    expect(store.state.editor).toEqual({ current: "folder§set.linka", temp: "temp.linka" });
+    expect({ current: store.editor.current, temp: store.editor.temp }).toEqual({
+      current: "folder§set.linka",
+      temp: "temp.linka"
+    });
   });
 
   it("exits only after the explicit save-and-exit command completes and blocks concurrent commands", async () => {
@@ -134,7 +140,7 @@ describe("Editor save commands", () => {
       .find((button) => button.text() === "Сохранить копию и выйти")!
       .trigger("click");
     await flushPromises();
-    expect(saveAs.mock.calls[0][1]).toBe("copy.linka");
+    expect(saveAs.mock.calls[0][0]).toBe("copy.linka");
     expect(router.push).toHaveBeenCalledWith("/set/folder§copy.linka");
   });
 
@@ -177,7 +183,7 @@ describe("Editor save commands", () => {
     expect(wrapper.get("input").element.value).toBe("my copy");
     await saveCopy.trigger("click");
     await flushPromises();
-    expect(saveAs.mock.calls[0][1]).toBe("my copy.linka");
+    expect(saveAs.mock.calls[0][0]).toBe("my copy.linka");
   });
 
   it("ignores suggestions from a previous set and from a closed dialog", async () => {
@@ -194,7 +200,7 @@ describe("Editor save commands", () => {
         .find((button) => button.text() === "Сохранить копию")!
         .trigger("click");
     await open();
-    store.state.editor.current = "another§set.linka";
+    store.updateEditor({ current: "another§set.linka" });
     await flushPromises();
     finish("old копия.linka");
     await flushPromises();
@@ -248,7 +254,7 @@ describe("Editor save commands", () => {
     expect(wrapper.get("input").element.value).toBe("manual");
     await saveCopy.trigger("click");
     await flushPromises();
-    expect(saveAs.mock.calls[0][1]).toBe("manual.linka");
+    expect(saveAs.mock.calls[0][0]).toBe("manual.linka");
   });
 
   it("reports a refused copy without navigating, changing paths or clearing original dirty state", async () => {
@@ -261,7 +267,10 @@ describe("Editor save commands", () => {
     expect(router.back).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
     expect(hasChanges.value).toBe(true);
-    expect(store.state.editor).toEqual({ current: "folder§set.linka", temp: "temp.linka" });
+    expect({ current: store.editor.current, temp: store.editor.temp }).toEqual({
+      current: "folder§set.linka",
+      temp: "temp.linka"
+    });
     expect(wrapper.getComponent(SaveButton).props("disabled")).toBe(false);
     errorLog.mockRestore();
   });
@@ -288,7 +297,10 @@ describe("Editor save commands", () => {
       );
       expect(wrapper.getComponent(ExitButton).props("confirm")).toBe(true);
       expect(wrapper.getComponent(SaveButton).props("disabled")).toBe(false);
-      expect(store.state.editor).toEqual({ current: "folder§set.linka", temp: "temp.linka" });
+      expect({ current: store.editor.current, temp: store.editor.temp }).toEqual({
+        current: "folder§set.linka",
+        temp: "temp.linka"
+      });
     });
   }
 
