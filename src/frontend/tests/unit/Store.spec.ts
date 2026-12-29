@@ -559,7 +559,7 @@ describe("settings regression baseline before migration", () => {
     expect(restartedStore.state.voiceRu).to.equal("legacy-ru");
     expect(restartedStorage.get("voiceRu")).to.equal("legacy-ru");
     expect(
-      vi.mocked(restartedStorage.set).mock.calls.find(([key]) => key === "voiceRu")
+      vi.mocked(restartedStorage.set).mock.calls.find(([key]: unknown[]) => key === "voiceRu")
     ).to.deep.equal(["voiceRu", "legacy-ru"]);
   });
 
