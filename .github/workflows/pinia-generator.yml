@@ -1,0 +1,191 @@
+name: Pinia dependency generator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/pinia-generator.yml
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Assert PR source and capture baseline
+        id: source
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_REPOSITORY: ${{ github.repository }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          test "$EVENT_NAME" = "pull_request"
+          test "$EVENT_REPOSITORY" = "linkasu/linka.looks-electron"
+          test "$HEAD_REPOSITORY" = "$EVENT_REPOSITORY"
+          test "$HEAD_REF" = "build/pinia-contract-baseline-20261229"
+          test "$BASE_REF" = "main"
+          test "$PR_NUMBER" = "226"
+          test "$(git rev-parse HEAD)" = "$EVENT_HEAD"
+          test -z "$(git status --porcelain)"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          echo "package=$(sha256sum package.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "lock=$(sha256sum package-lock.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-app
+      - name: Assert supported toolchain
+        shell: bash
+        run: |
+          test "$(node --version)" = "v22.22.2"
+          test "$(npm --version)" = "10.9.7"
+      - name: Generate final target manifests without lifecycle scripts
+        id: generate
+        shell: bash
+        run: |
+          npm install pinia@^3.0.4 --ignore-scripts --no-audit --fund=false
+          npm uninstall vuex --ignore-scripts --no-audit --fund=false
+          echo "package=$(sha256sum package.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "lock=$(sha256sum package-lock.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Reproduce generated lock with a clean install
+        id: ci
+        run: npm ci --ignore-scripts --no-audit --fund=false
+      - name: Require a valid complete dependency tree
+        id: ls
+        shell: bash
+        run: |
+          mkdir -p test-results/pinia-generator
+          npm ls --all --json > test-results/pinia-generator/npm-ls.json
+      - name: Assert candidate and record public provenance
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SOURCE_HEAD: ${{ steps.source.outputs.head }}
+          SOURCE_TREE: ${{ steps.source.outputs.tree }}
+          BASELINE_PACKAGE_SHA: ${{ steps.source.outputs.package }}
+          BASELINE_LOCK_SHA: ${{ steps.source.outputs.lock }}
+          GENERATED_PACKAGE_SHA: ${{ steps.generate.outputs.package }}
+          GENERATED_LOCK_SHA: ${{ steps.generate.outputs.lock }}
+          CI_OUTCOME: ${{ steps.ci.outcome }}
+          LS_OUTCOME: ${{ steps.ls.outcome }}
+        run: |
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const { createHash } = require("node:crypto");
+          const { execFileSync } = require("node:child_process");
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+          const hash = (value) => createHash("sha256").update(value).digest("hex");
+          const source = (name) => execFileSync("git", ["show", `${process.env.SOURCE_HEAD}:${name}`]);
+          const baselinePackageBytes = source("package.json");
+          const baselineLockBytes = source("package-lock.json");
+          const baseline = JSON.parse(baselinePackageBytes);
+          const baselineLock = JSON.parse(baselineLockBytes);
+          const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+          assert.equal(process.env.EVENT_REPOSITORY, "linkasu/linka.looks-electron");
+          assert.equal(process.env.PR_NUMBER, "226");
+          assert.equal(process.env.SOURCE_HEAD, process.env.EVENT_HEAD);
+          assert.equal(git("rev-parse", "HEAD"), process.env.SOURCE_HEAD);
+          assert.equal(git("rev-parse", "HEAD^{tree}"), process.env.SOURCE_TREE);
+          assert.equal(hash(baselinePackageBytes), process.env.BASELINE_PACKAGE_SHA);
+          assert.equal(hash(baselineLockBytes), process.env.BASELINE_LOCK_SHA);
+          assert.equal(process.version, "v22.22.2");
+          const npm = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
+          assert.equal(npm, "10.9.7");
+          assert.equal(process.env.CI_OUTCOME, "success");
+          assert.equal(process.env.LS_OUTCOME, "success");
+          const changedFiles = git("diff", "--name-only", "HEAD").split("\n").filter(Boolean);
+          assert.deepEqual(changedFiles.sort(), ["package-lock.json", "package.json"]);
+          assert.equal(git("diff", "--cached", "--name-only"), "");
+          const expected = structuredClone(baseline);
+          assert.equal(expected.dependencies.vuex, "^4.1.0");
+          assert.equal(expected.dependencies.pinia, undefined);
+          delete expected.dependencies.vuex;
+          expected.dependencies.pinia = "^3.0.4";
+          assert.deepEqual(manifest, expected);
+          const expectedRoot = structuredClone(baselineLock.packages[""]);
+          delete expectedRoot.dependencies.vuex;
+          expectedRoot.dependencies.pinia = "^3.0.4";
+          assert.deepEqual(lock.packages[""], expectedRoot);
+          assert.equal(lock.lockfileVersion, baselineLock.lockfileVersion);
+          const installed = {};
+          for (const name of [
+            "pinia", "vue", "typescript", "delay", "uuid",
+            "electron", "electron-builder", "@linkasu/tobii-electron"
+          ]) {
+            const record = lock.packages[`node_modules/${name}`];
+            const actual = JSON.parse(fs.readFileSync(`node_modules/${name}/package.json`, "utf8"));
+            assert.equal(actual.version, record.version, name);
+            installed[name] = actual.version;
+            if (name !== "pinia") {
+              assert.deepEqual(record, baselineLock.packages[`node_modules/${name}`], name);
+            }
+          }
+          assert.equal(installed.pinia, "3.0.4");
+          assert.equal(installed.vue, "3.5.44");
+          assert.equal(installed.typescript, "5.9.3");
+          assert.equal(lock.packages["node_modules/vuex"], undefined);
+          assert.equal(fs.existsSync("node_modules/vuex"), false);
+          const pinia = JSON.parse(fs.readFileSync("node_modules/pinia/package.json", "utf8"));
+          assert.deepEqual(pinia.peerDependencies, { typescript: ">=4.5.0", vue: "^3.5.11" });
+          const changedPackages = [];
+          const paths = new Set([...Object.keys(baselineLock.packages), ...Object.keys(lock.packages)]);
+          for (const path of [...paths].sort()) {
+            const before = baselineLock.packages[path] ?? null;
+            const after = lock.packages[path] ?? null;
+            if (!require("node:util").isDeepStrictEqual(before, after)) {
+              changedPackages.push({ path, before, after });
+            }
+          }
+          const sha256 = {};
+          for (const name of ["package.json", "package-lock.json"]) {
+            sha256[name] = hash(fs.readFileSync(name));
+          }
+          assert.equal(sha256["package.json"], process.env.GENERATED_PACKAGE_SHA);
+          assert.equal(sha256["package-lock.json"], process.env.GENERATED_LOCK_SHA);
+          const metadata = {
+            purpose: "dependency generation only; not production migration qualification",
+            repository: process.env.EVENT_REPOSITORY,
+            pullRequest: Number(process.env.PR_NUMBER),
+            eventHead: process.env.EVENT_HEAD,
+            sourceHead: process.env.SOURCE_HEAD,
+            sourceTree: process.env.SOURCE_TREE,
+            node: process.version,
+            npm,
+            baselineSha256: {
+              "package.json": process.env.BASELINE_PACKAGE_SHA,
+              "package-lock.json": process.env.BASELINE_LOCK_SHA
+            },
+            sha256,
+            installed,
+            cleanInstall: "success",
+            npmLsAll: "success",
+            changedPackages
+          };
+          fs.writeFileSync(
+            "test-results/pinia-generator/metadata.json",
+            JSON.stringify(metadata, null, 2) + "\n"
+          );
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinia-generator-${{ github.event.pull_request.head.sha }}
+          path: |
+            package.json
+            package-lock.json
+            test-results/pinia-generator/metadata.json
+            test-results/pinia-generator/npm-ls.json
+          if-no-files-found: error
+          retention-days: 3

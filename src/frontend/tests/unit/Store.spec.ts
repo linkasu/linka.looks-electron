@@ -238,6 +238,99 @@ describe("store", () => {
     expect(storage.saveSet.mock.calls[0][2].pages[0].cards[0].title).to.equal("one");
   });
 
+  for (const dirty of [false, true]) {
+    it(`save A preserves ${dirty ? "dirty" : "clean"} editor B after navigation`, async () => {
+      const pages = [
+        normalizePage({
+          id: "saved-page",
+          columns: 1,
+          rows: 1,
+          cards: [{ id: "saved-card", cardType: CardType.AudioCard, title: "saved" }]
+        })
+      ];
+      storage.copyToTemp.mockImplementation(async (file) => `tmp-${file}`);
+      storage.getConfigFile.mockImplementation(async (temp) => ({
+        version: CURRENT_SET_VERSION,
+        withoutSpace: false,
+        description: temp,
+        pages
+      }));
+      await store.dispatch("editor_current", "A.linka");
+      store.commit("editor_description", "saved A");
+      let finish!: () => void;
+      storage.saveSet.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (finish = resolve))
+      );
+
+      const saving = store.dispatch("editor_save");
+      await store.dispatch("editor_current", "B.linka");
+      const baselineB = store.state.editor.cleanSnapshot;
+      if (dirty) store.commit("editor_description", "unsaved B");
+      expect(store.getters.editor_hasChanges).to.equal(dirty);
+      finish();
+      await saving;
+
+      expect(storage.saveSet.mock.calls).to.have.length(1);
+      expect(storage.saveSet.mock.calls[0]).to.deep.equal([
+        "tmp-A.linka",
+        "A.linka",
+        {
+          version: CURRENT_SET_VERSION,
+          withoutSpace: false,
+          directSet: false,
+          quizAutoNext: true,
+          quizReadQuestion: false,
+          description: "saved A",
+          pages
+        }
+      ]);
+      expect(store.state.editor.current).to.equal("B.linka");
+      expect(store.state.editor.temp).to.equal("tmp-B.linka");
+      expect(store.state.editor.description).to.equal(dirty ? "unsaved B" : "tmp-B.linka");
+      expect(store.state.editor.cleanSnapshot).to.equal(baselineB);
+      expect(store.getters.editor_hasChanges).to.equal(dirty);
+    });
+  }
+
+  for (const action of ["editor_save", "editor_save_as"]) {
+    it(`${action} reports the saved card count rather than edits made during storage`, async () => {
+      store.commit("editor_pages", [
+        normalizePage({
+          columns: 1,
+          rows: 1,
+          cards: [{ id: "saved-card", cardType: CardType.AudioCard, title: "saved" }]
+        })
+      ]);
+      let finish!: () => void;
+      storage.saveSet.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (finish = resolve))
+      );
+      vi.mocked(Telemetry.outcome).mockClear();
+
+      const saving = store.dispatch(action, "copy.linka");
+      store.commit("editor_pages", [
+        normalizePage({
+          columns: 2,
+          rows: 1,
+          cards: [
+            { id: "new-card-1", cardType: CardType.AudioCard, title: "new one" },
+            { id: "new-card-2", cardType: CardType.AudioCard, title: "new two" }
+          ]
+        })
+      ]);
+      finish();
+      await saving;
+
+      expect(storage.saveSet.mock.calls[0][2].pages[0].cards).to.have.length(1);
+      expect(store.state.editor.pages[0].cards).to.have.length(2);
+      expect(store.getters.editor_hasChanges).to.equal(true);
+      const completed = vi
+        .mocked(Telemetry.outcome)
+        .mock.calls.find(([outcome]) => outcome.kind === "set_saved" && outcome.result === "completed");
+      expect(completed?.[0].count_bucket).to.equal("one");
+    });
+  }
+
   it("saves editor config under a new path", async () => {
     store.commit("editor_current", "folder§old.linka");
     store.commit("editor_temp", "tmp.linka");
