@@ -78,7 +78,19 @@ let loadId = 0;
 const canvasRef: Ref<Element | null> = ref(null);
 const clearfixRef: Ref<Element | null> = ref(null);
 
-watch(() => props.card, onCardPropUpdated, { deep: true, immediate: true });
+// Reading a picture parses the whole set file, so typing a title must not trigger it.
+// The size matters for GIFs: their still frame is drawn for the current cell.
+watch(
+  [
+    () => props.file,
+    () => props.card?.cardType,
+    () => props.card?.imagePath,
+    () => props.card?.width,
+    () => props.card?.height
+  ],
+  () => loadImage(props.card),
+  { immediate: true }
+);
 
 onUnmounted(() => {
   loadId++;
@@ -101,7 +113,7 @@ const titleFontSize = computed(() => {
   return Math.round(fontSize.value * Math.min(2, Math.sqrt(width * height)));
 });
 
-async function onCardPropUpdated(card: Card) {
+async function loadImage(card: Card) {
   const currentLoadId = ++loadId;
   if (!card || !card.imagePath || card.cardType !== CardType.AudioCard) {
     clearImage();
