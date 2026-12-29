@@ -307,7 +307,8 @@ test("calm visual refresh preserves both roles and captures the real screens", a
 });
 
 for (const mode of ["inward", "circle"] as const) {
-  test(`${mode} dwell and activation feedback keep the gaze target stationary`, async ({}, testInfo) => {
+  test(`${mode} dwell and activation feedback keep the gaze target stationary`, async () => {
+    const testInfo = test.info();
     const context = createE2EContext();
     const app = await launchTestElectron(context);
     try {
