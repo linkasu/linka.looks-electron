@@ -311,6 +311,19 @@ describe("CardsStorage", () => {
     expect(config.pages?.[0].cards[0].cardType).to.equal(CardType.NewCard);
   });
 
+  it("refuses to start a new set under the name of an existing one", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const file = join(homeDir, "Еда.linka");
+    writeFileSync(file, "existing");
+
+    const failure = await storage.defaultToTemp("§§Еда.linka").catch((error: Error) => error);
+
+    expect(failure).instanceOf(Error);
+    expect((failure as Error).message).to.equal(NAME_TAKEN);
+    expect(readFileSync(file, "utf8")).to.equal("existing");
+  });
+
   it("accepts route-style paths when creating folders and temp sets", async () => {
     const homeDir = createHomeDir();
     const storage = await createStorage(homeDir);

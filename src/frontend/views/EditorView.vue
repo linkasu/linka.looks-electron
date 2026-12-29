@@ -1,6 +1,6 @@
 <template>
   <div ref="editorRef" fluid class="editor">
-    <new-file-dialog :show="newFileDialogShow" :disabled="ui_disabled" @text="newFileName" />
+    <new-file-dialog :show="newFileDialogShow" :disabled="ui_disabled" :create="newFileName" />
     <v-dialog v-model="deleteConfirmation" max-width="440" :persistent="ui_disabled">
       <v-card>
         <v-card-title>{{
@@ -408,6 +408,7 @@
 </template>
 
 <script lang="ts" setup>
+import { isNameTakenError, NAME_TAKEN } from "@/common/utils/storageName";
 import { computed, onMounted, ref, watch } from "vue";
 import { useLooksStore } from "@/frontend/store";
 import { useRoute } from "vue-router";
@@ -710,11 +711,14 @@ const failedSetName = ref("");
 const folder = computed(() => path.value.split("§").slice(0, -1).join("§"));
 let setToOpen = { name: "", open: async () => false };
 
-function newFileName(text: string) {
-  return openSet({
+async function newFileName(text: string): Promise<string | undefined> {
+  const error = await openSet({
     name: text,
     open: () => store.createSet(path.value.slice(0, -3) + text)
   });
+  if (!isNameTakenError(error)) return;
+  failedSetName.value = "";
+  return `${NAME_TAKEN}. Выберите другое имя.`;
 }
 
 function loadSet() {
@@ -727,17 +731,21 @@ function loadSet() {
   });
 }
 
-async function openSet(target = setToOpen) {
+/** Returns the error that kept the set closed, if there was one. */
+async function openSet(target = setToOpen): Promise<unknown> {
   setToOpen = target;
   failedSetName.value = "";
   let opened = false;
+  let failure: unknown;
   try {
     opened = await target.open();
   } catch (error) {
     console.error(error);
+    failure = error;
   }
   if (opened) page.value = 0;
   else failedSetName.value = target.name;
+  return failure;
 }
 
 function select(index: number) {

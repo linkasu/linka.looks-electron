@@ -1,5 +1,5 @@
 <template>
-  <v-dialog v-model="dialog" max-width="480" @show="dialog = true">
+  <v-dialog v-model="dialog" max-width="480" :persistent="busy" @show="dialog = true">
     <template v-if="buttonText || icon" #activator="{ props: activatorProps }">
       <v-btn
         v-bind="activatorProps"
@@ -23,7 +23,13 @@
       </v-card-title>
       <v-card-text>
         <v-form @submit.prevent="submit()">
-          <v-text-field v-model="text" :label="label" :rules="[isValid]" />
+          <v-text-field
+            v-model="text"
+            :label="label"
+            :rules="[isValid]"
+            :error-messages="actionError"
+            @update:model-value="actionError = ''"
+          />
           <slot />
         </v-form>
       </v-card-text>
@@ -31,12 +37,12 @@
         <v-btn
           color="primary"
           variant="flat"
-          :disabled="disabled || isValid(text) !== true"
+          :disabled="disabled || busy || isValid(text) !== true"
           @click="submit()"
         >
           {{ confirmText }}
         </v-btn>
-        <v-btn v-if="cancelText" @click="dialog = false">
+        <v-btn v-if="cancelText" :disabled="busy" @click="dialog = false">
           {{ cancelText }}
         </v-btn>
       </v-card-actions>
@@ -59,6 +65,8 @@ interface IInputDialogProps {
   buttonText?: string;
   icon?: string;
   cancelText?: string;
+  /** Runs instead of the confirm event. A returned message keeps the dialog open. */
+  action?: (text: string) => Promise<string | undefined>;
 }
 
 const props = withDefaults(defineProps<IInputDialogProps>(), {
@@ -73,6 +81,8 @@ const emit = defineEmits<{ (e: "confirm", payload: string): void; (e: "cancel"):
 const dialog = ref(false);
 const noCancel = ref(false);
 const text = ref("");
+const busy = ref(false);
+const actionError = ref("");
 
 watch(dialog, onDialog);
 watch(
@@ -86,17 +96,25 @@ function onDialog(v: boolean) {
     noCancel.value = false;
 
     text.value = "";
+    actionError.value = "";
   }
 }
 
 async function submit() {
-  if (props.disabled || isValid(text.value) !== true) {
+  if (props.disabled || busy.value || isValid(text.value) !== true) {
     return;
   }
+  if (props.action) {
+    busy.value = true;
+    try {
+      actionError.value = (await props.action(text.value)) ?? "";
+    } finally {
+      busy.value = false;
+    }
+    if (actionError.value) return;
+  } else emit("confirm", text.value);
+
   noCancel.value = true;
-
-  emit("confirm", text.value);
-
   dialog.value = false;
 }
 

@@ -250,7 +250,10 @@ export class CardsStorage extends ICloudStorage {
   }
 
   async defaultToTemp(path: string): Promise<string> {
-    assertValidStorageName(basename(this.checkPath(path)));
+    const target = this.checkPath(path);
+    assertValidStorageName(basename(target));
+    // The first save would silently replace a set with the same name.
+    if (existsSync(target)) throw new Error(NAME_TAKEN);
     const tmp = await this.getTmpFilename(path);
     const config: ConfigFile = {
       withoutSpace: false,

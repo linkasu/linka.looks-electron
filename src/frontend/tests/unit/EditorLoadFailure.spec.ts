@@ -1,8 +1,9 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createLooksTestContext } from "./helpers/looksStore";
 import EditorView from "@/frontend/views/EditorView.vue";
 import EditorAppbar from "@/frontend/views/EditorView.appbar.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
+import { NAME_TAKEN } from "@/common/utils/storageName";
 import { normalizeConfigFile, type ConfigFile } from "@/common/interfaces/ConfigFile";
 
 const route = vi.hoisted(() => ({ params: { path: "" } }));
@@ -31,7 +32,11 @@ async function openAfterAnotherSet(path: string) {
   const global = {
     plugins: [pinia],
     stubs: {
-      NewFileDialog: { name: "NewFileDialog", template: "<i class='new-file' />", emits: ["text"] },
+      NewFileDialog: {
+        name: "NewFileDialog",
+        template: "<i class='new-file' />",
+        props: ["create"]
+      },
       CreateFromTextDialog: true,
       PictureBankDialog: true,
       TTSDialog: true,
@@ -65,6 +70,10 @@ async function openAfterAnotherSet(path: string) {
     return { appbar, editor: mount(EditorView, { global }) };
   };
   return { store, copy, read, mountEditor };
+}
+
+function newSet(editor: VueWrapper, name: string): Promise<string | undefined> {
+  return editor.getComponent({ name: "NewFileDialog" }).props("create")(name);
 }
 
 describe("Editor when a set cannot be opened", () => {
@@ -123,6 +132,23 @@ describe("Editor when a set cannot be opened", () => {
     appbar.unmount();
   });
 
+  it("asks for another name when the name of a new set is taken", async () => {
+    const { store, read, mountEditor } = await openAfterAnotherSet("§§new");
+    vi.spyOn(storageService, "defaultToTemp")
+      .mockRejectedValueOnce(new Error(`Error invoking remote method: Error: ${NAME_TAKEN}`))
+      .mockResolvedValueOnce("new.tmp");
+    const { appbar, editor } = mountEditor();
+    expect(await newSet(editor, "Еда")).toBe(`${NAME_TAKEN}. Выберите другое имя.`);
+    await flushPromises();
+    expect(editor.find("[role='alert']").exists()).toBe(false);
+    expect(store.editor.current).toBe("");
+    read.mockResolvedValueOnce(config("Пусто")!);
+    expect(await newSet(editor, "Еда 2")).toBeUndefined();
+    expect(store.editor.current).toBe("§§Еда 2.linka");
+    editor.unmount();
+    appbar.unmount();
+  });
+
   it("reports a new set that could not be created and retries under the same name", async () => {
     const { store, read, mountEditor } = await openAfterAnotherSet("§§new");
     const create = vi
@@ -130,7 +156,7 @@ describe("Editor when a set cannot be opened", () => {
       .mockRejectedValueOnce(new Error("disk full"))
       .mockResolvedValueOnce("new.tmp");
     const { appbar, editor } = mountEditor();
-    editor.getComponent({ name: "NewFileDialog" }).vm.$emit("text", "Новый");
+    expect(await newSet(editor, "Новый")).toBeUndefined();
     await flushPromises();
     expect(editor.get("[role='alert']").text()).toContain("Не удалось открыть набор «Новый»");
     read.mockResolvedValueOnce(config("Пусто")!);
