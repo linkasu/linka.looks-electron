@@ -1,0 +1,321 @@
+name: Delay 151 dependency generator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/delay151-generator.yml
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    if: >-
+      github.repository == 'linkasu/linka.looks-electron' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.number == 151 &&
+      github.event.pull_request.head.ref == 'dependabot/npm_and_yarn/delay-7.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASELINE: dcb9c322811a9298d86c9ba9f6f1db5573252bef
+      ORIGINAL_HEAD: ed1c4818b7d574749fe9806aeefb81068996948a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assert source and prepare exclusive baseline prefix
+        id: source
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_REPOSITORY: ${{ github.repository }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          test "$EVENT_NAME" = "pull_request"
+          test "$EVENT_REPOSITORY" = "linkasu/linka.looks-electron"
+          test "$HEAD_REPOSITORY" = "$EVENT_REPOSITORY"
+          test "$HEAD_REF" = "dependabot/npm_and_yarn/delay-7.0.0"
+          test "$BASE_REF" = "main"
+          test "$PR_NUMBER" = "151"
+          test "$(git rev-parse HEAD)" = "$EVENT_HEAD"
+          git merge-base --is-ancestor "$BASELINE" HEAD
+          git merge-base --is-ancestor "$ORIGINAL_HEAD" HEAD
+          test -z "$(git status --porcelain)"
+          owned="$(mktemp -d "$RUNNER_TEMP/delay151-generator.XXXXXX")"
+          mkdir "$owned/prefix" "$owned/artifacts" "$owned/config"
+          for name in package.json package-lock.json .npmrc; do
+            test "$(git ls-tree "$BASELINE" -- "$name" | cut -d ' ' -f1)" = "100644"
+            git show "$BASELINE:$name" > "$owned/prefix/$name"
+          done
+          export OWNED="$owned"
+          python3 <<'PY'
+          import os
+          from pathlib import Path
+          if any(key.lower().startswith("npm_config_") for key in os.environ):
+              raise SystemExit("Unexpected runner npm environment; stop without printing it")
+          if any(os.environ.get(key) for key in ["NODE_AUTH_TOKEN", "NPM_TOKEN"]):
+              raise SystemExit("Unexpected registry credentials; stop without printing them")
+          prefix = Path(os.environ["OWNED"]) / "prefix"
+          expected = (
+              b"# Reproducible file-dependency resolution for the published Electron integration TGZ.\n"
+              b"install-links=true\n"
+          )
+          if (prefix / ".npmrc").read_bytes() != expected:
+              raise SystemExit("Unexpected baseline npm configuration; stop without printing it")
+          PY
+          # Empty owned user/global configs keep credentials and runner policy out of resolution.
+          touch "$owned/config/user.npmrc" "$owned/config/global.npmrc"
+          echo "NPM_CONFIG_USERCONFIG=$owned/config/user.npmrc" >> "$GITHUB_ENV"
+          echo "NPM_CONFIG_GLOBALCONFIG=$owned/config/global.npmrc" >> "$GITHUB_ENV"
+          echo "owned=$owned" >> "$GITHUB_OUTPUT"
+          echo "prefix=$owned/prefix" >> "$GITHUB_OUTPUT"
+          echo "artifacts=$owned/artifacts" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          echo "package=$(sha256sum "$owned/prefix/package.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "lock=$(sha256sum "$owned/prefix/package-lock.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "npmrc=$(sha256sum "$owned/prefix/.npmrc" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-app
+        with:
+          working-directory: ${{ steps.source.outputs.prefix }}
+      - name: Assert supported toolchain and normal resolver
+        shell: bash
+        working-directory: ${{ steps.source.outputs.prefix }}
+        run: |
+          test "$(node --version)" = "v22.22.2"
+          test "$(npm --version)" = "10.9.7"
+          test "$(npm config get force)" = "false"
+          test "$(npm config get legacy-peer-deps)" = "false"
+          test "$(npm config get install-links)" = "true"
+          test "$(npm config get registry)" = "https://registry.npmjs.org/"
+      - name: Generate supported delay 7 manifests in disposable prefix only
+        id: generate
+        shell: bash
+        working-directory: ${{ steps.source.outputs.prefix }}
+        run: |
+          npm install delay@7.0.0 --ignore-scripts --no-audit --fund=false
+          echo "package=$(sha256sum package.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "lock=$(sha256sum package-lock.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Reproduce generated lock with a clean install
+        id: ci
+        working-directory: ${{ steps.source.outputs.prefix }}
+        run: npm ci --ignore-scripts --no-audit --fund=false
+      - name: Require a valid complete dependency tree
+        id: ls
+        shell: bash
+        working-directory: ${{ steps.source.outputs.prefix }}
+        env:
+          ARTIFACTS: ${{ steps.source.outputs.artifacts }}
+        run: npm ls --all --json > "$ARTIFACTS/npm-ls.json"
+      - name: Assert immutable source and record complete public generation evidence
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SOURCE_HEAD: ${{ steps.source.outputs.head }}
+          SOURCE_TREE: ${{ steps.source.outputs.tree }}
+          OWNED: ${{ steps.source.outputs.owned }}
+          PREFIX: ${{ steps.source.outputs.prefix }}
+          ARTIFACTS: ${{ steps.source.outputs.artifacts }}
+          BASELINE_PACKAGE_SHA: ${{ steps.source.outputs.package }}
+          BASELINE_LOCK_SHA: ${{ steps.source.outputs.lock }}
+          BASELINE_NPMRC_SHA: ${{ steps.source.outputs.npmrc }}
+          GENERATED_PACKAGE_SHA: ${{ steps.generate.outputs.package }}
+          GENERATED_LOCK_SHA: ${{ steps.generate.outputs.lock }}
+          GENERATE_OUTCOME: ${{ steps.generate.outcome }}
+          CI_OUTCOME: ${{ steps.ci.outcome }}
+          LS_OUTCOME: ${{ steps.ls.outcome }}
+        run: |
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const { createHash } = require("node:crypto");
+          const { execFileSync } = require("node:child_process");
+          const { isDeepStrictEqual } = require("node:util");
+          const env = process.env;
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+          const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+          const baselineBytes = (name) =>
+            execFileSync("git", ["show", `${env.BASELINE}:${name}`]);
+          const read = (name) => fs.readFileSync(path.join(env.PREFIX, name));
+          const json = (bytes) => JSON.parse(bytes.toString("utf8"));
+          const assertSource = () => {
+            assert.equal(git("rev-parse", "HEAD"), env.SOURCE_HEAD);
+            assert.equal(git("rev-parse", "HEAD^{tree}"), env.SOURCE_TREE);
+            assert.equal(git("status", "--porcelain", "--untracked-files=no"), "");
+            assert.equal(git("diff", "--cached", "--name-only"), "");
+            assert.equal(fs.existsSync("node_modules"), false);
+          };
+          assert.equal(env.EVENT_REPOSITORY, "linkasu/linka.looks-electron");
+          assert.equal(env.PR_NUMBER, "151");
+          assert.equal(env.SOURCE_HEAD, env.EVENT_HEAD);
+          assertSource();
+          git("merge-base", "--is-ancestor", env.BASELINE, "HEAD");
+          git("merge-base", "--is-ancestor", env.ORIGINAL_HEAD, "HEAD");
+          const owned = fs.realpathSync(env.OWNED);
+          assert.equal(path.dirname(owned), fs.realpathSync(env.RUNNER_TEMP));
+          assert.ok(path.basename(owned).startsWith("delay151-generator."));
+          assert.equal(fs.realpathSync(env.PREFIX), path.join(owned, "prefix"));
+          assert.equal(fs.realpathSync(env.ARTIFACTS), path.join(owned, "artifacts"));
+          assert.equal(process.version, "v22.22.2");
+          const npm = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
+          assert.equal(npm, "10.9.7");
+          for (const outcome of [env.GENERATE_OUTCOME, env.CI_OUTCOME, env.LS_OUTCOME]) {
+            assert.equal(outcome, "success");
+          }
+          const baselineSha256 = {
+            "package.json": env.BASELINE_PACKAGE_SHA,
+            "package-lock.json": env.BASELINE_LOCK_SHA,
+            ".npmrc": env.BASELINE_NPMRC_SHA
+          };
+          for (const [name, expected] of Object.entries(baselineSha256)) {
+            assert.equal(hash(baselineBytes(name)), expected, name);
+          }
+          assert.equal(hash(read(".npmrc")), env.BASELINE_NPMRC_SHA);
+          const baseline = json(baselineBytes("package.json"));
+          const baselineLock = json(baselineBytes("package-lock.json"));
+          const manifest = json(read("package.json"));
+          const lock = json(read("package-lock.json"));
+          const expected = structuredClone(baseline);
+          assert.equal(expected.dependencies.delay, "^5.0.0");
+          expected.dependencies.delay = "^7.0.0";
+          assert.deepEqual(manifest, expected);
+          const expectedRoot = structuredClone(baselineLock.packages[""]);
+          expectedRoot.dependencies.delay = "^7.0.0";
+          assert.deepEqual(lock.packages[""], expectedRoot);
+          assert.equal(lock.lockfileVersion, baselineLock.lockfileVersion);
+          const withoutRecords = ({ packages, dependencies, ...metadata }) => metadata;
+          assert.deepEqual(withoutRecords(lock), withoutRecords(baselineLock));
+          const installed = {};
+          const protectedNames = [
+            "node-gyp", "node-gyp-build", "pinia", "vue", "typescript", "uuid",
+            "electron-devtools-installer", "electron", "electron-builder",
+            "@linkasu/tobii-electron", "eyelog", "pictures.bank-api"
+          ];
+          for (const name of ["delay", ...protectedNames]) {
+            const key = `node_modules/${name}`;
+            const record = lock.packages[key];
+            assert.ok(record, name);
+            const actual = json(read(`${key}/package.json`));
+            assert.equal(actual.version, record.version, name);
+            installed[name] = actual.version;
+          }
+          for (const key of new Set([
+            ...Object.keys(baselineLock.packages), ...Object.keys(lock.packages)
+          ])) {
+            if (protectedNames.some((name) =>
+              key === `node_modules/${name}` || key.startsWith(`node_modules/${name}/`)
+            )) {
+              assert.equal(
+                JSON.stringify(lock.packages[key]),
+                JSON.stringify(baselineLock.packages[key]),
+                key
+              );
+            }
+          }
+          for (const name of protectedNames) {
+            assert.equal(
+              JSON.stringify(lock.dependencies?.[name]),
+              JSON.stringify(baselineLock.dependencies?.[name]),
+              name
+            );
+          }
+          const delay = json(read("node_modules/delay/package.json"));
+          assert.equal(installed.delay, "7.0.0");
+          assert.equal(delay.type, "module");
+          assert.deepEqual(delay.exports, { types: "./index.d.ts", default: "./index.js" });
+          assert.deepEqual(delay.engines, { node: ">=20" });
+          const runtimeDependencies = { "random-int": "^3.1.0", "unlimited-timeout": "^0.1.0" };
+          assert.deepEqual(delay.dependencies, runtimeDependencies);
+          assert.deepEqual(lock.packages["node_modules/delay"].dependencies, runtimeDependencies);
+          assert.deepEqual(lock.packages["node_modules/delay"].engines, delay.engines);
+          assert.equal(lock.dependencies.delay.version, delay.version);
+          assert.deepEqual(lock.dependencies.delay.requires, runtimeDependencies);
+          for (const name of Object.keys(runtimeDependencies)) {
+            const actual = json(read(`node_modules/${name}/package.json`));
+            assert.equal(actual.version, lock.packages[`node_modules/${name}`].version, name);
+            installed[name] = actual.version;
+          }
+          const changedRecords = (before = {}, after = {}) => {
+            const changes = [];
+            for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+              if (!isDeepStrictEqual(before[key], after[key])) {
+                changes.push({ path: key, before: before[key] ?? null, after: after[key] ?? null });
+              }
+            }
+            return changes;
+          };
+          const changedPackages = changedRecords(baselineLock.packages, lock.packages);
+          const legacyRecords = (dependencies = {}, prefix = "", records = {}) => {
+            for (const [name, record] of Object.entries(dependencies)) {
+              const key = `${prefix}${name}`;
+              records[key] = record;
+              legacyRecords(record.dependencies, `${key}/dependencies/`, records);
+            }
+            return records;
+          };
+          const changedLegacyDependencies = changedRecords(
+            legacyRecords(baselineLock.dependencies), legacyRecords(lock.dependencies)
+          );
+          assert.ok(changedPackages.some((record) => record.path === "node_modules/delay"));
+          const sha256 = {
+            "package.json": hash(read("package.json")),
+            "package-lock.json": hash(read("package-lock.json"))
+          };
+          assert.equal(sha256["package.json"], env.GENERATED_PACKAGE_SHA);
+          assert.equal(sha256["package-lock.json"], env.GENERATED_LOCK_SHA);
+          const npmLs = json(fs.readFileSync(path.join(env.ARTIFACTS, "npm-ls.json")));
+          assert.equal(npmLs.problems, undefined);
+          const metadata = {
+            purpose: "supported delay 7 generation only; no app import or runtime qualification",
+            repository: env.EVENT_REPOSITORY,
+            pullRequest: Number(env.PR_NUMBER),
+            eventHead: env.EVENT_HEAD,
+            sourceHead: env.SOURCE_HEAD,
+            sourceTree: env.SOURCE_TREE,
+            baselineHead: env.BASELINE,
+            baselineTree: git("rev-parse", `${env.BASELINE}^{tree}`),
+            originalHead: env.ORIGINAL_HEAD,
+            prefix: env.PREFIX,
+            baselineSha256,
+            sha256,
+            node: process.version,
+            npm,
+            installed,
+            generation: env.GENERATE_OUTCOME,
+            cleanInstall: env.CI_OUTCOME,
+            npmLsAll: env.LS_OUTCOME,
+            trackedSourceUnchanged: true,
+            changedPackages,
+            changedLegacyDependencies
+          };
+          for (const name of ["package.json", "package-lock.json"]) {
+            fs.copyFileSync(path.join(env.PREFIX, name), path.join(env.ARTIFACTS, name),
+              fs.constants.COPYFILE_EXCL);
+          }
+          fs.writeFileSync(path.join(env.ARTIFACTS, "metadata.json"),
+            JSON.stringify(metadata, null, 2) + "\n", { flag: "wx" });
+          assert.deepEqual(fs.readdirSync(env.ARTIFACTS).sort(),
+            ["metadata.json", "npm-ls.json", "package-lock.json", "package.json"]);
+          assertSource();
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: delay151-generator-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ steps.source.outputs.artifacts }}/package.json
+            ${{ steps.source.outputs.artifacts }}/package-lock.json
+            ${{ steps.source.outputs.artifacts }}/metadata.json
+            ${{ steps.source.outputs.artifacts }}/npm-ls.json
+          if-no-files-found: error
+          retention-days: 3
