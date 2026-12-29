@@ -355,10 +355,20 @@ export class CardsStorage extends ICloudStorage {
     try {
       await zip.writeZipPromise(staged);
       openLinkaZip(staged);
-      if (createOnly) await link(staged, location);
+      if (createOnly) await this.createFile(staged, location);
       else await rename(staged, location);
     } finally {
       await rm(staged, { force: true });
+    }
+  }
+
+  private async createFile(staged: string, location: string): Promise<void> {
+    try {
+      await link(staged, location);
+    } catch {
+      this.assertTargetFree(staged, location);
+      // Some disks, such as exFAT, have no hard links.
+      await rename(staged, location);
     }
   }
 

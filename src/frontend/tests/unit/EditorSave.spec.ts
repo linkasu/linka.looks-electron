@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createLooksTestContext } from "./helpers/looksStore";
 import { computed } from "vue";
 import EditorAppbar from "@/frontend/views/EditorView.appbar.vue";
+import { NAME_TAKEN } from "@/common/utils/storageName";
 import SaveButton from "@/frontend/components/EditorView/SaveButton.vue";
 import ExitButton from "@/frontend/components/EditorView/ExitButton.vue";
 import { ipcRenderer } from "electron";
@@ -305,6 +306,16 @@ describe("Editor save commands", () => {
     await saveCopy.trigger("click");
     await flushPromises();
     expect(saveAs.mock.calls[0][0]).toBe("manual.linka");
+  });
+
+  it("explains that the name is taken", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { wrapper, saveAs } = mountAppbar(undefined, true);
+    saveAs.mockRejectedValueOnce(new Error(`Error invoking remote method: ${NAME_TAKEN}`));
+    wrapper.getComponent(SaveButton).vm.$emit("saveAs", "set.linka");
+    await flushPromises();
+    expect(wrapper.text()).toContain(`${NAME_TAKEN}. Сохраните копию под другим именем.`);
+    errorLog.mockRestore();
   });
 
   it("reports a refused copy without navigating, changing paths or clearing original dirty state", async () => {

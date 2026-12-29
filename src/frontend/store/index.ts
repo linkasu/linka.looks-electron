@@ -74,6 +74,7 @@ export const useLooksStore = defineStore("looks", () => {
     editor: {
       current: "",
       temp: "",
+      isNew: false,
       pages: [createEditorPage()],
       page: 0,
       quizAutoNext: true,
@@ -93,11 +94,13 @@ export const useLooksStore = defineStore("looks", () => {
       serializeEditorConfig(buildEditorConfig(state)) !== state.editor.cleanSnapshot
   );
 
+  /** Page ids come from the file, so one may be called "constructor". */
+  function hiddenOn(pageId: string) {
+    return Object.hasOwn(state.editor.hidden, pageId) ? state.editor.hidden[pageId] : undefined;
+  }
+
   const hiddenCardCount = computed(() =>
-    state.editor.pages.reduce(
-      (total, page) => total + countHiddenCards(state.editor.hidden[page.id]),
-      0
-    )
+    state.editor.pages.reduce((total, page) => total + countHiddenCards(hiddenOn(page.id)), 0)
   );
 
   function initializeSettings(): void {
@@ -264,11 +267,12 @@ export const useLooksStore = defineStore("looks", () => {
     return state.setLoadRevision;
   }
 
-  function applyEditor(current: string, temp: string, config: ConfigFile): void {
+  function applyEditor(current: string, temp: string, config: ConfigFile, isNew = false): void {
     const previousTemp = state.editor.temp;
     const editor = {
       current,
       temp,
+      isNew,
       pages: config.pages ?? [createEditorPage()],
       description: config.description,
       isWithoutSpace: !!config.withoutSpace,
@@ -299,12 +303,17 @@ export const useLooksStore = defineStore("looks", () => {
     applyEditor("", "", { ...buildEditorConfig(state), pages: [createEditorPage()] });
   }
 
-  async function readEditor(current: string, temp: string, owner: number): Promise<boolean> {
+  async function readEditor(
+    current: string,
+    temp: string,
+    owner: number,
+    isNew = false
+  ): Promise<boolean> {
     try {
       if (owner !== state.setLoadRevision) return false;
       const config = normalizeConfigFile(await storageService.getConfigFile(temp));
       if (owner !== state.setLoadRevision || !config) return false;
-      applyEditor(current, temp, config);
+      applyEditor(current, temp, config, isNew);
       return true;
     } catch (error) {
       if (owner !== state.setLoadRevision) return false;
@@ -319,7 +328,7 @@ export const useLooksStore = defineStore("looks", () => {
     const current = file + ".linka";
     try {
       const temp = await storageService.defaultToTemp(current);
-      return await readEditor(current, temp, owner);
+      return await readEditor(current, temp, owner, true);
     } catch (error) {
       if (owner !== state.setLoadRevision) return false;
       throw error;
@@ -359,7 +368,7 @@ export const useLooksStore = defineStore("looks", () => {
       state.explorer.page = keepPage
         ? clampPageIndex(state.explorer.page, config.pages?.length ?? 0)
         : 0;
-      state.ui.outputLine = !config.directSet;
+      if (!keepPage) state.ui.outputLine = !config.directSet;
       return true;
     } catch (error) {
       if (owner !== state.setLoadRevision) return false;
@@ -384,11 +393,12 @@ export const useLooksStore = defineStore("looks", () => {
     // A set merged with its own copy has pages with equal ids; hidden cards need a unique one.
     if (pages.some((other, position) => position !== index && other.id === page.id))
       page = { ...page, id: uuid() };
-    const resized = resizePage(page, state.editor.hidden[page.id], patch);
+    const resized = resizePage(page, hiddenOn(page.id), patch);
     pages[index] = resized.page;
-    const hidden = { ...state.editor.hidden };
-    if (resized.hidden) hidden[page.id] = resized.hidden;
-    else delete hidden[page.id];
+    const others = Object.entries(state.editor.hidden).filter(([id]) => id !== page.id);
+    const hidden = Object.fromEntries(
+      resized.hidden ? [...others, [page.id, resized.hidden]] : others
+    );
     updateEditor({ pages, hidden });
   }
 
@@ -430,9 +440,11 @@ export const useLooksStore = defineStore("looks", () => {
     const config = buildEditorConfig(state);
     const snapshot = serializeEditorConfig(config);
     const count = countBucket(config.pages ?? []);
-    const { current, temp } = state.editor;
+    const { current, temp, isNew } = state.editor;
     const owner = state.setLoadRevision;
-    await storageService.saveSet(temp, current, config);
+    if (isNew) await storageService.saveSet(temp, current, config, true);
+    else await storageService.saveSet(temp, current, config);
+    if (temp === state.editor.temp) state.editor.isNew = false;
     if (
       owner === state.setLoadRevision &&
       current === state.editor.current &&
@@ -464,6 +476,8 @@ export const useLooksStore = defineStore("looks", () => {
       const file = state.editor.current;
       if (file && !(await loadExplorer({ file, owner: invalidateSetLoad(), keepPage: true })))
         return false;
+      // Neither are changes made while the explorer was being refreshed.
+      if (editorHasChanges.value) return false;
     }
     updateLayoutSettings({ isOpened: false });
     return true;

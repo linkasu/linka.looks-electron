@@ -17,7 +17,11 @@
     />
     <hidden-cards-dialog ref="hiddenCards" />
     <v-snackbar v-model="saveError" :timeout="5000">
-      Не удалось сохранить набор
+      {{
+        nameTaken
+          ? `${NAME_TAKEN}. Сохраните копию под другим именем.`
+          : "Не удалось сохранить набор"
+      }}
       <template #actions>
         <v-btn variant="text" @click="saveError = false"> Закрыть </v-btn>
       </template>
@@ -36,6 +40,7 @@
 import { computed, onUnmounted, ref } from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { useLooksStore } from "@/frontend/store";
+import { isNameTakenError, NAME_TAKEN } from "@/common/utils/storageName";
 import { confirmLeave, trackUnsavedChanges } from "@/frontend/utils/unsavedChanges";
 
 import SaveButton from "@/frontend/components/EditorView/SaveButton.vue";
@@ -47,6 +52,7 @@ import NotesButton from "@/frontend/components/SetExplorer/NotesButton.vue";
 const router = useRouter();
 const store = useLooksStore();
 const saveError = ref(false);
+const nameTaken = ref(false);
 const saveSuccess = ref(false);
 const savedWithChanges = ref(false);
 
@@ -86,6 +92,7 @@ async function save(exit = false) {
     else saveSuccess.value = true;
   } catch (error) {
     console.error(error);
+    nameTaken.value = isNameTakenError(error);
     saveError.value = true;
   } finally {
     saving.value = false;
@@ -109,6 +116,7 @@ async function saveAs(title: string) {
     }
   } catch (error) {
     console.error(error);
+    nameTaken.value = isNameTakenError(error);
     saveError.value = true;
   } finally {
     saving.value = false;

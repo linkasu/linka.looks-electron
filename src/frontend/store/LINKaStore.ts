@@ -59,6 +59,8 @@ export interface LINKaStore {
   editor: {
     current: string;
     temp: string;
+    /** The set has no file yet, so its first save must not replace somebody else's. */
+    isNew: boolean;
     pages: SetPage[];
     page: number;
     quizAutoNext: boolean;

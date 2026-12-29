@@ -238,6 +238,50 @@ describe("store", () => {
     expect(store.editor.pages[0].cards[0].title).to.equal("one");
   });
 
+  it("only creates the file on the first save of a new set", async () => {
+    storage.defaultToTemp.mockResolvedValue("new.tmp");
+    storage.copyToTemp.mockResolvedValue("old.tmp");
+    storage.getConfigFile.mockResolvedValue({ version: CURRENT_SET_VERSION, pages: [] });
+    await store.createSet("new");
+    storage.saveSet.mockRejectedValueOnce(new Error("taken"));
+    await store.saveEditor().catch(() => undefined);
+    await store.saveEditor();
+    await store.saveEditor();
+    await store.createSet("another");
+    await store.loadEditor("old.linka");
+    await store.saveEditor();
+    expect(storage.saveSet.mock.calls.map((call) => !!call[3])).to.deep.equal([
+      true,
+      true,
+      false,
+      false
+    ]);
+  });
+
+  it("counts hidden cards on a page named like an object property", async () => {
+    storage.copyToTemp.mockResolvedValue("odd.tmp");
+    const cards = [1, 2].map((n) => ({ id: "toString" + n, cardType: CardType.AudioCard }));
+    storage.getConfigFile.mockResolvedValue({
+      version: CURRENT_SET_VERSION,
+      pages: ["constructor", "__proto__"].map((id) => ({
+        id,
+        mode: "standard",
+        columns: 2,
+        rows: 1,
+        cards
+      }))
+    });
+    await store.loadEditor("odd.linka");
+    expect(store.hiddenCardCount).to.equal(0);
+    store.resizeEditorPage(0, { columns: 1 });
+    store.resizeEditorPage(1, { columns: 1 });
+    expect(store.hiddenCardCount).to.equal(2);
+    store.resizeEditorPage(0, { columns: 2 });
+    store.resizeEditorPage(1, { columns: 2 });
+    expect(store.hiddenCardCount).to.equal(0);
+    expect(store.editor.pages.map((page) => page.cards.length)).to.deep.equal([2, 2]);
+  });
+
   it("opens existing editor file through temp copy", async () => {
     storage.copyToTemp.mockResolvedValue("tmp-copy.linka");
     storage.getConfigFile.mockResolvedValue({
@@ -869,6 +913,22 @@ describe("store", () => {
       expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
       expect(store.layoutSettings.isOpened).to.equal(true);
       expect(store.editor.pages[1].cards).to.have.length(5);
+    });
+
+    it("stays open when the set changes while the explorer is refreshed", async () => {
+      storage.getConfigFile.mockImplementationOnce(async () => {
+        store.resizeEditorPage(1, { columns: 4 });
+        return storage.saveSet.mock.calls[0][2];
+      });
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+      expect(store.editorHasChanges).to.equal(true);
+    });
+
+    it.each([true, false])("keeps the output line switched to %s", async (outputLine) => {
+      store.updateUI({ outputLine });
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(true);
+      expect(store.ui.outputLine).to.equal(outputLine);
     });
 
     it("does not reload the old set after navigation", async () => {

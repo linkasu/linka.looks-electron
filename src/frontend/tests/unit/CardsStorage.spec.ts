@@ -477,6 +477,41 @@ describe("CardsStorage", () => {
     expect(readFileSync(file, "utf8")).to.equal("existing");
   });
 
+  it("does not overwrite a set that appeared before the first save", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const file = join(homeDir, "Еда.linka");
+    const temp = await storage.defaultToTemp("§§Еда.linka");
+    writeFileSync(file, "imported");
+    const failure = await storage
+      .saveSet(temp, "§§Еда.linka", baseConfig(), true)
+      .catch((error: Error) => error);
+    expect((failure as Error).message).to.equal(NAME_TAKEN);
+    expect(readFileSync(file, "utf8")).to.equal("imported");
+    expect(readdirSync(homeDir).filter((name) => name.endsWith(".tmp"))).to.deep.equal([]);
+  });
+
+  it("creates a set on a disk without hard links, still without overwriting", async () => {
+    const homeDir = createHomeDir();
+    vi.doMock("fs/promises", async (original) => ({
+      ...(await original<typeof import("fs/promises")>()),
+      link: async () => {
+        throw Object.assign(new Error("not supported"), { code: "ENOTSUP" });
+      }
+    }));
+    try {
+      const storage = await createStorage(homeDir);
+      const temp = await storage.defaultToTemp("§§Еда.linka");
+      await storage.saveSet(temp, "§§Еда.linka", baseConfig(), true);
+      const file = join(homeDir, "Еда.linka");
+      expect(readConfig(file).version).to.equal(CURRENT_SET_VERSION);
+      await expectRejected(storage.saveSet(temp, "§§Еда.linka", baseConfig(), true));
+      expect(existsSync(file)).to.equal(true);
+    } finally {
+      vi.doUnmock("fs/promises");
+    }
+  });
+
   it("accepts route-style paths when creating folders and temp sets", async () => {
     const homeDir = createHomeDir();
     const storage = await createStorage(homeDir);
