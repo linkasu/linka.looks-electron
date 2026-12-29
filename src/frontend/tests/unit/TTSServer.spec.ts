@@ -30,7 +30,7 @@ describe("tts function", () => {
       expect(post.mock.calls[0]).to.deep.equal([
         "https://tts.linka.su/tts",
         { text: "hello", voice: "alena" },
-        { responseType: "arraybuffer" }
+        { responseType: "arraybuffer", timeout: 10_000 }
       ]);
       expect(buffer).instanceOf(Buffer);
       expect([...buffer]).to.deep.equal([1, 2, 3]);

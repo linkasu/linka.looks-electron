@@ -240,7 +240,7 @@ describe("InstallationTokenTts", () => {
       expect(post).toHaveBeenLastCalledWith(
         "https://tts.linka.su/tts",
         { text: "hello", voice: "john" },
-        { responseType: "arraybuffer" }
+        { responseType: "arraybuffer", timeout: 10_000 }
       );
     }
   );
@@ -294,7 +294,7 @@ describe("InstallationTokenTts", () => {
       expect(post).toHaveBeenLastCalledWith(
         "https://tts.linka.su/tts",
         { text: "hello", voice: "john" },
-        { responseType: "arraybuffer" }
+        { responseType: "arraybuffer", timeout: 10_000 }
       );
     }
   );
