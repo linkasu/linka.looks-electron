@@ -5,6 +5,7 @@ import { reactive } from "vue";
 import SetExplorer from "@/frontend/views/SetExplorerView.vue";
 import SetGrid from "@/frontend/components/SetGrid.vue";
 import CategoryGrid from "@/frontend/components/CategoryGrid.vue";
+import OutputLine from "@/frontend/components/OutputLine.vue";
 import QuizOutputLine from "@/frontend/components/QuizOutputLine.vue";
 import MatchOutputLine from "@/frontend/components/MatchOutputLine.vue";
 import LayoutSettingsPanel from "@/frontend/components/LayoutSettingsPanel.vue";
@@ -653,6 +654,72 @@ it("marks only direct user speech, not exercise feedback, as an utterance", asyn
   await flushPromises();
   expect(audio.playCards).toHaveBeenCalledExactlyOnceWith("§quiz.linka", [right], true, "direct");
   expect(audio.forcePlayText).not.toHaveBeenCalled();
+  wrapper.unmount();
+});
+
+async function mountDirectSet() {
+  const { wrapper, store } = await mountSet({
+    version: "3.0",
+    withoutSpace: false,
+    pages: [{ id: "direct", mode: "standard", rows: 1, columns: 2, cards: [right, wrong] }]
+  });
+  store.ui.outputLine = false;
+  await flushPromises();
+  const select = (card: Card) => wrapper.getComponent(SetGrid).vm.$emit("card", card, 0);
+  return { wrapper, store, select };
+}
+
+it.each(["finishes", "fails"])(
+  "ignores other cards until the spoken card %s, keeping gaze targets in place",
+  async (end) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { wrapper, select } = await mountDirectSet();
+    let settle!: () => void;
+    audio.playCards.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = end === "fails" ? () => reject(new Error("unavailable")) : resolve;
+        })
+    );
+    select(right);
+    select(wrong);
+    select(right);
+    await flushPromises();
+    expect(audio.playCards).toHaveBeenCalledOnce();
+    // Re-enabled buttons restart dwell, so a resting gaze would repeat the phrase forever.
+    expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(false);
+
+    settle();
+    await flushPromises();
+    select(wrong);
+    expect(audio.playCards).toHaveBeenCalledTimes(2);
+    expect(audio.playCards).toHaveBeenLastCalledWith("§quiz.linka", [wrong], true, "direct");
+    wrapper.unmount();
+  }
+);
+
+it("still collects cards in the output line while a card is spoken", async () => {
+  const { wrapper, store, select } = await mountDirectSet();
+  audio.playCards.mockReturnValueOnce(new Promise(() => {}));
+  select(right);
+  store.ui.outputLine = true;
+  await flushPromises();
+  select(wrong);
+  await flushPromises();
+  expect(wrapper.getComponent(OutputLine).props("cards")).toEqual([wrong]);
+  wrapper.unmount();
+});
+
+it("does not hold cards of the next set for speech from the previous one", async () => {
+  const { wrapper, store, select } = await mountDirectSet();
+  audio.playCards.mockReturnValueOnce(new Promise(() => {}));
+  select(right);
+  route.params.path = "§next.linka";
+  await flushPromises();
+  store.ui.outputLine = false;
+  await flushPromises();
+  select(wrong);
+  expect(audio.playCards).toHaveBeenLastCalledWith("§next.linka", [wrong], true, "direct");
   wrapper.unmount();
 });
 
