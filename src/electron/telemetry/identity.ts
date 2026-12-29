@@ -25,6 +25,7 @@ export class LooksIdentityClient {
   private identity?: Identity;
   private loaded = false;
   private unavailable = false;
+  private pendingAccess?: Promise<Identity>;
 
   constructor(
     private readonly options: {
@@ -37,7 +38,18 @@ export class LooksIdentityClient {
     this.path = join(options.directory, "installation-v2.json");
   }
 
-  async getAccess(request: IdentityRequest): Promise<Identity> {
+  /**
+   * Events sent at the same time share one request. Otherwise the second one does not see
+   * the identity that is still being read and registers another installation.
+   */
+  getAccess(request: IdentityRequest): Promise<Identity> {
+    this.pendingAccess ??= this.requestAccess(request).finally(() => {
+      this.pendingAccess = undefined;
+    });
+    return this.pendingAccess;
+  }
+
+  private async requestAccess(request: IdentityRequest): Promise<Identity> {
     await this.load();
     if (this.unavailable) throw new Error("stored installation credential is unavailable");
     if (!this.identity) {
@@ -80,6 +92,8 @@ export class LooksIdentityClient {
   }
 
   async deny(request: IdentityRequest): Promise<boolean> {
+    // An installation that is being registered right now has to be denied too.
+    await this.pendingAccess?.catch(() => undefined);
     await this.load();
     if (this.unavailable || !this.identity) {
       await this.clear();
