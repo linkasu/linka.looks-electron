@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeTypingLayout } from "@/common/typingLayout";
 import { createLooksTestContext } from "./helpers/looksStore";
-import { hydrateSettings } from "@/frontend/store/settingsPersistence";
 
 describe("persistent keyboard layout", () => {
   it.each(["A", "B", "C"])("saves %s and restores it in a fresh store", async (layout) => {
@@ -26,7 +25,7 @@ describe("persistent keyboard layout", () => {
       eStore.set("typingLayout", value);
       eStore.set("eyeTypingDraftV1", { text: "привет", caret: 3 });
       const { store } = createLooksTestContext();
-      hydrateSettings(store.$state);
+      store.initializeSettings();
       expect(store.typingLayout).toBe("C");
       expect(eStore.get("typingLayout")).toEqual(value);
       store.initializeSettings();
