@@ -296,6 +296,39 @@ describe("CardsStorage", () => {
     expect(config?.pages?.[0].cards[0].title).to.equal("one");
   });
 
+  it("starts without a default set that cannot be copied and retries on the next start", async () => {
+    const homeDir = createHomeDir();
+    const defaults = join(homeDir, "..", "defaults");
+    const folder = join(defaults, "Крупная клавиатура");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(defaults, "Клавиатура.linka"), "first");
+    writeFileSync(join(folder, "1.linka"), "copied before the failure");
+    symlinkSync(join(folder, "missing"), join(folder, "2.linka"));
+    writeFileSync(join(defaults, "цифры знаки.linka"), "last");
+    writeFileSync(join(homeDir, "Мой.linka"), "own");
+    vi.doMock("@/electron/utils/resolveExtraResource", () => ({
+      resolveExtraResource: () => defaults
+    }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await createStorage(homeDir);
+      expect(readdirSync(homeDir)).to.have.members([
+        "Клавиатура.linka",
+        "Мой.linka",
+        "цифры знаки.linka"
+      ]);
+      expect(log.mock.calls).to.have.length(1);
+
+      rmSync(join(folder, "2.linka"));
+      await createStorage(homeDir);
+      expect(readdirSync(join(homeDir, "Крупная клавиатура"))).to.deep.equal(["1.linka"]);
+      expect(readFileSync(join(homeDir, "Мой.linka"), "utf8")).to.equal("own");
+    } finally {
+      log.mockRestore();
+      vi.doUnmock("@/electron/utils/resolveExtraResource");
+    }
+  });
+
   it("creates a default temp set", async () => {
     const homeDir = createHomeDir();
     const storage = await createStorage(homeDir);

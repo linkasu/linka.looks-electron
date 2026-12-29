@@ -7,6 +7,7 @@ import {
   lstatSync,
   statSync,
   copyFileSync,
+  rmSync,
   createWriteStream,
   WriteStream
 } from "fs";
@@ -594,12 +595,24 @@ export class CardsStorage extends ICloudStorage {
       if (!existsSync(srcFilePath) || existsSync(destFilePath)) {
         return;
       }
-      if (lstatSync(srcFilePath).isDirectory()) {
-        this.copyFolderSync(srcFilePath, destFilePath);
-        return;
+      // A missing default set must not keep the user from their own sets.
+      try {
+        if (lstatSync(srcFilePath).isDirectory()) this.copyFolderSync(srcFilePath, destFilePath);
+        else copyFileSync(srcFilePath, destFilePath);
+      } catch (error) {
+        console.error(`Default set "${file}" was not copied`, error);
+        this.removePartialCopy(destFilePath);
       }
-      copyFileSync(srcFilePath, destFilePath);
     });
+  }
+
+  // A leftover would look like a finished copy and never be replaced.
+  private removePartialCopy(path: string) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   async getArgv(): Promise<string[]> {
