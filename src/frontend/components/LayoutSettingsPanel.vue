@@ -58,28 +58,18 @@
             <v-card-subtitle>Настройки размера сетки</v-card-subtitle>
             <v-row v-if="currentPage.mode !== 'match'" class="pl-0 pr-0 grid_settings">
               <v-col sm="6" cols="12">
-                <v-text-field v-model="columns" label="Количество колонок" :min="1" type="number" />
+                <grid-size-field v-model="columns" label="Количество колонок" />
               </v-col>
               <v-col sm="6" cols="12">
-                <v-text-field v-model="rows" label="Количество строк" :min="1" type="number" />
+                <grid-size-field v-model="rows" label="Количество строк" />
               </v-col>
             </v-row>
             <v-row v-else class="pl-0 pr-0 grid_settings">
               <v-col sm="6" cols="12">
-                <v-text-field
-                  v-model="topColumns"
-                  label="Карточки в верхней строке"
-                  :min="1"
-                  type="number"
-                />
+                <grid-size-field v-model="topColumns" label="Карточки в верхней строке" />
               </v-col>
               <v-col sm="6" cols="12">
-                <v-text-field
-                  v-model="bottomColumns"
-                  label="Карточки в нижней строке"
-                  :min="1"
-                  type="number"
-                />
+                <grid-size-field v-model="bottomColumns" label="Карточки в нижней строке" />
               </v-col>
             </v-row>
           </v-form>
@@ -92,6 +82,7 @@
 <script lang="ts" setup>
 import { computed } from "vue";
 import { useLooksStore } from "@/frontend/store";
+import GridSizeField from "@/frontend/components/GridSizeField.vue";
 import { normalizePage, type SetPage } from "@/common/interfaces/ConfigFile";
 
 const store = useLooksStore();
@@ -131,8 +122,8 @@ const columns = computed({
     const page = currentPage.value;
     return page.columns;
   },
-  async set(v: number) {
-    currentPage.value = { ...currentPage.value, columns: v };
+  set(v: number) {
+    store.resizeEditorPage(currentPageIndex.value, { columns: v });
   }
 });
 
@@ -140,8 +131,8 @@ const rows = computed({
   get(): number {
     return currentPage.value.rows;
   },
-  async set(v: number) {
-    currentPage.value = { ...currentPage.value, rows: v };
+  set(v: number) {
+    store.resizeEditorPage(currentPageIndex.value, { rows: v });
   }
 });
 
@@ -149,8 +140,8 @@ const topColumns = computed({
   get(): number {
     return currentPage.value.topColumns ?? currentPage.value.columns;
   },
-  async set(v: number) {
-    currentPage.value = { ...currentPage.value, topColumns: v };
+  set(v: number) {
+    store.resizeEditorPage(currentPageIndex.value, { topColumns: v });
   }
 });
 
@@ -158,8 +149,8 @@ const bottomColumns = computed({
   get(): number {
     return currentPage.value.bottomColumns ?? currentPage.value.columns;
   },
-  async set(v: number) {
-    currentPage.value = { ...currentPage.value, bottomColumns: v };
+  set(v: number) {
+    store.resizeEditorPage(currentPageIndex.value, { bottomColumns: v });
   }
 });
 
@@ -187,32 +178,16 @@ async function save() {
 
 const currentPageIndex = computed(() => store.explorer.page ?? 0);
 
-const editorPages = computed({
-  get(): SetPage[] {
-    return store.editor.pages ?? [];
-  },
-  set(value: SetPage[]) {
-    store.updateEditor({ pages: value });
-  }
-});
-
-const currentPage = computed({
-  get(): SetPage {
-    return normalizePage(
-      editorPages.value[currentPageIndex.value] ?? {
-        mode: "standard",
-        columns: 3,
-        rows: 3,
-        cards: []
-      }
-    );
-  },
-  set(value: SetPage) {
-    const pages = [...editorPages.value];
-    pages[currentPageIndex.value] = normalizePage(value);
-    editorPages.value = pages;
-  }
-});
+const currentPage = computed((): SetPage =>
+  normalizePage(
+    store.editor.pages[currentPageIndex.value] ?? {
+      mode: "standard",
+      columns: 3,
+      rows: 3,
+      cards: []
+    }
+  )
+);
 </script>
 <style scoped>
 .settingsPanel {
