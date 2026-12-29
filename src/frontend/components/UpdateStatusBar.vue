@@ -35,12 +35,12 @@
 
 <script lang="ts" setup>
 import { ref, reactive, toRefs, watch, onMounted, onUnmounted } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { ipcRenderer } from "electron";
 import { ProgressInfo } from "electron-updater";
 import { Telemetry } from "@/frontend/utils/Telemetry";
 
-const store = useStore();
+const store = useLooksStore();
 const state = reactive({ percent: 0, available: false, downloaded: false, error: "" });
 const { percent, available, downloaded, error: errorMessage } = toRefs(state);
 const version = ref("");
@@ -53,7 +53,7 @@ let restartRequested = false;
 const stopModalWatch = watch(
   () => installDialog.value || errorDialog.value,
   (open) => {
-    store.commit("ui_gazeSuspended", { owner: "updater", suspended: open });
+    store.setGazeSuspension("updater", open);
   },
   { flush: "sync" }
 );
@@ -71,7 +71,7 @@ onUnmounted((): void => {
   unmounted = true;
   pendingUpdates = null;
   stopModalWatch();
-  store.commit("ui_gazeSuspended", { owner: "updater", suspended: false });
+  store.setGazeSuspension("updater", false);
   ipcRenderer.off("update_info", onUpdateInfo);
   ipcRenderer.off("update_available", onUpdateAvailable);
   ipcRenderer.off("update_downloaded", onUpdateDownloaded);

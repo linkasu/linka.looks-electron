@@ -2,34 +2,39 @@ import { createApp, nextTick, watch } from "vue";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import App from "./App.vue";
 import router from "./router";
-import store from "./store";
-import vuetify from "./plugins/vuetify";
+import { createPinia, setActivePinia } from "pinia";
+import { useLooksStore } from "./store";
+import { createVuetifyPlugin } from "./plugins/vuetify";
 import platformPlugin from "./plugins/platform";
-import "./store/eStore";
 import { watchGazeGeometry } from "./utils/watchGazeGeometry";
+const pinia = createPinia();
+setActivePinia(pinia);
+const store = useLooksStore(pinia);
+store.initializeSettings();
+const vuetify = createVuetifyPlugin(store);
 const watcherOptions = {
   getSettings: () => ({
-    timeout: store.state.button.timeout,
-    enabled: store.state.button.enabled,
-    eyeActivation: store.state.button.eyeActivation,
-    eyeSelect: store.state.button.eyeSelect,
-    keyboardActivation: store.state.button.keyboardActivation,
-    joystickActivation: store.state.button.joystickActivation
+    timeout: store.button.timeout,
+    enabled: store.button.enabled,
+    eyeActivation: store.button.eyeActivation,
+    eyeSelect: store.button.eyeSelect,
+    keyboardActivation: store.button.keyboardActivation,
+    joystickActivation: store.button.joystickActivation
   }),
-  getKeyMapping: () => store.state.keyMapping
+  getKeyMapping: () => store.keyMapping
 };
 const pageWatcher = new PageWatcher(watcherOptions);
 const stopGeometry = watchGazeGeometry(pageWatcher);
 
 watch(
-  () => [store.state.button.enabled, store.state.ui.gazeSuspended],
+  () => [store.button.enabled, store.ui.gazeSuspended],
   async () => {
     await nextTick();
     pageWatcher.watchElementsChange(true);
   }
 );
 
-const app = createApp(App).use(router).use(store).use(platformPlugin).use(vuetify);
+const app = createApp(App).use(pinia).use(router).use(platformPlugin).use(vuetify);
 app.onUnmount(() => {
   stopGeometry();
   pageWatcher.destroy();

@@ -75,10 +75,10 @@
 <script lang="ts" setup>
 import type { Ref } from "vue";
 import { ref } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { activationService } from "@/frontend/services/ActivationService";
 
-const store = useStore();
+const store = useLooksStore();
 
 const step = ref(0);
 const code = ref("");
@@ -112,7 +112,7 @@ async function checkCode() {
   try {
     const pcHash = await activationService.activate(email.value, code.value);
     if (pcHash) {
-      store.commit("pcHash", pcHash);
+      store.setActivationHash(pcHash);
     }
   } catch {
     error.value = "Не удалось проверить код. Проверьте код и интернет.";

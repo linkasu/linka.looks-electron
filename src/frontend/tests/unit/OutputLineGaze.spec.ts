@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { PageWatcher } from "@linkasu/tobii-electron/renderer";
 import OutputLine from "@/frontend/components/OutputLine.vue";
 import { CardType } from "@/common/interfaces/ConfigFile";
@@ -44,7 +44,7 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
       await wrapper.vm.$nextTick();
       watcher.watchElementsChange(true);
 
-      expect(store.state.button.enabled).toBe(false);
+      expect(store.button.enabled).toBe(false);
       expect(lock.classes()).not.toContain("isInside");
       expect(lock.find(".progress-bar").exists()).toBe(false);
       expect(output.classes()).not.toContain("eye");
@@ -56,7 +56,7 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
       gaze(lock.element);
       await wrapper.vm.$nextTick();
       watcher.watchElementsChange(true);
-      expect(store.state.button.enabled).toBe(true);
+      expect(store.button.enabled).toBe(true);
       expect(output.classes()).toContain("eye");
 
       gaze(output.element);
@@ -69,7 +69,7 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
         false,
         "standard"
       );
-      expect(store.state.button.enabled).toBe(true);
+      expect(store.button.enabled).toBe(true);
     } finally {
       watcher.destroy();
       wrapper.unmount();
@@ -85,7 +85,7 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
         lock.click();
         await wrapper.vm.$nextTick();
         watcher.watchElementsChange(true);
-        expect(store.state.button.enabled).toBe(enabled);
+        expect(store.button.enabled).toBe(enabled);
         expect(lock.disabled).toBe(false);
         expect(output.disabled).toBe(!enabled);
       }
@@ -98,9 +98,9 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
   it("resumes by gaze even when both eye toggles are off", async () => {
     const { wrapper, watcher, store, ipc, send } = mountOutputLine(false);
     try {
-      store.state.button.enabled = false;
-      store.state.button.eyeSelect = false;
-      store.state.button.eyeActivation = false;
+      store.button.enabled = false;
+      store.button.eyeSelect = false;
+      store.button.eyeActivation = false;
       await wrapper.vm.$nextTick();
       watcher.watchElementsChange(true);
       const lock = wrapper.get("button.lock");
@@ -113,7 +113,7 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
       expect(lock.find(".progress-bar").exists()).toBe(true);
       ipc.on.mock.calls.find(([name]) => name === "eye-click")?.[1]({}, data);
       await wrapper.vm.$nextTick();
-      expect(store.state.button.enabled).toBe(true);
+      expect(store.button.enabled).toBe(true);
       expect(lock.attributes("aria-pressed")).toBe("false");
       expect(lock.find(".progress-bar").exists()).toBe(false);
     } finally {
@@ -134,12 +134,12 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
       await wrapper.get("button.output-block").trigger("click");
       expect(wrapper.get("button.output-block").attributes("aria-busy")).toBe("true");
       await wrapper.get("button.lock").trigger("click");
-      expect(store.state.button.enabled).toBe(false);
+      expect(store.button.enabled).toBe(false);
       expect(wrapper.get("button.output-block").attributes("aria-busy")).toBe("true");
       finishSpeech();
       await flushPromises();
       expect(wrapper.get("button.output-block").attributes("aria-busy")).toBe("false");
-      expect(store.state.button.enabled).toBe(false);
+      expect(store.button.enabled).toBe(false);
       expect(TTS.instance.playCards).toHaveBeenCalledTimes(1);
     } finally {
       finishSpeech();
@@ -158,13 +158,13 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
       enter();
       await wrapper.vm.$nextTick();
       expect(lock.classes()).toContain("isInside");
-      expect(store.state.button.enabled).toBe(true);
+      expect(store.button.enabled).toBe(true);
 
       for (const enabled of [false, true]) {
         enter();
         await wrapper.vm.$nextTick();
         watcher.watchElementsChange(true);
-        expect(store.state.button.enabled).toBe(enabled);
+        expect(store.button.enabled).toBe(enabled);
       }
     } finally {
       watcher.destroy();
@@ -174,29 +174,18 @@ describe("OutputLine lock with the real EyeButton and PageWatcher", () => {
 });
 
 function mountOutputLine(keyboardActivation: boolean) {
-  const store = createStore({
-    state: {
-      ui: { exitButton: false },
-      button: {
-        enabled: true,
-        eyeActivation: true,
-        eyeSelect: true,
-        keyboardActivation,
-        joystickActivation: keyboardActivation,
-        clickSound: false,
-        timeout: 1000,
-        borders: 1
-      }
-    },
-    mutations: {
-      button_enabled(state, enabled: boolean) {
-        state.button.enabled = enabled;
-      }
-    },
-    actions: {
-      button_enabled({ state, commit }) {
-        commit("button_enabled", !state.button.enabled);
-      }
+  const { pinia, store } = createLooksTestContext();
+  store.$patch({
+    ui: { exitButton: false },
+    button: {
+      enabled: true,
+      eyeActivation: true,
+      eyeSelect: true,
+      keyboardActivation,
+      joystickActivation: keyboardActivation,
+      clickSound: false,
+      timeout: 1000,
+      borders: 1
     }
   });
   const cards = [{ id: "hello", cardType: CardType.AudioCard, title: "Привет" }];
@@ -204,7 +193,7 @@ function mountOutputLine(keyboardActivation: boolean) {
     attachTo: document.body,
     props: { file: "set.linka", cards },
     global: {
-      plugins: [store],
+      plugins: [pinia],
       stubs: {
         VLayout: { template: "<div><slot /></div>" },
         VIcon: true,
@@ -218,7 +207,7 @@ function mountOutputLine(keyboardActivation: boolean) {
   };
   const send = vi.fn<(channel: string, data: { id: string; elements: unknown[] }) => void>();
   const watcher = new PageWatcher({
-    getSettings: () => store.state.button,
+    getSettings: () => store.button,
     getKeyMapping: () => ({ enter: ["Enter"] }),
     ipcRenderer: { ...ipc, send }
   });

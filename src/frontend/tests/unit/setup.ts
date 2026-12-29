@@ -33,23 +33,21 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("electron", () => mocks.electron);
 
-vi.mock("electron-store", () => ({
-  default: class Store {
-    static initRenderer = vi.fn();
-
-    get = vi.fn((key: string, defaultValue?: unknown) => {
+vi.mock("@/frontend/store/eStore", () => ({
+  eStore: {
+    get: vi.fn((key: string, defaultValue?: unknown) => {
       return mocks.electronStoreData.has(key) ? mocks.electronStoreData.get(key) : defaultValue;
-    });
+    }),
 
-    set = vi.fn((key: string, value: unknown) => {
+    set: vi.fn((key: string, value: unknown) => {
       mocks.electronStoreData.set(key, value);
-    });
+    }),
 
-    has = vi.fn((key: string) => mocks.electronStoreData.has(key));
+    has: vi.fn((key: string) => mocks.electronStoreData.has(key)),
 
-    delete = vi.fn((key: string) => {
+    delete: vi.fn((key: string) => {
       mocks.electronStoreData.delete(key);
-    });
+    })
   }
 }));
 

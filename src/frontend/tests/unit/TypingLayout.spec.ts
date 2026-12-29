@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeTypingLayout } from "@/common/typingLayout";
+import { createLooksTestContext } from "./helpers/looksStore";
 
 describe("persistent keyboard layout", () => {
   it.each(["A", "B", "C"])("saves %s and restores it in a fresh store", async (layout) => {
     vi.resetModules();
-    const { default: store } = await import("@/frontend/store");
-    store.commit("typingLayout", layout);
+    const { store } = createLooksTestContext();
+    store.initializeSettings();
+    store.setTypingLayout(normalizeTypingLayout(layout));
     const { eStore } = await import("@/frontend/store/eStore");
     expect(eStore.get("typingLayout")).toBe("C");
     vi.resetModules();
-    const fresh = (await import("@/frontend/store")).default;
-    expect(fresh.state.typingLayout).toBe("C");
+    const { store: fresh } = createLooksTestContext();
+    fresh.initializeSettings();
+    expect(fresh.typingLayout).toBe("C");
   });
 
   it.each([undefined, null, "A", "B", "D", {}, 1])(
@@ -21,24 +24,27 @@ describe("persistent keyboard layout", () => {
       const { eStore } = await import("@/frontend/store/eStore");
       eStore.set("typingLayout", value);
       eStore.set("eyeTypingDraftV1", { text: "привет", caret: 3 });
-      const store = (await import("@/frontend/store")).default;
-      expect(store.state.typingLayout).toBe("C");
+      const { store } = createLooksTestContext();
+      store.initializeSettings();
+      expect(store.typingLayout).toBe("C");
       expect(eStore.get("typingLayout")).toEqual(value);
-      store.commit("typingLayout", "B");
+      store.initializeSettings();
+      store.setTypingLayout(normalizeTypingLayout("B"));
       expect(eStore.get("eyeTypingDraftV1")).toEqual({ text: "привет", caret: 3 });
     }
   );
 
   it("does not claim a new selection when persistence fails", async () => {
     vi.resetModules();
-    const store = (await import("@/frontend/store")).default;
+    const { store } = createLooksTestContext();
+    store.initializeSettings();
     const { eStore } = await import("@/frontend/store/eStore");
-    store.commit("typingLayout", "B");
+    store.setTypingLayout(normalizeTypingLayout("B"));
     vi.mocked(eStore.set).mockImplementationOnce(() => {
       throw new Error("disk full");
     });
-    expect(() => store.commit("typingLayout", "C")).toThrow("disk full");
-    expect(store.state.typingLayout).toBe("C");
+    expect(() => store.setTypingLayout("C")).toThrow("disk full");
+    expect(store.typingLayout).toBe("C");
     expect(eStore.get("typingLayout")).toBe("C");
   });
 });

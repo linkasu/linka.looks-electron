@@ -39,7 +39,7 @@
 <script lang="ts" setup>
 import type { Ref } from "vue";
 import { ref, onMounted, computed, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import type { DwellIndicatorMode } from "@/frontend/store/LINKaStore";
 
 interface IEyeButtonProps {
@@ -59,18 +59,18 @@ const props = withDefaults(defineProps<IEyeButtonProps>(), {
   eyeDisabled: false
 });
 
-const store = useStore();
+const store = useLooksStore();
 
 const elRef: Ref<Element | null> = ref(null);
 const isInside = ref(false);
 const showProgress = ref(false);
 const activeIndicator = ref<DwellIndicatorMode>("inward");
 const borderWidth = computed(() => {
-  return store.state.button.borders + "px";
+  return store.button.borders + "px";
 });
 
 const buttonTimeout = computed(() => {
-  return store.state.button.timeout;
+  return store.button.timeout;
 });
 
 onMounted(() => {
@@ -90,7 +90,7 @@ const buttonEnabled = computed(() => {
   if (props.editor) {
     return !props.disabled;
   }
-  return store.state.button.enabled && !props.disabled;
+  return store.button.enabled && !props.disabled;
 });
 
 const nativeDisabled = computed(() => {
@@ -113,23 +113,18 @@ function onExit() {
 
 function onEnter(eye: boolean) {
   if (eye && props.eyeDisabled) return;
-  if (eye && !store.state.button.eyeSelect && !props.lock) return;
-  if (!eye && !store.state.button.keyboardActivation && !store.state.button.joystickActivation)
-    return;
+  if (eye && !store.button.eyeSelect && !props.lock) return;
+  if (!eye && !store.button.keyboardActivation && !store.button.joystickActivation) return;
   if (!isInside.value) {
-    activeIndicator.value = store.state.button.dwellIndicator === "circle" ? "circle" : "inward";
+    activeIndicator.value = store.button.dwellIndicator === "circle" ? "circle" : "inward";
   }
   isInside.value = true;
-  showProgress.value = (store.state.button.eyeActivation || props.lock) && eye;
+  showProgress.value = (store.button.eyeActivation || props.lock) && eye;
 }
 
 function guardMouseClick(event: Event) {
   // PageWatcher emits CustomEvent; zero-detail clicks preserve keyboard/assistive activation.
-  if (
-    event instanceof MouseEvent &&
-    event.detail > 0 &&
-    store.state.button.mouseActivation === false
-  ) {
+  if (event instanceof MouseEvent && event.detail > 0 && store.button.mouseActivation === false) {
     event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -137,7 +132,7 @@ function guardMouseClick(event: Event) {
 
 function click() {
   onExit();
-  if (props.preview || !store.state.button.clickSound) return;
+  if (props.preview || !store.button.clickSound) return;
   const el = document.getElementById("button_audio") as HTMLAudioElement;
   el.currentTime = 0;
   el.play();

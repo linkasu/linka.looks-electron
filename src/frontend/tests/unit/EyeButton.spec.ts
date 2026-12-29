@@ -1,11 +1,11 @@
 import chai from "chai";
 import { mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import EyeButton from "@/frontend/components/EyeButton.vue";
 
 const expect = chai.expect;
 
-function createVuexStore(options: Partial<ButtonState> = {}) {
+function createButtonContext(options: Partial<ButtonState> = {}) {
   const button: ButtonState = {
     enabled: true,
     borders: 1,
@@ -18,11 +18,9 @@ function createVuexStore(options: Partial<ButtonState> = {}) {
     ...options
   };
 
-  return createStore({
-    state: {
-      button
-    }
-  });
+  const context = createLooksTestContext();
+  context.store.$patch({ button });
+  return context;
 }
 
 describe("eye button", () => {
@@ -36,7 +34,7 @@ describe("eye button", () => {
         editor: true
       },
       global: {
-        plugins: [createVuexStore({ enabled: false })]
+        plugins: [createButtonContext({ enabled: false }).pinia]
       }
     });
 
@@ -46,7 +44,7 @@ describe("eye button", () => {
   it("disables regular buttons when gaze lock is disabled", () => {
     const wrapper = mount(EyeButton, {
       global: {
-        plugins: [createVuexStore({ enabled: false })]
+        plugins: [createButtonContext({ enabled: false }).pinia]
       }
     });
 
@@ -56,7 +54,7 @@ describe("eye button", () => {
   it("keeps resume discoverable by the gaze watcher while paused but excludes disabled lock targets", async () => {
     const wrapper = mount(EyeButton, {
       props: { lock: true },
-      global: { plugins: [createVuexStore({ enabled: false })] }
+      global: { plugins: [createButtonContext({ enabled: false }).pinia] }
     });
     expect(wrapper.classes()).to.include("eye");
     dispatchEyeEvent(wrapper, "eye-enter", { eye: true });
@@ -71,7 +69,7 @@ describe("eye button", () => {
   it("shows gaze overlay and progress on eye enter", async () => {
     const wrapper = mount(EyeButton, {
       global: {
-        plugins: [createVuexStore()]
+        plugins: [createButtonContext().pinia]
       }
     });
 
@@ -84,12 +82,12 @@ describe("eye button", () => {
   });
 
   it("offers the legacy central circle and applies changes on the next dwell", async () => {
-    const store = createVuexStore({ dwellIndicator: "circle" });
-    const wrapper = mount(EyeButton, { global: { plugins: [store] } });
+    const { pinia, store } = createButtonContext({ dwellIndicator: "circle" });
+    const wrapper = mount(EyeButton, { global: { plugins: [pinia] } });
     dispatchEyeEvent(wrapper, "eye-enter", { eye: true });
     await wrapper.vm.$nextTick();
     expect(wrapper.find(".dwell-circle").exists()).to.equal(true);
-    store.state.button.dwellIndicator = "inward";
+    store.button.dwellIndicator = "inward";
     await wrapper.vm.$nextTick();
     expect(wrapper.find(".dwell-circle").exists()).to.equal(true);
     dispatchEyeEvent(wrapper, "eye-exit");
@@ -103,7 +101,7 @@ describe("eye button", () => {
   it("removes gaze overlay on eye exit", async () => {
     const wrapper = mount(EyeButton, {
       global: {
-        plugins: [createVuexStore()]
+        plugins: [createButtonContext().pinia]
       }
     });
 
@@ -119,8 +117,8 @@ describe("eye button", () => {
   it.each(["inward", "circle"] as const)(
     "resets %s progress on exit, activation and pause",
     async (dwellIndicator) => {
-      const store = createVuexStore({ dwellIndicator });
-      const wrapper = mount(EyeButton, { global: { plugins: [store] } });
+      const { pinia, store } = createButtonContext({ dwellIndicator });
+      const wrapper = mount(EyeButton, { global: { plugins: [pinia] } });
       try {
         for (const reset of ["exit", "click", "pause"]) {
           dispatchEyeEvent(wrapper, "eye-enter", { eye: true });
@@ -131,11 +129,11 @@ describe("eye button", () => {
           ).to.equal(true);
           if (reset === "exit") dispatchEyeEvent(wrapper, "eye-exit");
           else if (reset === "click") await wrapper.trigger("click");
-          else store.state.button.enabled = false;
+          else store.button.enabled = false;
           await wrapper.vm.$nextTick();
           expect(wrapper.find(".progress-bar").exists()).to.equal(false);
           expect(wrapper.classes()).not.to.include("isInside");
-          store.state.button.enabled = true;
+          store.button.enabled = true;
           await wrapper.vm.$nextTick();
           dispatchEyeEvent(wrapper, "eye-enter", { eye: true });
           await wrapper.vm.$nextTick();
@@ -152,7 +150,7 @@ describe("eye button", () => {
   it("clears completed dwell after activation even if the target list is rebuilt", async () => {
     const wrapper = mount(EyeButton, {
       props: { lock: true },
-      global: { plugins: [createVuexStore()] }
+      global: { plugins: [createButtonContext().pinia] }
     });
     dispatchEyeEvent(wrapper, "eye-enter", { eye: true });
     await wrapper.vm.$nextTick();
@@ -167,7 +165,7 @@ describe("eye button", () => {
         eyeDisabled: true
       },
       global: {
-        plugins: [createVuexStore()]
+        plugins: [createButtonContext().pinia]
       }
     });
 
@@ -184,7 +182,7 @@ describe("eye button", () => {
         lock: true
       },
       global: {
-        plugins: [createVuexStore({ enabled: false })]
+        plugins: [createButtonContext({ enabled: false }).pinia]
       }
     });
 
@@ -204,7 +202,7 @@ describe("eye button", () => {
         lock: true
       },
       global: {
-        plugins: [createVuexStore({ enabled: false })]
+        plugins: [createButtonContext({ enabled: false }).pinia]
       }
     });
 
@@ -221,7 +219,7 @@ describe("eye button", () => {
         lock: true
       },
       global: {
-        plugins: [createVuexStore({ eyeSelect: false })]
+        plugins: [createButtonContext({ eyeSelect: false }).pinia]
       }
     });
 
@@ -238,7 +236,7 @@ describe("eye button", () => {
         lock: true
       },
       global: {
-        plugins: [createVuexStore({ eyeActivation: false })]
+        plugins: [createButtonContext({ eyeActivation: false }).pinia]
       }
     });
 
@@ -258,7 +256,7 @@ describe("eye button", () => {
     document.body.appendChild(audio);
     const wrapper = mount(EyeButton, {
       global: {
-        plugins: [createVuexStore({ clickSound: true })]
+        plugins: [createButtonContext({ clickSound: true }).pinia]
       }
     });
 
@@ -271,7 +269,7 @@ describe("eye button", () => {
   it("renders a non-interactive preview without nested button or gaze target", async () => {
     const wrapper = mount(EyeButton, {
       props: { preview: true },
-      global: { plugins: [createVuexStore()] },
+      global: { plugins: [createButtonContext().pinia] },
       slots: { default: "Карточка в сообщении" }
     });
 
@@ -285,7 +283,7 @@ describe("eye button", () => {
   it("keeps decorative progress out of the accessibility tree", async () => {
     const wrapper = mount(EyeButton, {
       attrs: { "aria-label": "Выбрать воду" },
-      global: { plugins: [createVuexStore()] }
+      global: { plugins: [createButtonContext().pinia] }
     });
     dispatchEyeEvent(wrapper, "eye-enter", { eye: true });
     await wrapper.vm.$nextTick();

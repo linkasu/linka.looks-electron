@@ -2,13 +2,15 @@ import chai from "chai";
 import { expect as assert } from "vitest";
 import axios from "axios";
 import { storageService } from "@/frontend/services/card-storage-service";
-import store from "@/frontend/store";
+import { createLooksTestContext } from "./helpers/looksStore";
+import type { useLooksStore } from "@/frontend/store";
 import { CardType } from "@/common/interfaces/ConfigFile";
 import { TTS } from "@/frontend/utils/TTS";
 import { tts } from "@/frontend/utils/TTSServer";
 import { Telemetry } from "@/frontend/utils/Telemetry";
 
 const expect = chai.expect;
+let store: ReturnType<typeof useLooksStore>;
 const get = axios.get as unknown as ReturnType<typeof vi.fn>;
 const getAudio = storageService.getAudio as unknown as ReturnType<typeof vi.fn>;
 const requestTts = tts as unknown as ReturnType<typeof vi.fn>;
@@ -50,6 +52,7 @@ vi.mock("@/frontend/utils/Telemetry", () => ({
 
 describe("TTS", () => {
   beforeEach(() => {
+    store = createLooksTestContext().store;
     TTS.voices.splice(0);
     get.mockResolvedValue({ data: [] });
     getAudio.mockReset();
@@ -80,8 +83,8 @@ describe("TTS", () => {
 
   it("resolves English and Russian voices from store settings", () => {
     const player = new TTS();
-    store.commit("voiceEn", "emma");
-    store.commit("voiceRu", "oksana");
+    store.setVoice("en", "emma");
+    store.setVoice("ru", "oksana");
 
     expect(player.resolveVoice("hello")).to.equal("emma");
     expect(player.resolveVoice("привет")).to.equal("oksana");
@@ -126,7 +129,7 @@ describe("TTS", () => {
   it("plays text through TTS server", async () => {
     const player = new TTS();
     const audio = mockedAudio(player);
-    store.commit("voiceEn", "john");
+    store.setVoice("en", "john");
 
     const playing = player.playText("hello");
 

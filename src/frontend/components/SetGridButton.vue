@@ -37,7 +37,7 @@
 <script lang="ts" setup>
 import type { Ref } from "vue";
 import { ref, computed, onUnmounted, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 
 import EyeButton from "@/frontend/components/EyeButton.vue";
 import type { Card } from "@/common/interfaces/ConfigFile";
@@ -70,7 +70,7 @@ const cardLabel = computed(() => {
   const title = props.card.title || "Карточка без названия";
   return props.stepNumber ? `${title}. Шаг ${props.stepNumber}` : title;
 });
-const store = useStore();
+const store = useLooksStore();
 const image: Ref<string | null> = ref("");
 let objectUrl: string | null = null;
 let loadId = 0;
@@ -86,14 +86,14 @@ onUnmounted(() => {
 });
 
 const animation = computed(() => {
-  return store.state.button.animation;
+  return store.button.animation;
 });
 
 const fontSize = computed(() => {
-  return store.state.layoutSettings.fontSize;
+  return store.layoutSettings.fontSize;
 });
 const fontBold = computed(() => {
-  return store.state.layoutSettings.fontBold;
+  return store.layoutSettings.fontBold;
 });
 const titleFontSize = computed(() => {
   const width = Math.max(1, props.card.width ?? 1);

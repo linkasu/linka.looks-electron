@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import RegisterForm from "@/frontend/views/RegisterForm.vue";
 import { activationService } from "@/frontend/services/ActivationService";
 
@@ -7,10 +7,10 @@ describe("RegisterForm", () => {
   it("accepts only six digits through both the button and form submission", async () => {
     vi.spyOn(activationService, "sendEmail").mockResolvedValue();
     const activate = vi.spyOn(activationService, "activate").mockResolvedValue("hash");
-    const store = createStore({ state: {}, mutations: { pcHash: vi.fn() } });
+    const { pinia } = createLooksTestContext();
     const wrapper = mount(RegisterForm, {
       global: {
-        plugins: [store],
+        plugins: [pinia],
         stubs: {
           VDialog: { template: "<div><slot /></div>" },
           VCard: { template: "<article><slot /></article>" },

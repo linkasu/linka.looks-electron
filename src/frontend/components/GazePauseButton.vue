@@ -4,10 +4,10 @@
     color="accent"
     class="gaze-pause"
     :class="{ 'gaze-pause--paused': !enabled }"
-    :disabled="disabled || store.state.ui?.gazeSuspended"
+    :disabled="disabled || store.ui.gazeSuspended"
     :aria-label="enabled ? 'Приостановить управление' : 'Возобновить управление'"
     :aria-pressed="!enabled"
-    @click="store.dispatch('button_enabled')"
+    @click="store.updateButton({ enabled: !enabled })"
   >
     <template v-if="compact">
       <typing-icon :name="enabled ? 'pause' : 'resume'" />
@@ -23,13 +23,13 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import EyeButton from "./EyeButton.vue";
 import TypingIcon from "./TypingIcon.vue";
 
 defineProps<{ disabled?: boolean; compact?: boolean }>();
-const store = useStore();
-const enabled = computed(() => store.state.button.enabled);
+const store = useLooksStore();
+const enabled = computed(() => store.button.enabled);
 </script>
 
 <style scoped>

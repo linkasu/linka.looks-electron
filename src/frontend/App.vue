@@ -1,5 +1,5 @@
 <template>
-  <v-app :class="{ 'reduce-motion': !store.state.button.animation }">
+  <v-app :class="{ 'reduce-motion': !store.button.animation }">
     <telemetry-consent-notice />
     <template v-if="pcHash != 'unknow'">
       <download-default-sets-dialog />
@@ -29,7 +29,7 @@
 <script lang="ts" setup>
 import { computed, watch } from "vue";
 import { useRoute } from "vue-router";
-import store from "./store";
+import { useLooksStore } from "./store";
 import RegisterForm from "@/frontend/views/RegisterForm.vue";
 import UpdateStatusBar from "@/frontend/components/UpdateStatusBar.vue";
 import NotificationPopup from "@/frontend/components/NotificationPopup.vue";
@@ -37,15 +37,16 @@ import TelemetryConsentNotice from "@/frontend/components/TelemetryConsentNotice
 import DownloadDefaultSetsDialog from "@/frontend/components/DownloadDefaultSetsDialog.vue";
 import { Telemetry } from "./utils/Telemetry";
 
-const pcHash = computed(() => store.state.pcHash);
-const telemetryConsent = computed(() => store.state.telemetryConsent);
+const store = useLooksStore();
+const pcHash = computed(() => store.pcHash);
+const telemetryConsent = computed(() => store.telemetryConsent);
 const route = useRoute();
 const interactionMode = computed(() =>
   route.meta.interactionMode === "assistant" ? "assistant" : "gaze"
 );
 
 let startupTracked = false;
-void store.dispatch("loadTelemetryPreference");
+void store.loadTelemetryPreference();
 watch(
   telemetryConsent,
   (consent) => {

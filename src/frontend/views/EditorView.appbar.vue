@@ -33,7 +33,7 @@
 <script lang="ts" setup>
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 
 import SaveButton from "@/frontend/components/EditorView/SaveButton.vue";
 import ExitButton from "@/frontend/components/EditorView/ExitButton.vue";
@@ -41,17 +41,17 @@ import SetSettings from "@/frontend/components/EditorView/SetSettings.vue";
 import NotesButton from "@/frontend/components/SetExplorer/NotesButton.vue";
 
 const router = useRouter();
-const store = useStore();
+const store = useLooksStore();
 const saveError = ref(false);
 const saveSuccess = ref(false);
 const savedWithChanges = ref(false);
 
 const saving = ref(false);
-const ui_disabled = computed(() => store.state.ui.disabled || saving.value);
-const hasChanges = computed(() => store.getters.editor_hasChanges);
+const ui_disabled = computed(() => store.ui.disabled || saving.value);
+const hasChanges = computed(() => store.editorHasChanges);
 
 const path = computed((): string => {
-  return store.state.editor.current;
+  return store.editor.current;
 });
 
 const title = computed(() => {
@@ -65,7 +65,7 @@ async function save(exit = false) {
   saveError.value = false;
   saveSuccess.value = false;
   try {
-    await store.dispatch("editor_save");
+    await store.saveEditor();
     savedWithChanges.value = hasChanges.value;
     if (exit && !savedWithChanges.value) router.back();
     else saveSuccess.value = true;
@@ -83,7 +83,7 @@ async function saveAs(title: string) {
   saveError.value = false;
   saveSuccess.value = false;
   try {
-    const result = await store.dispatch("editor_save_as", title);
+    const result = await store.saveEditorAs(title);
     savedWithChanges.value = result.hasChanges;
     if (savedWithChanges.value) saveSuccess.value = true;
     else router.push("/set/" + result.current);

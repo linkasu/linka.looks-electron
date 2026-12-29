@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { ipcRenderer } from "electron";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import UpdateStatusBar from "@/frontend/components/UpdateStatusBar.vue";
 
 vi.mock("electron", () => ({
@@ -9,21 +9,10 @@ vi.mock("electron", () => ({
 vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }));
 
 function setup() {
-  const store = createStore({
-    state: { ui: { gazeSuspended: false, gazeSuspensions: { tools: false, updater: false } } },
-    mutations: {
-      ui_gazeSuspended: (
-        state,
-        { owner, suspended }: { owner: "tools" | "updater"; suspended: boolean }
-      ) => {
-        state.ui.gazeSuspensions[owner] = suspended;
-        state.ui.gazeSuspended = state.ui.gazeSuspensions.tools || state.ui.gazeSuspensions.updater;
-      }
-    }
-  });
+  const { pinia, store } = createLooksTestContext();
   const wrapper = mount(UpdateStatusBar, {
     global: {
-      plugins: [store],
+      plugins: [pinia],
       stubs: {
         RouterLink: { props: ["to"], template: "<a :href='to'><slot /></a>" },
         VDialog: { props: ["modelValue"], template: "<div v-if='modelValue'><slot /></div>" },
@@ -63,11 +52,11 @@ describe("UpdateStatusBar", () => {
     expect(wrapper.get(".authors-link").text()).toBe("Авторы программы");
     expect(ipcRenderer.send).not.toHaveBeenCalled();
     await wrapper.get(".status-action").trigger("click");
-    expect(store.state.ui.gazeSuspended).toBe(true);
+    expect(store.ui.gazeSuspended).toBe(true);
     expect(wrapper.text()).toContain("Установка перезапустит приложение");
     const later = wrapper.findAll("button").find((button) => button.text() === "Позже")!;
     await later.trigger("click");
-    expect(store.state.ui.gazeSuspended).toBe(false);
+    expect(store.ui.gazeSuspended).toBe(false);
     expect(wrapper.find(".status-action").exists()).toBe(true);
     expect(ipcRenderer.send).not.toHaveBeenCalled();
     await wrapper.get(".status-action").trigger("click");
@@ -83,7 +72,7 @@ describe("UpdateStatusBar", () => {
       .trigger("click");
     expect(ipcRenderer.send).toHaveBeenCalledTimes(1);
     wrapper.unmount();
-    expect(store.state.ui.gazeSuspended).toBe(false);
+    expect(store.ui.gazeSuspended).toBe(false);
     expect(ipcRenderer.off).toHaveBeenCalledTimes(4);
   });
 
@@ -122,9 +111,9 @@ describe("UpdateStatusBar", () => {
     await wrapper.vm.$nextTick();
     await wrapper.get(".status-action").trigger("click");
     expect(wrapper.text()).toContain("Download failed");
-    expect(store.state.ui.gazeSuspended).toBe(true);
+    expect(store.ui.gazeSuspended).toBe(true);
     wrapper.unmount();
-    expect(store.state.ui.gazeSuspended).toBe(false);
+    expect(store.ui.gazeSuspended).toBe(false);
   });
 
   it("retains snapshot fields not superseded by live progress", async () => {
@@ -162,16 +151,16 @@ describe("UpdateStatusBar", () => {
       .mockResolvedValueOnce({ version: "4.0.0" })
       .mockResolvedValueOnce({ available: false, downloaded: true, error: "", percent: 100 });
     const { store, wrapper } = setup();
-    store.commit("ui_gazeSuspended", { owner: "tools", suspended: true });
+    store.setGazeSuspension("tools", true);
     await flushPromises();
     await wrapper.get(".status-action").trigger("click");
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "Позже")!
       .trigger("click");
-    expect(store.state.ui.gazeSuspended).toBe(true);
+    expect(store.ui.gazeSuspended).toBe(true);
     wrapper.unmount();
-    expect(store.state.ui.gazeSuspended).toBe(true);
+    expect(store.ui.gazeSuspended).toBe(true);
   });
 
   it("does not add listeners after unmount while initial requests are pending", async () => {
@@ -200,11 +189,11 @@ describe("UpdateStatusBar", () => {
     const { store, wrapper } = setup();
     await flushPromises();
     await wrapper.get(".status-action").trigger("click");
-    store.commit("ui_gazeSuspended", { owner: "tools", suspended: true });
+    store.setGazeSuspension("tools", true);
     wrapper.unmount();
-    expect(store.state.ui.gazeSuspensions).toEqual({ tools: true, updater: false });
-    expect(store.state.ui.gazeSuspended).toBe(true);
-    store.commit("ui_gazeSuspended", { owner: "tools", suspended: false });
-    expect(store.state.ui.gazeSuspended).toBe(false);
+    expect(store.ui.gazeSuspensions).toEqual({ tools: true, updater: false });
+    expect(store.ui.gazeSuspended).toBe(true);
+    store.setGazeSuspension("tools", false);
+    expect(store.ui.gazeSuspended).toBe(false);
   });
 });

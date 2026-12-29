@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { reactive } from "vue";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import axios from "axios";
 import NotificationPopup from "@/frontend/components/NotificationPopup.vue";
 
@@ -12,17 +12,10 @@ describe("NotificationPopup", () => {
     vi.spyOn(axios, "get").mockResolvedValue({
       data: { version: 2, title: "Новость", description: "Подробности", links: {} }
     });
-    const store = createStore({
-      state: { popupVersion: 0 },
-      mutations: {
-        popupVersion(state, version: number) {
-          state.popupVersion = version;
-        }
-      }
-    });
+    const { pinia, store } = createLooksTestContext();
     const wrapper = mount(NotificationPopup, {
       global: {
-        plugins: [store],
+        plugins: [pinia],
         stubs: {
           VDialog: { props: ["modelValue"], template: "<div v-if='modelValue'><slot /></div>" },
           VCard: { template: "<article><slot /></article>" },
@@ -39,12 +32,12 @@ describe("NotificationPopup", () => {
     });
     await flushPromises();
     expect(wrapper.text()).not.toContain("Новость");
-    expect(store.state.popupVersion).toBe(0);
+    expect(store.popupVersion).toBe(0);
     route.name = "home";
     await flushPromises();
     expect(wrapper.text()).toContain("Новость");
     await wrapper.get("button").trigger("click");
-    expect(store.state.popupVersion).toBe(2);
+    expect(store.popupVersion).toBe(2);
     expect(wrapper.text()).not.toContain("Новость");
     wrapper.unmount();
   });

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { defineComponent } from "vue";
 import TobiiCalibrationView from "@/frontend/views/TobiiCalibrationView.vue";
+import { createLooksTestContext } from "./helpers/looksStore";
 
 const { invoke, on, off } = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -12,9 +13,6 @@ vi.mock("electron", () => ({ ipcRenderer: { invoke, on, off } }));
 vi.mock("vue-router", () => ({
   useRoute: () => ({ query: { first: "1" } }),
   useRouter: () => ({ back: vi.fn(), push: vi.fn() })
-}));
-vi.mock("@/frontend/store", () => ({
-  default: { state: { button: { animation: false } }, commit: vi.fn() }
 }));
 vi.mock("@/frontend/plugins/platform", () => ({ platform: { isMacOS: true } }));
 vi.mock("@/frontend/utils/Telemetry", () => ({
@@ -31,6 +29,8 @@ describe("Tobii recovery follow-up", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("keeps calibration unavailable until a real ready status arrives and discloses technical errors", async () => {
+    const { pinia, store } = createLooksTestContext();
+    store.button.animation = false;
     invoke.mockResolvedValueOnce({
       state: "waiting_device",
       deviceFound: false,
@@ -39,6 +39,7 @@ describe("Tobii recovery follow-up", () => {
     });
     const wrapper = shallowMount(TobiiCalibrationView, {
       global: {
+        plugins: [pinia],
         stubs: {
           "v-container": Slot,
           "v-card": Slot,

@@ -32,16 +32,16 @@ import { computed, ref, watch } from "vue";
 import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 import InputDialog from "@/frontend/components/InputDialog.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 
-const store = useStore();
+const store = useLooksStore();
 
 const props = defineProps<{ file: string; getImageSize?: () => TextImageSize | undefined }>();
 const emit = defineEmits<{
   (e: "image", value: string): void;
 }>();
 
-const ui_disabled = computed(() => store.state.ui.disabled);
+const ui_disabled = computed(() => store.ui.disabled);
 const showError = ref(false);
 const errorMessage = ref("");
 const lastText = ref("");
@@ -67,7 +67,7 @@ async function create(text: string, mode: TextImageMode = wrapText.value ? "wrap
   lastText.value = trimmed;
   lastMode.value = mode;
   showError.value = false;
-  store.dispatch("disable_ui");
+  store.setUIDisabled(true);
   try {
     const value = await storageService.createImageFromText(
       props.file,
@@ -81,7 +81,7 @@ async function create(text: string, mode: TextImageMode = wrapText.value ? "wrap
     errorMessage.value = error instanceof Error ? error.message : "Не удалось создать картинку";
     showError.value = true;
   } finally {
-    store.dispatch("enable_ui");
+    store.setUIDisabled(false);
   }
 }
 </script>

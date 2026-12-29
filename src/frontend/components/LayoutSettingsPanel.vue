@@ -91,29 +91,29 @@
 
 <script lang="ts" setup>
 import { computed } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { normalizePage, type SetPage } from "@/common/interfaces/ConfigFile";
 
-const store = useStore();
+const store = useLooksStore();
 
 const animation = computed({
   get() {
-    return store.state.button.animation;
+    return store.button.animation;
   },
   set() {
-    store.dispatch("button_animation_toggle");
+    store.updateButton({ animation: !store.button.animation });
   }
 });
 const fontSize = computed({
   get() {
-    return store.state.layoutSettings.fontSize;
+    return store.layoutSettings.fontSize;
   },
   set(value: number) {
-    store.dispatch("fontSize_change", value);
+    store.updateLayoutSettings({ fontSize: value });
   }
 });
 const fontBold = computed(() => {
-  return store.state.layoutSettings.fontBold;
+  return store.layoutSettings.fontBold;
 });
 async function increaseFontSize() {
   fontSize.value = fontSize.value + 1;
@@ -123,7 +123,7 @@ async function decreaseFontSize() {
 }
 
 async function toggleBold() {
-  store.dispatch("fontBold_toggle");
+  store.updateLayoutSettings({ fontBold: !store.layoutSettings.fontBold });
 }
 
 const columns = computed({
@@ -164,35 +164,35 @@ const bottomColumns = computed({
 });
 
 const isSettingsPanelOpen = computed(() => {
-  return store.state.layoutSettings.isOpened;
+  return store.layoutSettings.isOpened;
 });
 
 async function closeSettings() {
   await save();
-  store.dispatch("toggle_settings_opened");
+  store.updateLayoutSettings({ isOpened: !store.layoutSettings.isOpened });
 }
 
 async function save() {
   if (
     (currentPage.value.mode === "sequence" || currentPage.value.mode === "categories") &&
-    !store.getters.editor_hasChanges
+    !store.editorHasChanges
   ) {
     return;
   }
-  await store.dispatch("editor_save");
-  if (store.state.editor.current) {
-    await store.dispatch("open_file", store.state.editor.current);
+  await store.saveEditor();
+  if (store.editor.current) {
+    await store.loadExplorer(store.editor.current);
   }
 }
 
-const currentPageIndex = computed(() => store.state.explorer.page ?? 0);
+const currentPageIndex = computed(() => store.explorer.page ?? 0);
 
 const editorPages = computed({
   get(): SetPage[] {
-    return store.state.editor.pages ?? [];
+    return store.editor.pages ?? [];
   },
   set(value: SetPage[]) {
-    store.commit("editor_pages", value);
+    store.updateEditor({ pages: value });
   }
 });
 

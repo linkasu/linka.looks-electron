@@ -24,10 +24,10 @@
 
 <script lang="ts" setup>
 import { computed, ref, watch } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import { ConfigFile } from "@/common/interfaces/ConfigFile";
 
-const store = useStore();
+const store = useLooksStore();
 
 const props = withDefaults(defineProps<{ config?: ConfigFile; edit?: boolean }>(), {
   edit: false
@@ -40,19 +40,19 @@ watch(dialog, onDialog);
 
 const description = computed({
   get() {
-    return props.edit ? store.state.editor.description : props.config?.description;
+    return props.edit ? store.editor.description : props.config?.description;
   },
   set(text: string | undefined) {
-    store.commit("editor_description", text);
+    store.updateEditor({ description: text });
   }
 });
 
 function onDialog() {
   if (dialog.value) {
-    previousButtonEnabled.value = store.state.button.enabled;
-    store.commit("button_enabled", false);
+    previousButtonEnabled.value = store.button.enabled;
+    store.updateButton({ enabled: false });
   } else if (previousButtonEnabled.value !== null) {
-    store.commit("button_enabled", previousButtonEnabled.value);
+    store.updateButton({ enabled: previousButtonEnabled.value });
     previousButtonEnabled.value = null;
   }
 }

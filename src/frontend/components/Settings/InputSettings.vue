@@ -21,9 +21,9 @@
 <script lang="ts" setup>
 import { ref } from "vue";
 import KeyBinding from "./KeyBinding.vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 
-const store = useStore();
+const store = useLooksStore();
 
-const sides = ref(Object.keys(store.state.keyMapping));
+const sides = ref(Object.keys(store.keyMapping));
 </script>

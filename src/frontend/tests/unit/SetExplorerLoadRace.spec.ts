@@ -2,12 +2,16 @@ import { flushPromises, shallowMount } from "@vue/test-utils";
 import { reactive } from "vue";
 import SetExplorer from "@/frontend/views/SetExplorerView.vue";
 import SetExplorerAppbar from "@/frontend/views/SetExplorerView.appbar.vue";
-import store from "@/frontend/store";
+import { createLooksTestContext } from "./helpers/looksStore";
+import type { Pinia } from "pinia";
+import type { useLooksStore } from "@/frontend/store";
 import { storageService } from "@/frontend/services/card-storage-service";
 import { CURRENT_SET_VERSION } from "@/common/interfaces/ConfigFile";
 import { Telemetry } from "@/frontend/utils/Telemetry";
 
 let route: { params: { path: string }; fullPath: string };
+let store: ReturnType<typeof useLooksStore>;
+let pinia: Pinia;
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("vue-router", () => ({ useRoute: () => route, useRouter: () => router }));
 vi.mock("@/frontend/services/card-storage-service", () => ({
@@ -36,10 +40,9 @@ const config = (question: string) => ({
 });
 
 beforeEach(() => {
-  store.dispatch("editor_current_default");
+  ({ store, pinia } = createLooksTestContext());
+  store.resetEditor();
   route = reactive({ params: { path: "A.linka" }, fullPath: "/set/A.linka" });
-  store.commit("explorer_config", undefined);
-  store.commit("layoutSettings_isOpened", false);
   vi.mocked(storageService.getConfigFile).mockReset();
   vi.mocked(storageService.copyToTemp)
     .mockReset()
@@ -53,16 +56,16 @@ it("distinguishes A→B→A loads rather than accepting an older matching filena
     if (file === "A.linka") return ++aReads === 1 ? old.promise : config("new A");
     return config(file);
   });
-  const wrapper = shallowMount(SetExplorer, { global: { plugins: [store] } });
+  const wrapper = shallowMount(SetExplorer, { global: { plugins: [pinia] } });
   route.params.path = "B.linka";
   await flushPromises();
   route.params.path = "A.linka";
   await flushPromises();
-  const latestEditor = JSON.parse(JSON.stringify(store.state.editor));
+  const latestEditor = JSON.parse(JSON.stringify(store.editor));
   old.resolve(config("old A"));
   await flushPromises();
-  expect(store.state.explorer.config?.description).toBe("new A");
-  expect(store.state.editor).toEqual(latestEditor);
+  expect(store.explorer.config?.description).toBe("new A");
+  expect(store.editor).toEqual(latestEditor);
   expect(
     vi.mocked(Telemetry.product).mock.calls.filter(([event]) => event === "openSet")
   ).toHaveLength(2);
@@ -75,45 +78,47 @@ for (const stage of ["explorer", "editor"] as const) {
     vi.mocked(storageService.getConfigFile).mockImplementation(async (file) =>
       file === (stage === "explorer" ? "A.linka" : "temp-A.linka") ? pending.promise : config(file)
     );
-    const wrapper = shallowMount(SetExplorer, { global: { plugins: [store] } });
+    const wrapper = shallowMount(SetExplorer, { global: { plugins: [pinia] } });
     await flushPromises();
     wrapper.unmount();
-    const explorer = store.state.explorer.config;
-    const editor = JSON.parse(JSON.stringify(store.state.editor));
+    const explorer = store.explorer.config;
+    const editor = JSON.parse(JSON.stringify(store.editor));
     pending.resolve(config("unmounted A"));
     await flushPromises();
-    expect(store.state.explorer.config).toBe(explorer);
-    expect(store.state.editor).toEqual(editor);
+    expect(store.explorer.config).toBe(explorer);
+    expect(store.editor).toEqual(editor);
     expect(
       vi.mocked(Telemetry.product).mock.calls.filter(([event]) => event === "openSet")
     ).toHaveLength(0);
   });
 }
 
-for (const [action, outcome] of [
-  ["editor_current", "success"],
-  ["editor_current", "error"],
-  ["editor_load_set", "success"],
-  ["editor_load_set", "error"]
+for (const [explicitOwner, outcome] of [
+  [false, "success"],
+  [false, "error"],
+  [true, "success"],
+  [true, "error"]
 ] as const) {
-  it(`guards the actual ${action} config ${outcome} and keeps the winning editor state coherent`, async () => {
+  it(`guards actual editor config ${outcome} with explicitOwner=${explicitOwner} and keeps the winning editor state coherent`, async () => {
     const old = deferred<ReturnType<typeof config>>();
-    store.commit("editor_temp", "temp-A.linka");
+    store.updateEditor({ current: "A.linka", temp: "temp-A.linka" });
     vi.mocked(storageService.getConfigFile).mockImplementation(async (file) =>
       file === "temp-A.linka" ? old.promise : config(file)
     );
-    const first = store.dispatch(action, action === "editor_current" ? "A.linka" : undefined);
+    const first = store.loadEditor(
+      explicitOwner ? { file: "A.linka", owner: store.invalidateSetLoad() } : "A.linka"
+    );
     await flushPromises();
-    await store.dispatch("editor_current", "B.linka");
-    const latest = JSON.parse(JSON.stringify(store.state.editor));
+    await store.loadEditor("B.linka");
+    const latest = JSON.parse(JSON.stringify(store.editor));
     if (outcome === "success") old.resolve(config("old A"));
     else old.reject(new Error("old editor unavailable"));
     expect(await first).toBe(false);
-    expect(store.state.editor).toEqual(latest);
-    expect(store.state.editor.current).toBe("B.linka");
-    expect(store.state.editor.temp).toBe("temp-B.linka");
-    expect(store.state.editor.pages[0].id).toBe("temp-B.linka");
-    expect(store.getters.editor_hasChanges).toBe(false);
+    expect(store.editor).toEqual(latest);
+    expect(store.editor.current).toBe("B.linka");
+    expect(store.editor.temp).toBe("temp-B.linka");
+    expect(store.editor.pages[0].id).toBe("temp-B.linka");
+    expect(store.editorHasChanges).toBe(false);
   });
 }
 
@@ -121,28 +126,27 @@ it("invalidates new-file results when the editor resets to default", async () =>
   const old = deferred<string>();
   vi.mocked(storageService.defaultToTemp).mockReturnValueOnce(old.promise);
   vi.mocked(storageService.getConfigFile).mockResolvedValue(config("old A"));
-  const first = store.dispatch("editor_new_file", "A");
-  await store.dispatch("editor_current_default");
-  const latest = JSON.parse(JSON.stringify(store.state.editor));
+  const first = store.createSet("A");
+  store.resetEditor();
+  const latest = JSON.parse(JSON.stringify(store.editor));
   old.resolve("temp-A.linka");
   expect(await first).toBe(false);
-  expect(store.state.editor).toEqual(latest);
+  expect(store.editor).toEqual(latest);
   expect(storageService.getConfigFile).not.toHaveBeenCalled();
 });
 
 it("does not let an older owner invalidate a newer load", async () => {
-  store.commit("set_load_invalidate");
-  const oldOwner = store.state.setLoadRevision;
+  const oldOwner = store.invalidateSetLoad();
   const pending = deferred<ReturnType<typeof config>>();
   vi.mocked(storageService.getConfigFile).mockReturnValueOnce(pending.promise);
-  const loading = store.dispatch("editor_current", "B.linka");
-  const newOwner = store.state.setLoadRevision;
+  const loading = store.loadEditor("B.linka");
+  const newOwner = store.setLoadRevision;
   await flushPromises();
-  store.commit("set_load_invalidate", oldOwner);
-  expect(store.state.setLoadRevision).toBe(newOwner);
+  store.invalidateSetLoad(oldOwner);
+  expect(store.setLoadRevision).toBe(newOwner);
   pending.resolve(config("B"));
   expect(await loading).toBe(true);
-  expect(store.state.editor.current).toBe("B.linka");
+  expect(store.editor.current).toBe("B.linka");
 });
 
 it("does not cancel a new editor load when an already released explorer unmounts", async () => {
@@ -150,48 +154,49 @@ it("does not cancel a new editor load when an already released explorer unmounts
   vi.mocked(storageService.getConfigFile).mockImplementation(async (file) =>
     file === "A.linka" ? old.promise : config(file)
   );
-  const wrapper = shallowMount(SetExplorer, { global: { plugins: [store] } });
+  const wrapper = shallowMount(SetExplorer, { global: { plugins: [pinia] } });
   route.params.path = "";
   await flushPromises();
   const next = deferred<string>();
   vi.mocked(storageService.copyToTemp).mockReturnValueOnce(next.promise);
-  const loading = store.dispatch("editor_current", "B.linka");
+  const loading = store.loadEditor("B.linka");
   wrapper.unmount();
   next.resolve("temp-B.linka");
   old.resolve(config("old A"));
   expect(await loading).toBe(true);
-  expect(store.state.editor.current).toBe("B.linka");
-  expect(store.state.editor.temp).toBe("temp-B.linka");
+  expect(store.editor.current).toBe("B.linka");
+  expect(store.editor.temp).toBe("temp-B.linka");
 });
 
 it("keeps a coherent editor baseline until validation succeeds and reports a current load failure", async () => {
   vi.mocked(storageService.getConfigFile).mockResolvedValueOnce(config("saved"));
-  await store.dispatch("editor_current", "saved.linka");
-  const latest = JSON.parse(JSON.stringify(store.state.editor));
+  await store.loadEditor("saved.linka");
+  const latest = JSON.parse(JSON.stringify(store.editor));
   vi.mocked(storageService.getConfigFile).mockResolvedValueOnce(null);
-  expect(await store.dispatch("editor_current", "invalid.linka")).toBe(false);
-  expect(store.state.editor).toEqual(latest);
+  expect(await store.loadEditor("invalid.linka")).toBe(false);
+  expect(store.editor).toEqual(latest);
   vi.mocked(storageService.copyToTemp).mockRejectedValueOnce(new Error("current unavailable"));
-  const error = await store.dispatch("editor_current", "missing.linka").catch((reason) => reason);
+  const error = await store.loadEditor("missing.linka").catch((reason) => reason);
   expect(error.message).toBe("current unavailable");
-  expect(store.state.editor).toEqual(latest);
+  expect(store.editor).toEqual(latest);
 });
 
 it("publishes a default editor reset as one coherent current/temp/pages/baseline mutation", async () => {
   vi.mocked(storageService.getConfigFile).mockResolvedValueOnce(config("saved"));
-  await store.dispatch("editor_current", "saved.linka");
+  await store.loadEditor("saved.linka");
   const publications: unknown[] = [];
-  const unsubscribe = store.subscribe((mutation, state) => {
-    if (mutation.type.startsWith("editor_")) {
-      publications.push({
-        current: state.editor.current,
-        temp: state.editor.temp,
-        page: state.editor.page,
-        dirty: store.getters.editor_hasChanges
+  const unsubscribe = store.$onAction(({ name, after }) => {
+    if (name === "resetEditor")
+      after(() => {
+        publications.push({
+          current: store.editor.current,
+          temp: store.editor.temp,
+          page: store.editor.page,
+          dirty: store.editorHasChanges
+        });
       });
-    }
   });
-  await store.dispatch("editor_current_default");
+  store.resetEditor();
   unsubscribe();
   expect(publications).toEqual([{ current: "", temp: "", page: 0, dirty: false }]);
 });
@@ -202,11 +207,11 @@ it("keeps public view/appbar edit and settings blocked until the matching editor
     file === "B.linka" ? copy.promise : `temp-${file}`
   );
   vi.mocked(storageService.getConfigFile).mockImplementation(async (file) => config(file));
-  const viewer = shallowMount(SetExplorer, { global: { plugins: [store] } });
+  const viewer = shallowMount(SetExplorer, { global: { plugins: [pinia] } });
   await flushPromises();
   const appbar = shallowMount(SetExplorerAppbar, {
     global: {
-      plugins: [store],
+      plugins: [pinia],
       stubs: {
         VAppBar: { template: "<header><slot /></header>" },
         VBtn: { props: ["disabled"], template: "<button :disabled='disabled'><slot /></button>" },
@@ -219,20 +224,20 @@ it("keeps public view/appbar edit and settings blocked until the matching editor
   route.params.path = "B.linka";
   route.fullPath = "/set/B.linka";
   await flushPromises();
-  expect(store.state.editor.current).toBe("A.linka");
-  expect(store.state.explorer.config).toBeUndefined();
+  expect(store.editor.current).toBe("A.linka");
+  expect(store.explorer.config).toBeUndefined();
   const settings = appbar.get<HTMLButtonElement>("[aria-label='Настройки отображения']");
   const edit = appbar.get<HTMLButtonElement>("[aria-label='Редактировать набор']");
   expect(settings.element.disabled).toBe(true);
   expect(edit.element.disabled).toBe(true);
   await settings.trigger("click");
-  expect(store.state.layoutSettings.isOpened).toBe(false);
+  expect(store.layoutSettings.isOpened).toBe(false);
   copy.resolve("temp-B.linka");
   await flushPromises();
-  expect(store.state.explorer.config?.description).toBe("B.linka");
-  expect(store.state.editor.current).toBe("B.linka");
-  expect(store.state.editor.temp).toBe("temp-B.linka");
-  expect(store.state.editor.pages[0].id).toBe("temp-B.linka");
+  expect(store.explorer.config?.description).toBe("B.linka");
+  expect(store.editor.current).toBe("B.linka");
+  expect(store.editor.temp).toBe("temp-B.linka");
+  expect(store.editor.pages[0].id).toBe("temp-B.linka");
   expect(settings.element.disabled).toBe(false);
   expect(edit.element.disabled).toBe(false);
   appbar.unmount();
@@ -248,7 +253,7 @@ for (const outcome of ["success", "error"] as const) {
     });
     const wrapper = shallowMount(SetExplorer, {
       global: {
-        plugins: [store],
+        plugins: [pinia],
         stubs: {
           VLayout: { template: "<div><slot /></div>" },
           VIcon: true,
@@ -258,11 +263,11 @@ for (const outcome of ["success", "error"] as const) {
     });
     route.params.path = "B.linka";
     await flushPromises();
-    expect(store.state.explorer.config?.description).toBe("B");
+    expect(store.explorer.config?.description).toBe("B");
     if (outcome === "success") old.resolve(config("A"));
     else old.reject(new Error("old A unavailable"));
     await flushPromises();
-    const actual = store.state.explorer.config?.description;
+    const actual = store.explorer.config?.description;
     wrapper.unmount();
     expect(actual).toBe("B");
   });
@@ -276,21 +281,21 @@ it("keeps B editor temp/pages when A copyToTemp finishes late (real store atomic
   vi.mocked(storageService.getConfigFile).mockImplementation(async (file) => config(file));
   const wrapper = shallowMount(SetExplorer, {
     global: {
-      plugins: [store],
+      plugins: [pinia],
       stubs: { VLayout: { template: "<div><slot /></div>" }, VIcon: true, VProgressCircular: true }
     }
   });
   await flushPromises();
   route.params.path = "B.linka";
   await flushPromises();
-  expect(store.state.editor.current).toBe("B.linka");
-  expect(store.state.editor.temp).toBe("temp-B.linka");
+  expect(store.editor.current).toBe("B.linka");
+  expect(store.editor.temp).toBe("temp-B.linka");
   oldCopy.resolve("temp-A.linka");
   await flushPromises();
   const actual = {
-    current: store.state.editor.current,
-    temp: store.state.editor.temp,
-    pageId: store.state.editor.pages?.[0]?.id
+    current: store.editor.current,
+    temp: store.editor.temp,
+    pageId: store.editor.pages?.[0]?.id
   };
   wrapper.unmount();
   expect(actual).toEqual({ current: "B.linka", temp: "temp-B.linka", pageId: "temp-B.linka" });

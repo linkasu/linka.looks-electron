@@ -36,45 +36,45 @@
 
 <script lang="ts" setup>
 import { computed } from "vue";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import EyeButton from "../EyeButton.vue";
 import { DEFAULT_COLORS } from "@/frontend/plugins/visualDefaults";
 
-const store = useStore();
+const store = useLooksStore();
 
 const borders = computed({
   get() {
-    return store.state.button.borders;
+    return store.button.borders;
   },
   set(value: number) {
-    store.commit("button_borders", value);
+    store.updateButton({ borders: value });
   }
 });
 
 const colorPrimary = computed({
   get() {
-    return store.state.colors.primary;
+    return store.colors.primary;
   },
   set(v: string) {
-    store.commit("colors_primary", v);
+    store.updateColors({ primary: v });
   }
 });
 
 const colorAccent = computed({
   get() {
-    return store.state.colors.accent;
+    return store.colors.accent;
   },
   set(v: string) {
-    store.commit("colors_accent", v);
+    store.updateColors({ accent: v });
   }
 });
 
 const colorSecondary = computed({
   get() {
-    return store.state.colors.secondary;
+    return store.colors.secondary;
   },
   set(v: string) {
-    store.commit("colors_secondary", v);
+    store.updateColors({ secondary: v });
   }
 });
 

@@ -1,28 +1,28 @@
-import store from "@/frontend/store";
+import { createLooksTestContext } from "./helpers/looksStore";
+import type { useLooksStore } from "@/frontend/store";
+let store: ReturnType<typeof useLooksStore>;
 
 vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }));
 
 describe("fixed modal gaze ownership (real store)", () => {
   beforeEach(() => {
-    for (const owner of ["tools", "updater"]) {
-      store.commit("ui_gazeSuspended", { owner, suspended: false });
-    }
+    store = createLooksTestContext().store;
   });
 
-  for (const first of ["tools", "updater"]) {
+  for (const first of ["tools", "updater"] as const) {
     it(`keeps the other owner suspended after ${first} closes, with idempotent open/close`, () => {
       const second = first === "tools" ? "updater" : "tools";
-      store.commit("button_enabled", false);
-      store.commit("ui_gazeSuspended", { owner: first, suspended: true });
-      store.commit("ui_gazeSuspended", { owner: first, suspended: true });
-      store.commit("ui_gazeSuspended", { owner: second, suspended: true });
-      expect(store.state.ui.gazeSuspended).toBe(true);
-      store.commit("ui_gazeSuspended", { owner: first, suspended: false });
-      store.commit("ui_gazeSuspended", { owner: first, suspended: false });
-      expect(store.state.ui.gazeSuspended).toBe(true);
-      store.commit("ui_gazeSuspended", { owner: second, suspended: false });
-      expect(store.state.ui.gazeSuspended).toBe(false);
-      expect(store.state.button.enabled).toBe(false);
+      store.updateButton({ enabled: false });
+      store.setGazeSuspension(first, true);
+      store.setGazeSuspension(first, true);
+      store.setGazeSuspension(second, true);
+      expect(store.ui.gazeSuspended).toBe(true);
+      store.setGazeSuspension(first, false);
+      store.setGazeSuspension(first, false);
+      expect(store.ui.gazeSuspended).toBe(true);
+      store.setGazeSuspension(second, false);
+      expect(store.ui.gazeSuspended).toBe(false);
+      expect(store.button.enabled).toBe(false);
     });
   }
 });

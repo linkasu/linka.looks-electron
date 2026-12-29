@@ -1,7 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import EditorView from "@/frontend/views/EditorView.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
+import { normalizePage } from "@/common/interfaces/ConfigFile";
 
 vi.mock("vue-router", () => ({ useRoute: () => ({ params: { path: "test.linka" } }) }));
 vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }));
@@ -12,53 +13,36 @@ vi.mock("@/frontend/services/card-storage-service", () => ({
 function mountEditor(textDialog = false) {
   const deletePage = vi.fn();
   const copyPage = vi.fn();
-  const store = createStore({
-    state: {
-      ui: { disabled: false },
-      editor: {
-        temp: "test.linka",
-        page: 0,
-        pages: [
-          {
-            mode: "standard",
-            rows: 1,
-            columns: 1,
-            cards: [
-              {
-                id: "card",
-                cardType: 0,
-                title: "Привет",
-                imagePath: "image.png"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    mutations: {
-      editor_pages(state, pages) {
-        state.editor.pages = pages;
-      },
-      editor_page(state, page) {
-        state.editor.page = page;
-      }
-    },
-    actions: {
-      editor_current: vi.fn(),
-      editor_delete_page: deletePage,
-      editor_copy_page: copyPage,
-      disable_ui: ({ state }) => {
-        state.ui.disabled = true;
-      },
-      enable_ui: ({ state }) => {
-        state.ui.disabled = false;
-      }
+  const { pinia, store } = createLooksTestContext();
+  store.$patch({
+    ui: { disabled: false },
+    editor: {
+      temp: "test.linka",
+      page: 0,
+      pages: [
+        {
+          mode: "standard",
+          rows: 1,
+          columns: 1,
+          cards: [
+            {
+              id: "card",
+              cardType: 0,
+              title: "Привет",
+              imagePath: "image.png"
+            }
+          ]
+        }
+      ]
     }
   });
+  vi.spyOn(store, "loadEditor").mockResolvedValue(true);
+  vi.spyOn(store, "deleteEditorPage").mockImplementation(deletePage);
+  vi.spyOn(store, "copyEditorPage").mockImplementation(copyPage);
   const content = { template: "<div><slot /></div>" };
   const wrapper = mount(EditorView, {
     global: {
-      plugins: [store],
+      plugins: [pinia],
       stubs: {
         NewFileDialog: true,
         CreateFromTextDialog: !textDialog,
@@ -109,17 +93,19 @@ describe("Editor destructive actions", () => {
 
   it("copies a card into a free slot and selects the independent copy", async () => {
     const { wrapper, store } = mountEditor();
-    store.commit("editor_pages", [
-      {
-        ...store.state.editor.pages[0],
-        columns: 2,
-        cards: [store.state.editor.pages[0].cards[0], { id: "free", cardType: 3 }]
-      }
-    ]);
+    store.updateEditor({
+      pages: [
+        {
+          ...store.editor.pages[0],
+          columns: 2,
+          cards: [store.editor.pages[0].cards[0], { id: "free", cardType: 3 }]
+        }
+      ]
+    });
     await flushPromises();
     await wrapper.findAll("[data-testid='editor-card']")[0].trigger("click");
     await wrapper.get("[aria-label='Копировать карточку']").trigger("click");
-    const cards = store.state.editor.pages[0].cards;
+    const cards = store.editor.pages[0].cards;
     expect(cards).toHaveLength(2);
     expect(cards[1]).toMatchObject({ title: "Привет", imagePath: "image.png" });
     expect(cards[1].id).not.toBe(cards[0].id);
@@ -139,20 +125,22 @@ describe("Editor destructive actions", () => {
 
   it("merges a free slot, refuses covered selection and resets the size", async () => {
     const { wrapper, store } = mountEditor();
-    store.commit("editor_pages", [
-      {
-        ...store.state.editor.pages[0],
-        columns: 2,
-        cards: [store.state.editor.pages[0].cards[0], { id: "free", cardType: 3 }]
-      }
-    ]);
+    store.updateEditor({
+      pages: [
+        {
+          ...store.editor.pages[0],
+          columns: 2,
+          cards: [store.editor.pages[0].cards[0], { id: "free", cardType: 3 }]
+        }
+      ]
+    });
     await flushPromises();
     await wrapper.findAll("[data-testid='editor-card']")[0].trigger("click");
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "+ вправо")!
       .trigger("click");
-    expect(store.state.editor.pages[0].cards[0]).toMatchObject({ width: 2 });
+    expect(store.editor.pages[0].cards[0]).toMatchObject({ width: 2 });
     expect(wrapper.get("summary").text()).toContain("2×1");
     await wrapper.findAll("[data-testid='editor-card']")[1].trigger("click");
     expect(wrapper.findAll("[data-testid='editor-card']")[0].attributes("aria-pressed")).toBe(
@@ -163,18 +151,20 @@ describe("Editor destructive actions", () => {
       .find((button) => button.text() === "Сбросить до 1×1")!
       .trigger("click");
     expect(wrapper.get("summary").text()).toContain("1×1");
-    expect(store.state.editor.pages[0].cards[0].title).toBe("Привет");
+    expect(store.editor.pages[0].cards[0].title).toBe("Привет");
   });
 
   it("uses the selected merged card's rendered proportions for text images", async () => {
     const { wrapper, store } = mountEditor(true);
-    store.commit("editor_pages", [
-      {
-        ...store.state.editor.pages[0],
-        columns: 3,
-        cards: [{ ...store.state.editor.pages[0].cards[0], width: 3 }]
-      }
-    ]);
+    store.updateEditor({
+      pages: [
+        {
+          ...store.editor.pages[0],
+          columns: 3,
+          cards: [{ ...store.editor.pages[0].cards[0], width: 3 }]
+        }
+      ]
+    });
     await flushPromises();
     await wrapper.get("[data-testid='editor-card']").trigger("click");
     vi.spyOn(
@@ -189,15 +179,15 @@ describe("Editor destructive actions", () => {
       { width: 900, height: 300 },
       "single-line"
     );
-    expect(store.state.editor.pages[0].cards[0].imagePath).toBe("generated.png");
+    expect(store.editor.pages[0].cards[0].imagePath).toBe("generated.png");
   });
 
   it("drops a failed text-image retry when another card is selected", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.mocked(storageService.createImageFromText).mockRejectedValueOnce(new Error("Ошибка PNG"));
     const { wrapper, store } = mountEditor(true);
-    store.state.editor.pages[0].columns = 2;
-    store.state.editor.pages[0].cards.push({
+    store.editor.pages[0].columns = 2;
+    store.editor.pages[0].cards.push({
       id: "other",
       cardType: 0,
       title: "Другая",
@@ -210,7 +200,7 @@ describe("Editor destructive actions", () => {
     expect(wrapper.find(".retry").exists()).toBe(true);
     await wrapper.findAll("[data-testid='editor-card']")[1].trigger("click");
     expect(wrapper.find(".retry").exists()).toBe(false);
-    expect(store.state.editor.pages[0].cards[1].imagePath).toBe("other.png");
+    expect(store.editor.pages[0].cards[1].imagePath).toBe("other.png");
   });
 
   it("does not apply a pending text image to a newly selected card", async () => {
@@ -222,8 +212,8 @@ describe("Editor destructive actions", () => {
         })
     );
     const { wrapper, store } = mountEditor(true);
-    store.state.editor.pages[0].columns = 2;
-    store.state.editor.pages[0].cards.push({
+    store.editor.pages[0].columns = 2;
+    store.editor.pages[0].cards.push({
       id: "other",
       cardType: 0,
       title: "Другая",
@@ -235,31 +225,47 @@ describe("Editor destructive actions", () => {
     await wrapper.findAll("[data-testid='editor-card']")[1].trigger("click");
     finish("generated.png");
     await flushPromises();
-    expect(store.state.editor.pages[0].cards[1].imagePath).toBe("other.png");
-    expect(store.state.ui.disabled).toBe(false);
+    expect(store.editor.pages[0].cards[1].imagePath).toBe("other.png");
+    expect(store.ui.disabled).toBe(false);
   });
 
   it("navigates existing empty pages without creating pages; adds only with the explicit command", async () => {
     const { wrapper, store } = mountEditor();
-    store.commit("editor_pages", [
-      { mode: "match", rows: 2, columns: 2, topColumns: 2, bottomColumns: 1, cards: [] },
-      { mode: "match", rows: 2, columns: 2, topColumns: 2, bottomColumns: 1, cards: [] }
-    ]);
+    store.updateEditor({
+      pages: [
+        normalizePage({
+          mode: "match",
+          rows: 2,
+          columns: 2,
+          topColumns: 2,
+          bottomColumns: 1,
+          cards: []
+        }),
+        normalizePage({
+          mode: "match",
+          rows: 2,
+          columns: 2,
+          topColumns: 2,
+          bottomColumns: 1,
+          cards: []
+        })
+      ]
+    });
     await flushPromises();
     const next = wrapper.get("[aria-label='Следующая страница']");
     expect(next.attributes("disabled")).toBeUndefined();
     await next.trigger("click");
-    expect(store.state.editor.page).toBe(1);
-    expect(store.state.editor.pages).toHaveLength(2);
+    expect(store.editor.page).toBe(1);
+    expect(store.editor.pages).toHaveLength(2);
     expect(next.attributes("disabled")).toBeDefined();
     await wrapper.get("[aria-label='Предыдущая страница']").trigger("click");
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "+ Страница")!
       .trigger("click");
-    expect(store.state.editor.pages).toHaveLength(3);
-    expect(store.state.editor.page).toBe(2);
-    expect(store.state.editor.pages[2]).toMatchObject({
+    expect(store.editor.pages).toHaveLength(3);
+    expect(store.editor.page).toBe(2);
+    expect(store.editor.pages[2]).toMatchObject({
       mode: "match",
       rows: 2,
       topColumns: 2,
@@ -296,11 +302,11 @@ describe("Editor destructive actions", () => {
     await flushPromises();
     await wrapper.get("[data-testid='editor-card']").trigger("click");
     await wrapper.get("[aria-label='Сбросить карточку']").trigger("click");
-    expect(store.state.editor.pages[0].cards[0].title).toBe("Привет");
+    expect(store.editor.pages[0].cards[0].title).toBe("Привет");
     await wrapper.get("aside button").trigger("click");
-    expect(store.state.editor.pages[0].cards[0].title).toBe("Привет");
+    expect(store.editor.pages[0].cards[0].title).toBe("Привет");
     await wrapper.get("[aria-label='Сбросить карточку']").trigger("click");
     await wrapper.findAll("aside button")[1].trigger("click");
-    expect(store.state.editor.pages[0].cards[0].cardType).toBe(3);
+    expect(store.editor.pages[0].cards[0].cardType).toBe(3);
   });
 });

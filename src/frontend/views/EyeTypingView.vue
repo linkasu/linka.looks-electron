@@ -37,7 +37,7 @@
     <eye-button
       class="output-position"
       :aria-label="`Строка вывода: ${outputAtBottom ? 'Снизу' : 'Сверху'}`"
-      @click="store.commit('ui_outputPosition', outputAtBottom ? 'top' : 'bottom')"
+      @click="store.updateUI({ outputPosition: outputAtBottom ? 'top' : 'bottom' })"
     >
       <span aria-hidden="true">{{ outputAtBottom ? "↑" : "↓" }}</span>
       <small>Строка {{ outputAtBottom ? "снизу" : "сверху" }}</small>
@@ -181,7 +181,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { useStore } from "vuex";
+import { useLooksStore } from "@/frontend/store";
 import EyeButton from "@/frontend/components/EyeButton.vue";
 import GazePauseButton from "@/frontend/components/GazePauseButton.vue";
 import TypingIcon from "@/frontend/components/TypingIcon.vue";
@@ -197,8 +197,8 @@ import type { TypingEdit } from "@/common/typing";
 
 const props = defineProps<{ predictor?: TypingPredictor; exit?: () => void }>();
 const router = useRouter();
-const store = useStore();
-const outputAtBottom = computed(() => store.state.ui.outputPosition === "bottom");
+const store = useLooksStore();
+const outputAtBottom = computed(() => store.ui.outputPosition === "bottom");
 const model = reactive(new EyeTyping());
 const error = ref("");
 const draftLoaded = ref(false);

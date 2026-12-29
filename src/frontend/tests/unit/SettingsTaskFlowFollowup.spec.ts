@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { shallowMount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import { defineComponent } from "vue";
 import SettingsView from "@/frontend/views/SettingsView.vue";
 
@@ -22,8 +22,8 @@ const Slider = defineComponent({
 
 describe("settings task flow follow-up", () => {
   it("keeps mixed saved inputs and dwell timing while the safe trial only reports activation", async () => {
-    const state = {
-      typingLayout: "A",
+    const { pinia, store } = createLooksTestContext();
+    store.$patch({
       button: {
         enabled: true,
         eyeSelect: true,
@@ -39,26 +39,15 @@ describe("settings task flow follow-up", () => {
       },
       ui: { exitButton: true },
       telemetryConsent: "disabled"
-    };
-    const store = createStore({
-      state,
-      mutations: {
-        typingLayout: (state, value) => {
-          state.typingLayout = value;
-        },
-        button_timeout: (state, value) => {
-          state.button.timeout = value;
-        },
-        button_keyboardActivation: (state, value) => {
-          state.button.keyboardActivation = value;
-        }
-      }
     });
-    const commit = vi.spyOn(store, "commit");
-    const before = structuredClone(state);
+    // @ts-expect-error a legacy layout must remain untouched by the safe trial
+    store.typingLayout = "A";
+    const actions = vi.fn();
+    store.$onAction(actions);
+    const before = JSON.parse(JSON.stringify(store.$state));
     const wrapper = shallowMount(SettingsView, {
       global: {
-        plugins: [store],
+        plugins: [pinia],
         stubs: {
           EyeButton: false,
           "v-container": Slot,
@@ -79,7 +68,7 @@ describe("settings task flow follow-up", () => {
         renderStubDefaultSlot: true
       }
     });
-    expect(store.state).toEqual(before);
+    expect(store.$state).toEqual(before);
     expect(wrapper.findAll("h2").map((heading) => heading.text())).toEqual([
       "1. Как выбирать карточку",
       "2. Как запускать действие",
@@ -88,8 +77,8 @@ describe("settings task flow follow-up", () => {
     ]);
     await wrapper.get('[data-testid="settings-trial-button"]').trigger("click");
     expect(wrapper.get('[data-testid="settings-trial-status"]').text()).toBe("Сработало: 1");
-    expect(commit).not.toHaveBeenCalled();
-    expect(store.state).toEqual(before);
+    expect(actions).not.toHaveBeenCalled();
+    expect(store.$state).toEqual(before);
 
     const keyboard = wrapper
       .findAllComponents({ name: "v-checkbox" })
@@ -98,13 +87,13 @@ describe("settings task flow follow-up", () => {
     keyboard!.vm.$emit("update:modelValue", true);
     wrapper.getComponent({ name: "v-slider" }).vm.$emit("update:modelValue", 2.3);
     await wrapper.vm.$nextTick();
-    expect(store.state.button).toEqual({
+    expect(store.button).toEqual({
       ...before.button,
       keyboardActivation: true,
       timeout: 2300
     });
     expect(wrapper.find(".keyboard-options").exists()).toBe(false);
-    expect(store.state.typingLayout).toBe("A");
+    expect(store.typingLayout).toBe("A");
     wrapper.unmount();
   });
 });

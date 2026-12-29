@@ -31,21 +31,22 @@
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import EyeButton from "../components/EyeButton.vue";
-import store from "../store";
+import { useLooksStore } from "../store";
 
 const router = useRouter();
+const store = useLooksStore();
 
 const multiplyScale = computed({
   get() {
-    return store.state.button.multiplyScale;
+    return store.button.multiplyScale;
   },
   set(v) {
-    store.commit("button_multiply_scale", v);
+    store.updateButton({ multiplyScale: v });
   }
 });
 
 function finishCalibration() {
-  store.commit("first_calibrate", true);
+  store.setFirstCalibration(true);
   router.push("/");
 }
 </script>

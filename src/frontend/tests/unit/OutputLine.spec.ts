@@ -1,6 +1,6 @@
 import chai from "chai";
 import { flushPromises, mount } from "@vue/test-utils";
-import { createStore } from "vuex";
+import { createLooksTestContext } from "./helpers/looksStore";
 import OutputLine from "@/frontend/components/OutputLine.vue";
 import { CardType, type Card } from "@/common/interfaces/ConfigFile";
 import { TTS } from "@/frontend/utils/TTS";
@@ -81,14 +81,12 @@ describe("OutputLine", () => {
   });
 
   it("toggles gaze lock through store action", async () => {
-    const store = createVuexStore();
+    const store = createOutputContext();
     const wrapper = mountOutputLine({ store });
 
     await eyeButtons(wrapper)[0].trigger("click");
 
-    expect((store.dispatch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).to.equal(
-      "button_enabled"
-    );
+    expect(store.store.button.enabled).to.equal(false);
   });
 
   it.each([false, true])(
@@ -154,11 +152,11 @@ describe("OutputLine", () => {
 
 function mountOutputLine({
   cards = [],
-  store = createVuexStore(),
+  store = createOutputContext(),
   withoutSpace = false
 }: {
   cards?: Card[];
-  store?: ReturnType<typeof createVuexStore>;
+  store?: ReturnType<typeof createOutputContext>;
   withoutSpace?: boolean;
 } = {}) {
   return mount(OutputLine, {
@@ -172,7 +170,7 @@ function mountOutputLine({
       file: "set.linka"
     },
     global: {
-      plugins: [store],
+      plugins: [store.pinia],
       stubs: {
         EyeButton: {
           emits: ["click"],
@@ -193,22 +191,10 @@ function mountOutputLine({
   });
 }
 
-function createVuexStore() {
-  const store = createStore({
-    state: {
-      button: {
-        enabled: true
-      },
-      ui: {
-        exitButton: false
-      }
-    },
-    actions: {
-      button_enabled: vi.fn()
-    }
-  });
-  vi.spyOn(store, "dispatch");
-  return store;
+function createOutputContext() {
+  const context = createLooksTestContext();
+  context.store.updateUI({ exitButton: false });
+  return context;
 }
 
 function audioCard(title: string): Card {

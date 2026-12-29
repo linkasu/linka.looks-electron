@@ -13,7 +13,7 @@ import AuthorsView from "@/frontend/views/AuthorsView.vue";
 import { storageService } from "@/frontend/services/card-storage-service";
 import CalibrationView from "../views/CalibrationView.vue";
 import TobiiCalibrationView from "../views/TobiiCalibrationView.vue";
-import store from "../store";
+import { useLooksStore } from "../store";
 import { HOME_DIR } from "@/common/constants";
 import { platform } from "@/frontend/plugins/platform";
 import type { TobiiStatus } from "@linkasu/tobii-electron/main";
@@ -135,7 +135,7 @@ setTimeout(() => {
 
 async function redirectFirstCalibration() {
   if (router.currentRoute.value.query.section === "bubble") return;
-  if (store.state.firstCalibrate) return;
+  if (useLooksStore().firstCalibrate) return;
   const currentPath = router.currentRoute.value.path;
   if (currentPath === "/tobii-calibration") return;
 
