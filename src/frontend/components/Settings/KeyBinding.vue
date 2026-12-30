@@ -84,8 +84,16 @@ function onKeyDown(ev: KeyboardEvent) {
   }
 }
 
-function onJoystickKeyDown() {
-  // Listener is intentionally empty: PageWatcher consumes joystick events globally.
+function onJoystickKeyDown(ev: Event) {
+  if (
+    !isCurrent.value ||
+    !(ev instanceof KeyboardEvent) ||
+    /^(?:joy(?:0|[1-9]\d*)|joyaxis(?:0|[1-9]\d*)[+-])$/.exec(ev.code)?.[0] !== ev.code
+  ) {
+    return;
+  }
+  ev.preventDefault();
+  if (!ev.repeat) store.addKeyBinding(ev.code);
 }
 
 function remove(code: string) {

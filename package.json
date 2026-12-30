@@ -43,7 +43,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@linkasu/tobii-electron": "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz",
+    "@linkasu/tobii-electron": "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.21/linkasu-tobii-electron-0.2.21.tgz",
     "@mdi/font": "7.3.67",
     "adm-zip": "^0.6.1",
     "archiver": "^8.0.0",
