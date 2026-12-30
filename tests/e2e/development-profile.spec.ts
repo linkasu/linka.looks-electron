@@ -226,8 +226,12 @@ test("development sessions bypass registration without touching production data 
     await expect(initial.marker).toBeVisible();
     await assertDevelopment(app, initial.page, prepared);
     let page = initial.page;
+    await expect(page).toHaveURL(/#\/calibration$/);
+    await page.getByRole("button", { name: "Готово", exact: true }).click();
+    await expect(page).toHaveURL(/#\/(?:%C2%A7|§)$/);
     await expect(page.locator(".root")).toBeVisible();
     const config = () => JSON.parse(readFileSync(join(prepared.userData, "config.json"), "utf8"));
+    await expect.poll(() => config().first_calibrate).toBe(true);
     expect(config().eyeTypingDraftV1?.text).not.toBe("production-only-draft");
     await page.goto(`${devServerUrl}/#/settings`);
     await page.getByText("Перелистывание и выход из набора", { exact: true }).click();

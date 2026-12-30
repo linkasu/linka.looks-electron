@@ -18,7 +18,7 @@ function canonicalDirectory(path: string, rejectLeafAlias = false): string {
       )
         throw error;
       const parent = dirname(existing);
-      if (parent === existing) throw new Error("DEVELOPMENT_PROFILE_UNSAFE");
+      if (parent === existing) throw error;
       suffix.unshift(basename(existing));
       existing = parent;
       continue;
