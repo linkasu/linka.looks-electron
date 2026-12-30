@@ -46,10 +46,12 @@ export interface TestSetConfig {
 }
 
 export function createE2EContext(explicitTelemetryChoice = true): E2EContext {
-  const root = mkdtempSync(
-    join(
-      process.platform === "win32" && process.env.APPDATA ? process.env.APPDATA : tmpdir(),
-      "linka-e2e-"
+  const root = realpathSync(
+    mkdtempSync(
+      join(
+        process.platform === "win32" && process.env.APPDATA ? process.env.APPDATA : tmpdir(),
+        "linka-e2e-"
+      )
     )
   );
   const userDataDir = join(root, "userData");
