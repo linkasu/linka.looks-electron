@@ -29,6 +29,7 @@ const installationTokensEnabled =
 
 export default defineConfig(({ command }) => ({
   define: {
+    __LINKA_DEVELOPMENT__: JSON.stringify(command === "serve"),
     "process.env.TTS_INSTALLATION_TOKENS_ENABLED": JSON.stringify(installationTokensEnabled)
   },
   resolve: {
@@ -45,6 +46,9 @@ export default defineConfig(({ command }) => ({
           void startup([".", "--no-sandbox", `--remote-debugging-port=${port}`]);
         },
         vite: {
+          define: {
+            __LINKA_DEVELOPMENT__: JSON.stringify(command === "serve")
+          },
           resolve: {
             alias
           },

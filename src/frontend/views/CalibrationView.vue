@@ -54,15 +54,21 @@ function finishCalibration() {
 <style scoped>
 .content {
   width: 100%;
-  height: 100%;
+  height: calc(100vh - 40px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(50vh, 50%);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.content > .v-container {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .corner {
-  width: 50vh;
-  height: 50vh;
-  bottom: 40px;
-  right: 0;
-  position: absolute;
+  width: 100%;
+  aspect-ratio: 1;
+  align-self: end;
   display: grid;
   grid-template-rows: 1fr 1fr;
   grid-template-columns: 1fr 1fr;

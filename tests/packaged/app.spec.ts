@@ -1,6 +1,13 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import AdmZip from "adm-zip";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { assertElectronDesktopAllowed } from "../../scripts/ci/electron-test-permission.cjs";
 import {
@@ -18,7 +25,7 @@ import {
   type E2EContext
 } from "../e2e/helpers";
 
-async function launch(context: E2EContext) {
+async function launch(context: E2EContext, developmentOverrides = false) {
   assertElectronDesktopAllowed();
   const tmp = join(realpathSync(context.root), "tmp");
   mkdirSync(tmp, { recursive: true });
@@ -33,7 +40,12 @@ async function launch(context: E2EContext) {
   const application = await electron.launch({
     executablePath,
     timeout: 20000,
-    args: ["-r", resolve("scripts/ci/startup-diagnostics.cjs"), "--remote-debugging-port=9343"],
+    args: [
+      "-r",
+      resolve("scripts/ci/startup-diagnostics.cjs"),
+      "--remote-debugging-port=9343",
+      ...(developmentOverrides ? ["--development", "--dev-profile"] : [])
+    ],
     env: {
       ...process.env,
       IS_TEST: "1",
@@ -41,6 +53,9 @@ async function launch(context: E2EContext) {
       LINKA_HOME_DIR: context.homeDir,
       LOCALAPPDATA: context.root,
       NODE_ENV: "production",
+      ...(developmentOverrides
+        ? { NODE_ENV: "development", LINKA_DEVELOPMENT: "1", __LINKA_DEVELOPMENT__: "true" }
+        : {}),
       TMPDIR: tempDir,
       TEMP: tempDir,
       TMP: tempDir,
@@ -303,5 +318,36 @@ test("packaged editor generation IPC, cancel, save and reopen preserve existing 
   } finally {
     await app.close();
     cleanupE2EContext(context);
+  }
+});
+
+test("packaged apps ignore development environment and arguments", async () => {
+  const context = createE2EContext();
+  const config = join(context.userDataDir, "config.json");
+  writeFileSync(
+    config,
+    JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), pcHash: "unknow" })
+  );
+  let app: ElectronApplication | undefined;
+  try {
+    app = await launch(context, true);
+    expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(true);
+    expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(
+      realpathSync(context.userDataDir)
+    );
+    const page = await app.firstWindow();
+    await expect(
+      page.getByRole("textbox", { name: "Электронная почта", exact: true })
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Получить код", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("status", { name: "Разработка: отдельный профиль", exact: true })
+    ).toHaveCount(0);
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      cleanupE2EContext(context);
+    }
   }
 });

@@ -217,7 +217,7 @@ describe("Bubble update resume", () => {
       argv: ["electron", "--bubble-agent"]
     });
     await import("../../main");
-    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledWith("/test/profile"));
+    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledWith("/test/profile", "production"));
     expect(mocks.app.setPath).toHaveBeenCalledWith(
       "userData",
       join("/test/profile", "bubble-agent")
