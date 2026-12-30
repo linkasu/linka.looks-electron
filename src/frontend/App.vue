@@ -1,6 +1,6 @@
 <template>
   <v-app :class="{ 'reduce-motion': !store.button.animation }">
-    <telemetry-consent-notice />
+    <telemetry-consent-notice v-if="!development" />
     <template v-if="pcHash != 'unknow'">
       <download-default-sets-dialog />
       <notification-popup v-if="telemetryConsent !== 'unknown'" />
@@ -24,6 +24,9 @@
         </router-view>
       </v-main>
       <v-footer class="footer">
+        <span v-if="development" role="status" aria-label="Разработка: отдельный профиль">
+          Разработка: отдельный профиль
+        </span>
         <update-status-bar />
       </v-footer>
       <!-- <bubble /> -->
@@ -44,6 +47,8 @@ import NotificationPopup from "@/frontend/components/NotificationPopup.vue";
 import TelemetryConsentNotice from "@/frontend/components/TelemetryConsentNotice.vue";
 import DownloadDefaultSetsDialog from "@/frontend/components/DownloadDefaultSetsDialog.vue";
 import { Telemetry } from "./utils/Telemetry";
+
+defineProps<{ development?: boolean }>();
 
 const store = useLooksStore();
 const pcHash = computed(() => store.pcHash);

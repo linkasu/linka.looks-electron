@@ -1,42 +1,16 @@
-import { createApp, nextTick, watch } from "vue";
-import { PageWatcher } from "@linkasu/tobii-electron/renderer";
-import App from "./App.vue";
-import router from "./router";
-import { createPinia, setActivePinia } from "pinia";
-import { useLooksStore } from "./store";
-import { createVuetifyPlugin } from "./plugins/vuetify";
-import platformPlugin from "./plugins/platform";
-import { watchGazeGeometry } from "./utils/watchGazeGeometry";
-const pinia = createPinia();
-setActivePinia(pinia);
-const store = useLooksStore(pinia);
-store.initializeSettings();
-const vuetify = createVuetifyPlugin(store);
-const watcherOptions = {
-  getSettings: () => ({
-    timeout: store.button.timeout,
-    enabled: store.button.enabled,
-    eyeActivation: store.button.eyeActivation,
-    eyeSelect: store.button.eyeSelect,
-    keyboardActivation: store.button.keyboardActivation,
-    joystickActivation: store.button.joystickActivation
-  }),
-  getKeyMapping: () => store.keyMapping
-};
-const pageWatcher = new PageWatcher(watcherOptions);
-const stopGeometry = watchGazeGeometry(pageWatcher);
+import { ipcRenderer } from "electron";
+import { isRuntimeProfileView } from "../electron/runtimeProfile";
 
-watch(
-  () => [store.button.enabled, store.ui.gazeSuspended],
-  async () => {
-    await nextTick();
-    pageWatcher.watchElementsChange(true);
-  }
-);
-
-const app = createApp(App).use(pinia).use(router).use(platformPlugin).use(vuetify);
-app.onUnmount(() => {
-  stopGeometry();
-  pageWatcher.destroy();
-});
-app.mount("#app");
+void ipcRenderer
+  .invoke("app:runtimeProfile")
+  .then(async (view: unknown) => {
+    if (!isRuntimeProfileView(view) || (view.syntheticIdentity && !__LINKA_DEVELOPMENT__))
+      throw new Error("RUNTIME_PROFILE_INVALID");
+    if (view.setsPath !== undefined) process.env.LINKA_HOME_DIR = view.setsPath;
+    const { bootstrapApplication } = await import("./bootstrap");
+    bootstrapApplication(view);
+  })
+  .catch(() => {
+    const target = document.getElementById("app");
+    if (target) target.textContent = "Не удалось безопасно открыть профиль приложения.";
+  });

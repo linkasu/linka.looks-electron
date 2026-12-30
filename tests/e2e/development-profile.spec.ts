@@ -164,11 +164,11 @@ async function closeWithFixtureStats(
     console.log("DEV26_FIXTURE_STATS", '{"status":"unavailable"}');
   } finally {
     if (watchdog !== undefined) clearTimeout(watchdog);
-    try {
-      await app.close();
-    } catch (error) {
-      if (!suppressCloseError) throw error;
-    }
+  }
+  try {
+    await app.close();
+  } catch (error) {
+    if (!suppressCloseError) throw error;
   }
 }
 

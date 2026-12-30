@@ -35,12 +35,12 @@ for (const scenario of [
   test(scenario.name, async () => {
     test.setTimeout(120000);
     const context = createE2EContext();
+    const expectedProfile = join(context.root, "appData", "linka.looks.development");
     let app: ElectronApplication | undefined;
     try {
       if (scenario.invalidCache) {
-        mkdirSync(join(context.userDataDir, "extensions", VUEJS_DEVTOOLS.id), { recursive: true });
+        mkdirSync(join(expectedProfile, "extensions", VUEJS_DEVTOOLS.id), { recursive: true });
       }
-      const expectedProfile = realpathSync(context.userDataDir);
       app = await launchTestElectron(context, false, scenario.startupMode);
       const window = await app.firstWindow();
       await window.waitForLoadState("domcontentloaded");
@@ -63,7 +63,7 @@ for (const scenario of [
           }))
         };
       }, expectedProfile);
-      expect(state.userData).toBe(realpathSync(context.userDataDir));
+      expect(state.userData).toBe(realpathSync(expectedProfile));
       expect(state.nodeEnv).toBe(scenario.startupMode);
       expect(state.isTest).toBeFalsy();
       expect(state.extensions).toHaveLength(scenario.installed ? 1 : 0);

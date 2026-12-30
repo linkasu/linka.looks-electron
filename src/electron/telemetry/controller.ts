@@ -13,7 +13,7 @@ export class TelemetryController {
 
   constructor(
     private readonly store: Store,
-    private readonly createTelemetry: () => LooksTelemetry
+    private readonly createTelemetry: () => LooksTelemetry | undefined
   ) {}
 
   initialize(): Promise<TelemetryPreference> {
