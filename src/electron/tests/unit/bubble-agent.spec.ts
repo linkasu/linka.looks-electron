@@ -125,7 +125,7 @@ describe("Bubble agent shutdown", () => {
           ready = resolve;
         })
     );
-    const startup = startBubbleAgent();
+    const startup = startBubbleAgent(undefined, "test");
     await vi.waitFor(() => expect(mocks.serve).toHaveBeenCalled());
     let stopped!: () => void;
     mocks.sources[0].stop.mockImplementation(
@@ -148,7 +148,7 @@ describe("Bubble agent shutdown", () => {
   });
 
   it("retains a backend handle after failed stop and never starts a replacement before exit", async () => {
-    await startBubbleAgent();
+    await startBubbleAgent(undefined, "test");
     await vi.waitFor(() => expect(mocks.sources).toHaveLength(1));
     const first = mocks.sources[0];
     first.stop.mockRejectedValueOnce(new Error("timeout"));

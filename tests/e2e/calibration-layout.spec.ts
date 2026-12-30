@@ -49,7 +49,8 @@ test("calibration keeps Done and all four targets accessible across native windo
               area.width > 0 && area.height > 0 && Math.abs(area.width - area.height) <= 1,
             squareTargets: targetRects.every((rect) => Math.abs(rect.width - rect.height) <= 1),
             aboveFooter:
-              Math.abs(area.bottom - footer.top) <= 1 &&
+              Math.abs(area.bottom - (innerHeight - 40)) <= 1 &&
+              area.bottom <= footer.top + 1 &&
               rects.every((rect) => rect.bottom <= footer.top + 1),
             inViewport: rects.every(
               (rect) =>

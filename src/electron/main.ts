@@ -75,7 +75,7 @@ function startApplication(): void {
             app.quit();
             return;
           }
-          await startBubbleAgent(baseUserData);
+          await startBubbleAgent(baseUserData, profile.kind);
         })
         .catch(() => app.quit());
   } else if (process.env.IS_TEST === "1" || app.requestSingleInstanceLock()) {

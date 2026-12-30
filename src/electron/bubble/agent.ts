@@ -10,8 +10,12 @@ import { BubbleTrackerProcess } from "./trackerProcess";
 import { createBubbleOverlay } from "./overlayWindow";
 import { GazePresentation } from "../../common/bubble/gazePresentation";
 import { DEFAULT_BUBBLE_PREFERENCES, type BubblePreferences } from "../../common/bubble/contract";
+import type { RuntimeProfile } from "../runtimeProfile";
 
-export async function startBubbleAgent(calibrationDirectory?: string) {
+export async function startBubbleAgent(
+  calibrationDirectory: string | undefined,
+  runtimeKind: RuntimeProfile["kind"]
+) {
   await app.whenReady();
   if (process.platform === "darwin") app.dock?.hide();
   const directory = app.getPath("userData");
@@ -53,7 +57,7 @@ export async function startBubbleAgent(calibrationDirectory?: string) {
   const controller = new BubbleController(
     new BubblePreferencesStore(
       join(directory, "preferences.json"),
-      process.env.LOCALAPPDATA
+      runtimeKind !== "development" && process.env.LOCALAPPDATA
         ? join(process.env.LOCALAPPDATA, "LINKa", "Bubble", "settings.json")
         : undefined
     ),
