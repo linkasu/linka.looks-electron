@@ -153,8 +153,8 @@ describe("store", () => {
     store.setSelectedKey("left");
     store.addKeyBinding("KeyS");
 
-    expect(store.keyMapping.down).to.deep.equal(["ArrowDown", "KeyS"]);
-    expect(store.keyMapping.left).to.deep.equal(["ArrowLeft"]);
+    expect(store.keyMapping.down).to.deep.equal(["ArrowDown", "joyaxis1+", "KeyS"]);
+    expect(store.keyMapping.left).to.deep.equal(["ArrowLeft", "joyaxis0-"]);
     expect(store.selectedKey).to.equal(undefined);
   });
 
@@ -802,7 +802,7 @@ describe("Pinia persistence and renderer isolation", () => {
     first.setKeyMapping("up", ["KeyW"]);
     first.setGazeSuspension("tools", true);
     expect(second.button.timeout).to.equal(1000);
-    expect(second.keyMapping.up).to.deep.equal(["ArrowUp"]);
+    expect(second.keyMapping.up).to.deep.equal(["ArrowUp", "joyaxis1-"]);
     expect(second.ui.gazeSuspended).to.equal(false);
     vi.clearAllMocks();
     second.updateButton({ timeout: 1700, enabled: false });
@@ -860,7 +860,7 @@ describe("Pinia persistence and renderer isolation", () => {
     expect(instance.keyMapping.right).to.deep.equal(["KeyD"]);
     instance.setSelectedKey("up");
     instance.addKeyBinding("Escape");
-    expect(instance.keyMapping.up).to.deep.equal(["ArrowUp"]);
+    expect(instance.keyMapping.up).to.deep.equal(["ArrowUp", "joyaxis1-"]);
   });
 
   for (const action of ["saveEditor", "saveEditorAs"] as const) {

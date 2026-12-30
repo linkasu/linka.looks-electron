@@ -91,11 +91,11 @@ describe("settings visual audit behavior", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape" }));
     await wrapper.vm.$nextTick();
     expect(store.selectedKey).toBeUndefined();
-    expect(store.keyMapping.up).toEqual(["ArrowUp"]);
+    expect(store.keyMapping.up).toEqual(["ArrowUp", "joyaxis1-"]);
     await wrapper.get(".assign-key").trigger("click");
     document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
     await wrapper.vm.$nextTick();
-    expect(store.keyMapping.up).toEqual(["ArrowUp", "KeyW"]);
+    expect(store.keyMapping.up).toEqual(["ArrowUp", "joyaxis1-", "KeyW"]);
     expect(store.selectedKey).toBeUndefined();
     await wrapper.get(".assign-key").trigger("click");
     wrapper.unmount();
