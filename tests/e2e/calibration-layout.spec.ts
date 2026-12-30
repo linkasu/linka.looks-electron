@@ -51,6 +51,7 @@ test("calibration keeps Done and all four targets accessible across native windo
           done.evaluate((done) => {
             const corner = done.closest(".content")!.querySelector(".corner")!;
             const area = corner.getBoundingClientRect();
+            const footer = document.querySelector(".footer")!.getBoundingClientRect();
             const targets = Array.from(corner.querySelectorAll("button"));
             const doneRect = done.getBoundingClientRect();
             const targetRects = targets.map((target) => target.getBoundingClientRect());
@@ -60,6 +61,9 @@ test("calibration keeps Done and all four targets accessible across native windo
               squareArea:
                 area.width > 0 && area.height > 0 && Math.abs(area.width - area.height) <= 1,
               squareTargets: targetRects.every((rect) => Math.abs(rect.width - rect.height) <= 1),
+              aboveFooter:
+                Math.abs(area.bottom - footer.top) <= 1 &&
+                rects.every((rect) => rect.bottom <= footer.top + 1),
               inViewport: rects.every(
                 (rect) =>
                   rect.width > 0 &&
@@ -88,6 +92,7 @@ test("calibration keeps Done and all four targets accessible across native windo
         .toEqual({
           squareArea: true,
           squareTargets: true,
+          aboveFooter: true,
           inViewport: true,
           centersHit: true,
           noOverlap: true

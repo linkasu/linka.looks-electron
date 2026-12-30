@@ -54,7 +54,7 @@ function finishCalibration() {
 <style scoped>
 .content {
   width: 100%;
-  height: 100%;
+  height: calc(100vh - 40px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) min(50vh, 50%);
   grid-template-rows: minmax(0, 1fr);
