@@ -1,11 +1,14 @@
 import type { EventEmitter } from "node:events";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startBubbleAgent } from "../../bubble/agent";
 import type { BubbleController } from "../../bubble/controller";
+import type { RuntimeProfile } from "../../runtimeProfile";
 
 const mocks = vi.hoisted(() => ({
   app: {} as EventEmitter & { quit: ReturnType<typeof vi.fn> },
   serve: vi.fn(),
+  preferencesConstructor: vi.fn(),
   save: vi.fn(),
   close: vi.fn(),
   controller: undefined as BubbleController | undefined,
@@ -51,6 +54,9 @@ vi.mock("../../bubble/client", () => ({
 }));
 vi.mock("../../bubble/preferences", () => ({
   BubblePreferencesStore: class {
+    constructor(file: string, legacyFile?: string) {
+      mocks.preferencesConstructor(file, legacyFile);
+    }
     load = async () => ({ enabled: true, diameter: 44, brightness: 65, smoothness: 40 });
     save = mocks.save;
   }
@@ -102,6 +108,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   mocks.app.emit("before-quit", { preventDefault: vi.fn() });
   await vi.waitFor(() => expect(mocks.app.quit).toHaveBeenCalled());
   mocks.app.removeAllListeners();
@@ -161,5 +168,28 @@ describe("Bubble agent shutdown", () => {
     expect(mocks.sources).toHaveLength(1);
     stopped();
     await vi.waitFor(() => expect(mocks.sources).toHaveLength(2));
+  });
+});
+
+describe("Bubble agent runtime profile preferences", () => {
+  it.each<{ kind: RuntimeProfile["kind"]; legacyFile: string | undefined }>([
+    { kind: "development", legacyFile: undefined },
+    {
+      kind: "production",
+      legacyFile: join("/test/legacy-root", "LINKa", "Bubble", "settings.json")
+    },
+    {
+      kind: "test",
+      legacyFile: join("/test/legacy-root", "LINKa", "Bubble", "settings.json")
+    }
+  ])("selects the legacy preferences path for $kind", async ({ kind, legacyFile }) => {
+    vi.stubEnv("LOCALAPPDATA", "/test/legacy-root");
+
+    await startBubbleAgent(undefined, kind);
+
+    expect(mocks.preferencesConstructor).toHaveBeenCalledExactlyOnceWith(
+      join("/test/bubble", "preferences.json"),
+      legacyFile
+    );
   });
 });

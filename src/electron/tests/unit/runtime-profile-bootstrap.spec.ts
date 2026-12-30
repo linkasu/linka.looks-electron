@@ -20,6 +20,7 @@ const importLooksMain = vi.fn(() => {
   return { initializeLooksMain: initialize };
 });
 const reportFailure = vi.fn();
+const startAgent = vi.fn();
 const app = {
   isPackaged: false,
   getPath: vi.fn((name: string) => paths[name]),
@@ -61,6 +62,7 @@ beforeEach(() => {
   }));
   vi.doMock("../../startupFailure", () => ({ reportStartupImportFailure: reportFailure }));
   vi.doMock("../../looksMain", importLooksMain);
+  vi.doMock("../../bubble/agent", () => ({ startBubbleAgent: startAgent }));
 });
 
 afterEach(() => {
@@ -71,12 +73,26 @@ afterEach(() => {
   vi.doUnmock("../../runtimeProfilePaths");
   vi.doUnmock("../../startupFailure");
   vi.doUnmock("../../looksMain");
+  vi.doUnmock("../../bubble/agent");
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 describe("main runtime profile entry ordering", () => {
+  it("passes the selected development profile kind and calibration base to the Bubble agent", async () => {
+    vi.stubGlobal("process", {
+      ...process,
+      argv: ["electron", "--bubble-agent"],
+      platform: "win32"
+    });
+
+    await import("../../main");
+    await vi.waitFor(() => expect(startAgent).toHaveBeenCalledTimes(1));
+
+    expect(startAgent).toHaveBeenCalledExactlyOnceWith(profile.userDataPath, "development");
+  });
+
   it.each([undefined, "/virtual/original/sets"])(
     "captures selected library at import but restores original override %s before initialization",
     async (originalOverride) => {
