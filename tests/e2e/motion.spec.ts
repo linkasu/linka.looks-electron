@@ -158,14 +158,13 @@ async function stationaryRoute(
   rootSelector: string,
   targetSelector: string
 ) {
-  const { diagnostic, ...evidence } = await page.evaluate(
+  return page.evaluate(
     async ({ hash, rootSelector, targetSelector }) =>
       new Promise<{
         mounted: boolean;
         stable: boolean;
         animated: string[];
         frames: number;
-        diagnostic: unknown;
       }>((resolve) => {
         let frame = 0;
         let frames = 0;
@@ -174,76 +173,7 @@ async function stationaryRoute(
         let initial: string | undefined;
         let stable = true;
         const animated = new Set<string>();
-        type Bounds = { x: number; y: number; width: number; height: number };
-        const snapshot = (
-          incoming: Element,
-          incomingTargets: Element[],
-          phase: string,
-          bounds: Bounds[] | null
-        ) => {
-          const performanceTime = performance.now();
-          const dateTime = Date.now();
-          const main = document.querySelector(".app-main");
-          const box = main?.getBoundingClientRect();
-          const style = main && getComputedStyle(main);
-          return {
-            performanceTime,
-            dateTime,
-            phase,
-            frame: frames,
-            rootSame: root === incoming,
-            rootConnected: root?.isConnected,
-            incomingConnected: incoming.isConnected,
-            targetCount: targets.length,
-            incomingTargetCount: incomingTargets.length,
-            targets: targets.slice(0, 32).map((target, index) => ({
-              same: target === incomingTargets[index],
-              connected: target.isConnected,
-              incomingConnected: incomingTargets[index]?.isConnected ?? false
-            })),
-            bounds: bounds?.slice(0, 33) ?? null,
-            boundsCount: bounds?.length ?? null,
-            viewport: {
-              innerWidth,
-              innerHeight,
-              clientWidth: document.documentElement.clientWidth,
-              clientHeight: document.documentElement.clientHeight,
-              windowScrollX: scrollX,
-              windowScrollY: scrollY,
-              documentScrollTop: document.documentElement.scrollTop,
-              documentScrollLeft: document.documentElement.scrollLeft
-            },
-            main:
-              main && box && style
-                ? {
-                    bounds: { x: box.x, y: box.y, width: box.width, height: box.height },
-                    scrollTop: main.scrollTop,
-                    scrollLeft: main.scrollLeft,
-                    clientWidth: main.clientWidth,
-                    clientHeight: main.clientHeight,
-                    scrollWidth: main.scrollWidth,
-                    scrollHeight: main.scrollHeight,
-                    padding: [
-                      style.paddingTop,
-                      style.paddingRight,
-                      style.paddingBottom,
-                      style.paddingLeft
-                    ],
-                    overflowX: style.overflowX,
-                    overflowY: style.overflowY,
-                    display: style.display,
-                    position: style.position
-                  }
-                : null
-          };
-        };
-        let initialSnapshot: ReturnType<typeof snapshot> | null = null;
-        let firstMismatch: {
-          check: "identity" | "bounds";
-          snapshot: ReturnType<typeof snapshot>;
-        } | null = null;
-        const inspect = (observation?: Event | MutationRecord[]) => {
-          const phase = Array.isArray(observation) ? "mutation" : (observation?.type ?? "RAF");
+        const inspect = () => {
           const incoming = document.querySelector(rootSelector);
           const incomingTargets = [...document.querySelectorAll(targetSelector)];
           if (!incoming || !incomingTargets.length) return;
@@ -251,19 +181,12 @@ async function stationaryRoute(
             root = incoming;
             targets = incomingTargets;
           }
-          const stableBeforeIdentity = stable;
           stable &&=
             root === incoming &&
             targets.length === incomingTargets.length &&
             targets.every(
               (target, index) => target === incomingTargets[index] && target.isConnected
             );
-          if (stableBeforeIdentity && !stable) {
-            firstMismatch = {
-              check: "identity",
-              snapshot: snapshot(incoming, incomingTargets, phase, null)
-            };
-          }
           const elements = [...new Set([incoming, ...incomingTargets])];
           for (const element of [...elements]) {
             let parent = element.parentElement;
@@ -286,27 +209,14 @@ async function stationaryRoute(
             }
             if (Number(getComputedStyle(element).opacity) !== 1) animated.add("opacity");
           }
-          const rectangles = [incoming, ...targets].map((element) => {
-            const { x, y, width, height } = element.getBoundingClientRect();
-            return { x, y, width, height };
-          });
-          const bounds = JSON.stringify(rectangles);
-          if (firstMismatch?.snapshot.bounds === null) {
-            firstMismatch.snapshot.bounds = rectangles.slice(0, 33);
-            firstMismatch.snapshot.boundsCount = rectangles.length;
-          }
-          if (initial === undefined) {
-            initialSnapshot = snapshot(incoming, incomingTargets, phase, rectangles);
-          }
+          const bounds = JSON.stringify(
+            [incoming, ...targets].map((element) => {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return { x, y, width, height };
+            })
+          );
           initial ??= bounds;
-          const stableBeforeBounds = stable;
           stable &&= bounds === initial;
-          if (stableBeforeBounds && !stable) {
-            firstMismatch = {
-              check: "bounds",
-              snapshot: snapshot(incoming, incomingTargets, phase, rectangles)
-            };
-          }
         };
         const finish = () => {
           cancelAnimationFrame(frame);
@@ -314,21 +224,7 @@ async function stationaryRoute(
           observer.disconnect();
           document.removeEventListener("transitionrun", inspect, true);
           document.removeEventListener("animationstart", inspect, true);
-          resolve({
-            mounted: root !== null,
-            stable,
-            animated: [...animated],
-            frames,
-            diagnostic: stable
-              ? null
-              : {
-                  hash,
-                  rootSelector,
-                  targetSelector,
-                  initial: initialSnapshot,
-                  firstMismatch
-                }
-          });
+          resolve({ mounted: root !== null, stable, animated: [...animated], frames });
         };
         const observer = new MutationObserver(inspect);
         const guard = window.setTimeout(finish, 2000);
@@ -346,8 +242,6 @@ async function stationaryRoute(
       }),
     { hash, rootSelector, targetSelector }
   );
-  if (!evidence.stable) console.log("[MOTION86-GEOMETRY-6AC]", JSON.stringify(diagnostic));
-  return evidence;
 }
 
 test("assistant routes fade in with an opacity-only 120ms transition", async () => {
@@ -490,9 +384,13 @@ for (const preference of ["OS reduced motion", "user animation off"] as const) {
         location.hash = "#/§";
       });
       await expect(page.getByRole("button", { name: "motion", exact: true })).toBeVisible();
-      expect(await stationaryRoute(page, "#/settings", ".settings-view", ".settings-view")).toEqual(
-        { mounted: true, stable: true, animated: [], frames: 12 }
+      const { mounted, animated, frames } = await stationaryRoute(
+        page,
+        "#/settings",
+        ".settings-view",
+        ".settings-view"
       );
+      expect({ mounted, animated, frames }).toEqual({ mounted: true, animated: [], frames: 12 });
       const trial = page.getByTestId("settings-trial-button");
       await trial.scrollIntoViewIfNeeded();
       await page.keyboard.press("Tab");

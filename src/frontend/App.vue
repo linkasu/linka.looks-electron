@@ -13,7 +13,15 @@
           { 'app-main--typing': route.name === 'EyeTyping' }
         ]"
       >
-        <router-view />
+        <router-view v-slot="{ Component }">
+          <Transition
+            name="assistant-route"
+            :css="interactionMode === 'assistant' && store.button.animation"
+            @leave="(_element, done) => done()"
+          >
+            <component :is="Component" />
+          </Transition>
+        </router-view>
       </v-main>
       <v-footer class="footer">
         <update-status-bar />
@@ -86,6 +94,14 @@ watch(
   overflow-y: auto;
 }
 
+.assistant-route-enter-active {
+  transition: opacity 120ms;
+}
+
+.assistant-route-enter-from {
+  opacity: 0;
+}
+
 :root {
   --linka-canvas: #f6f7f4;
   --linka-surface: #ffffff;
@@ -129,14 +145,24 @@ watch(
 }
 
 .reduce-motion .v-btn,
-.reduce-motion .v-overlay__content {
+.reduce-motion .v-overlay__content,
+.reduce-motion .assistant-route-enter-active {
   transition: none !important;
+}
+
+.reduce-motion .assistant-route-enter-from {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .v-btn,
-  .v-overlay__content {
+  .v-overlay__content,
+  .assistant-route-enter-active {
     transition: none !important;
+  }
+
+  .assistant-route-enter-from {
+    opacity: 1;
   }
 }
 
