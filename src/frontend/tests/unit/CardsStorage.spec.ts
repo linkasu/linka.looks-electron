@@ -423,7 +423,8 @@ describe("CardsStorage", () => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(defaults, "Клавиатура.linka"), "first");
     writeFileSync(join(folder, "1.linka"), "copied before the failure");
-    symlinkSync(join(folder, "missing"), join(folder, "2.linka"));
+    // Unlike a symbolic link, a junction needs no special rights on Windows.
+    symlinkSync(join(folder, "missing"), join(folder, "2.linka"), "junction");
     writeFileSync(join(defaults, "цифры знаки.linka"), "last");
     writeFileSync(join(homeDir, "Мой.linka"), "own");
     vi.doMock("@/electron/utils/resolveExtraResource", () => ({
