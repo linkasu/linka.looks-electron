@@ -32,7 +32,8 @@ test("Windows settings capture SDK joystick input and restore mappings after res
   try {
     app = await launchTestElectron(context);
     let page = await firstTestWindow(app);
-    await page.addInitScript(() => {
+    await page.goto(`${devServerUrl}/#/settings`);
+    await page.evaluate(() => {
       const fixture: GamepadFixture = {
         samples: 0,
         events: [],
@@ -64,7 +65,6 @@ test("Windows settings capture SDK joystick input and restore mappings after res
         }
       });
     });
-    await page.goto(`${devServerUrl}/#/settings`);
     await page.getByText("Назначить клавиши и кнопки джойстика", { exact: true }).click();
     const joystickActivation = page.getByRole("checkbox", { name: "Активация джойстиком" });
     await joystickActivation.uncheck();
