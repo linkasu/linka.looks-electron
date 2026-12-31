@@ -148,6 +148,9 @@ jobs:
             [path.join(evidence, "app-asar.sha256"), "app-asar.sha256"],
             ["packaged-report/index.html", "packaged-report.html"],
             ["packaged-results/.last-run.json", "packaged-last-run.json"],
+            ["packaged-results/canvas-fonts-45/span1-single-line.png", "canvas-fonts-span1-single-line.png"],
+            ["packaged-results/canvas-fonts-45/span3-wrap.png", "canvas-fonts-span3-wrap.png"],
+            ["packaged-results/canvas-fonts-45/result.json", "canvas-fonts-result.json"],
             [path.join(process.env.RUNNER_TEMP, "macos-smoke-unit.tap"), "unit.tap"]
           ];
           let bytes = 0;

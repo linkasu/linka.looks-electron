@@ -47,11 +47,12 @@ describe("independent inputs through the real PageWatcher", () => {
   );
 
   it("does not activate by mouse when mouseActivation is false", async () => {
-    const { wrapper, watcher, activated } = setup({ mouseActivation: false });
+    const { wrapper, watcher, activated } = setup({ mouseActivation: false, animation: true });
     try {
       wrapper.element.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
       await wrapper.vm.$nextTick();
       expect(activated).not.toHaveBeenCalled();
+      expect(wrapper.find(".activation-feedback").exists()).toBe(false);
     } finally {
       watcher.destroy();
       wrapper.unmount();
@@ -86,7 +87,8 @@ describe("independent inputs through the real PageWatcher", () => {
   it("keeps gaze and keyboard activation available with the mouse disabled", async () => {
     const { wrapper, watcher, press, activated } = setup({
       mouseActivation: false,
-      keyboardActivation: true
+      keyboardActivation: true,
+      animation: true
     });
     try {
       await wrapper.vm.$nextTick();
@@ -95,6 +97,7 @@ describe("independent inputs through the real PageWatcher", () => {
       press("keyboard");
       await wrapper.vm.$nextTick();
       expect(activated).toHaveBeenCalledTimes(1);
+      const keyboardFeedback = wrapper.find(".activation-feedback");
       watcher.enterWatch(wrapper.element);
       await wrapper.vm.$nextTick();
       expect(wrapper.find(".progress-bar").exists()).toBe(true);
@@ -102,20 +105,87 @@ describe("independent inputs through the real PageWatcher", () => {
       await wrapper.vm.$nextTick();
       expect(activated).toHaveBeenCalledTimes(2);
       expect(wrapper.find(".progress-bar").exists()).toBe(false);
+      expect(keyboardFeedback.exists()).toBe(true);
+      expect(wrapper.get(".activation-feedback").element).not.toBe(keyboardFeedback.element);
     } finally {
       watcher.destroy();
       wrapper.unmount();
     }
   });
+
+  it("selects by axis and activates by joystick with keyboard activation disabled", async () => {
+    const { pinia, wrapper, watcher, axis, press, activated } = setup({
+      keyboardActivation: false,
+      joystickActivation: true
+    });
+    const secondActivated = vi.fn();
+    const second = mount(EyeButton, {
+      attachTo: document.body,
+      attrs: { onClick: secondActivated },
+      global: { plugins: [pinia] }
+    });
+    try {
+      vi.spyOn(second.element, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(200, 0, 100, 100)
+      );
+      watcher.watchElementsChange();
+      axis(0.8);
+      await wrapper.vm.$nextTick();
+      expect(wrapper.classes()).toContain("isInside");
+      expect(activated).not.toHaveBeenCalled();
+      axis(0);
+      axis(0.8);
+      await wrapper.vm.$nextTick();
+      expect(wrapper.classes()).not.toContain("isInside");
+      expect(second.classes()).toContain("isInside");
+      press("joystick");
+      await wrapper.vm.$nextTick();
+      expect(activated).not.toHaveBeenCalled();
+      expect(secondActivated).toHaveBeenCalledTimes(1);
+    } finally {
+      watcher.destroy();
+      second.unmount();
+      wrapper.unmount();
+    }
+  });
+
+  it.each([
+    { enabled: true, joystickActivation: false },
+    { enabled: false, joystickActivation: true }
+  ])(
+    "blocks axis input when enabled=$enabled and joystick=$joystickActivation",
+    async ({ enabled, joystickActivation }) => {
+      const { wrapper, watcher, axis, press, activated } = setup({
+        keyboardActivation: false,
+        joystickActivation,
+        enabled
+      });
+      try {
+        axis(0.8);
+        axis(0);
+        axis(0.8);
+        press("joystick");
+        await wrapper.vm.$nextTick();
+        expect(wrapper.classes()).not.toContain("isInside");
+        expect(activated).not.toHaveBeenCalled();
+      } finally {
+        watcher.destroy();
+        wrapper.unmount();
+      }
+    }
+  );
 });
 
 function setup(options: {
+  enabled?: boolean;
   keyboardActivation?: boolean;
   joystickActivation?: boolean;
   mouseActivation?: boolean;
+  animation?: boolean;
 }) {
   let frame: FrameRequestCallback | undefined;
   let pressed = false;
+  let axisValue = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frame = callback;
     return 1;
@@ -123,7 +193,15 @@ function setup(options: {
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
   Object.defineProperty(navigator, "getGamepads", {
     configurable: true,
-    value: () => [{ id: "qualification", buttons: [{ value: Number(pressed) }] }]
+    value: () => [
+      {
+        id: "qualification",
+        index: 0,
+        connected: true,
+        axes: [axisValue, 0],
+        buttons: [{ value: Number(pressed), pressed, touched: pressed }]
+      }
+    ]
   });
   const { pinia, store } = createLooksTestContext();
   store.$patch({
@@ -149,7 +227,7 @@ function setup(options: {
   vi.spyOn(wrapper.element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
   const watcher = new PageWatcher({
     getSettings: () => store.button,
-    getKeyMapping: () => ({ enter: ["Enter", "joy0"] }),
+    getKeyMapping: () => ({ right: ["joyaxis0+"], enter: ["Enter", "joy0"] }),
     ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() }
   });
   function press(input: string) {
@@ -162,5 +240,9 @@ function setup(options: {
       frame?.(0);
     }
   }
-  return { wrapper, watcher, press, activated };
+  function axis(value: number) {
+    axisValue = value;
+    frame?.(0);
+  }
+  return { pinia, wrapper, watcher, press, activated, axis };
 }

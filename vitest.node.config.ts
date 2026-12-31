@@ -9,6 +9,9 @@ const alias = {
 };
 
 export default defineConfig({
+  define: {
+    __LINKA_DEVELOPMENT__: "false"
+  },
   resolve: {
     alias
   },

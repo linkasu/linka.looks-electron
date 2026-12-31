@@ -1,5 +1,3 @@
 import { homedir } from "os";
-import { join } from "path";
-const documentsPath = join(homedir(), "Documents");
-const linkedFolderName = "LINKa";
-export const HOME_DIR = process.env.LINKA_HOME_DIR ?? join(documentsPath, linkedFolderName);
+import { resolveLibraryPath } from "./libraryPath";
+export const HOME_DIR = resolveLibraryPath(process.env.LINKA_HOME_DIR, homedir());
