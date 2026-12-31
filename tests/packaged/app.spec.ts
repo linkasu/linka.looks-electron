@@ -464,9 +464,16 @@ test("qualifies packaged Canvas text, fonts and persisted pixels across span and
         });
         const file = join(context.homeDir, name);
         const original = readFileSync(file);
+        await page.evaluate(() => {
+          location.hash = "/§";
+        });
+        await expect(
+          page.getByRole("button", { name: "Исходная карточка", exact: true })
+        ).toHaveCount(0);
         await page.evaluate((name) => {
           location.hash = `/edit/§${name}`;
         }, name);
+        await expect(page.locator(".v-app-bar-title").filter({ hasText: name })).toHaveText(name);
         await page.getByRole("button", { name: "Исходная карточка", exact: true }).click();
         const image = page.locator(".cards .selected .img");
         const createText = page.getByRole("button", { name: "Создать из текста", exact: true });
