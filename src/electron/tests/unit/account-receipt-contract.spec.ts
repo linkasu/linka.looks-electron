@@ -61,18 +61,21 @@ describe("synthetic I1 receipt interoperability", () => {
     ).toEqual(matrix);
   });
 
-  it.each(fixture.vectors)("$name verifies independently and binds to the caller", async (vector) => {
-    const verification = jwtVerify(vector.receipt, keys, options);
-    if (!vector.server_receipt_valid) {
-      await expect(verification).rejects.toThrow();
-      return;
+  it.each(fixture.vectors)(
+    "$name verifies independently and binds to the caller",
+    async (vector) => {
+      const verification = jwtVerify(vector.receipt, keys, options);
+      if (!vector.server_receipt_valid) {
+        await expect(verification).rejects.toThrow();
+        return;
+      }
+      const { payload } = await verification;
+      expect(
+        payload.product === fixture.context.product &&
+          payload.installation_key === fixture.context.installation_key
+      ).toBe(vector.context_valid);
     }
-    const { payload } = await verification;
-    expect(
-      payload.product === fixture.context.product &&
-        payload.installation_key === fixture.context.installation_key
-    ).toBe(vector.context_valid);
-  });
+  );
 
   it.each([1, 4000000000])("keeps the canonical receipt valid at Unix %i", async (unix) => {
     const vector = fixture.vectors.find((entry) => entry.name === "valid");
