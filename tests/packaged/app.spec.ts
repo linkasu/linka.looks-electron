@@ -442,13 +442,19 @@ test("qualifies packaged Canvas text, fonts and persisted pixels across span and
             id: "target",
             cardType: 0,
             title: "Исходная карточка",
-            width: span,
+            ...(span > 1 ? { width: span } : {}),
             imagePath: "old.png",
             audioPath: "voice.mp3",
             audioText: "Исходная озвучка",
             audioVoice: "old-voice"
           },
-          { id: "other", cardType: 0, title: "Старая картинка", imagePath: "old.png" }
+          { id: "empty-1", cardType: CardType.EmptyCard },
+          { id: "empty-2", cardType: CardType.EmptyCard },
+          { id: "other", cardType: 0, title: "Старая картинка", imagePath: "old.png" },
+          ...Array.from({ length: 5 }, (_, index) => ({
+            id: `empty-${index + 4}`,
+            cardType: CardType.EmptyCard
+          }))
         ]);
         config.pages[0].columns = 3;
         config.pages[0].rows = 3;
