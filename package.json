@@ -230,7 +230,7 @@
     "electron-builder": "26.16.1",
     "electron-devtools-installer": "^4.0.0",
     "eslint": "^10.9.1",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-vue": "^10.10.0",
     "globals": "^17.11.0",
     "husky": "^9.1.7",
