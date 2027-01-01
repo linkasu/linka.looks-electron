@@ -1,6 +1,6 @@
 <template>
   <v-app :class="{ 'reduce-motion': !store.button.animation }">
-    <telemetry-consent-notice />
+    <telemetry-consent-notice v-if="!development" />
     <template v-if="pcHash != 'unknow'">
       <download-default-sets-dialog />
       <notification-popup v-if="telemetryConsent !== 'unknown'" />
@@ -13,9 +13,20 @@
           { 'app-main--typing': route.name === 'EyeTyping' }
         ]"
       >
-        <router-view />
+        <router-view v-slot="{ Component }">
+          <Transition
+            name="assistant-route"
+            :css="interactionMode === 'assistant' && store.button.animation"
+            @leave="(_element, done) => done()"
+          >
+            <component :is="Component" />
+          </Transition>
+        </router-view>
       </v-main>
       <v-footer class="footer">
+        <span v-if="development" role="status" aria-label="Разработка: отдельный профиль">
+          Разработка: отдельный профиль
+        </span>
         <update-status-bar />
       </v-footer>
       <!-- <bubble /> -->
@@ -36,6 +47,8 @@ import NotificationPopup from "@/frontend/components/NotificationPopup.vue";
 import TelemetryConsentNotice from "@/frontend/components/TelemetryConsentNotice.vue";
 import DownloadDefaultSetsDialog from "@/frontend/components/DownloadDefaultSetsDialog.vue";
 import { Telemetry } from "./utils/Telemetry";
+
+defineProps<{ development?: boolean }>();
 
 const store = useLooksStore();
 const pcHash = computed(() => store.pcHash);
@@ -86,6 +99,14 @@ watch(
   overflow-y: auto;
 }
 
+.assistant-route-enter-active {
+  transition: opacity 120ms;
+}
+
+.assistant-route-enter-from {
+  opacity: 0;
+}
+
 :root {
   --linka-canvas: #f6f7f4;
   --linka-surface: #ffffff;
@@ -129,14 +150,24 @@ watch(
 }
 
 .reduce-motion .v-btn,
-.reduce-motion .v-overlay__content {
+.reduce-motion .v-overlay__content,
+.reduce-motion .assistant-route-enter-active {
   transition: none !important;
+}
+
+.reduce-motion .assistant-route-enter-from {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .v-btn,
-  .v-overlay__content {
+  .v-overlay__content,
+  .assistant-route-enter-active {
     transition: none !important;
+  }
+
+  .assistant-route-enter-from {
+    opacity: 1;
   }
 }
 

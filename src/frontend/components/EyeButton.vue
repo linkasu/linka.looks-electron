@@ -1,7 +1,6 @@
 <template>
   <component
     :is="preview ? 'div' : 'button'"
-    ref="elRef"
     class="eyebtn"
     :class="{
       eye: (buttonEnabled || (lock && !disabled)) && !editor && !preview,
@@ -19,6 +18,8 @@
     :disabled="preview ? undefined : nativeDisabled"
     @click.capture="guardMouseClick"
     @click="click()"
+    @eye-enter="onEyeEnter"
+    @eye-exit="onExit"
   >
     <slot />
     <div
@@ -27,18 +28,28 @@
       :class="{ disabled: !buttonEnabled && !lock }"
       aria-hidden="true"
     >
-      <div v-if="showProgress" class="progress-bar" :style="{ '--seconds': seconds }">
+      <div
+        v-if="showProgress"
+        class="progress-bar"
+        :class="{ 'dwell-decoration': decorationEnabled }"
+        :style="{ '--seconds': seconds }"
+      >
         <div v-if="activeIndicator === 'circle'" class="dwell-circle" />
         <div v-else class="dwell-fill" />
         <span class="sr-only">Выбор взглядом</span>
       </div>
     </div>
+    <div
+      v-if="activeFeedback !== null"
+      :key="activeFeedback"
+      class="activation-feedback"
+      aria-hidden="true"
+    />
   </component>
 </template>
 
 <script lang="ts" setup>
-import type { Ref } from "vue";
-import { ref, onMounted, computed, watch } from "vue";
+import { ref, onMounted, onBeforeUnmount, computed, watch } from "vue";
 import { useLooksStore } from "@/frontend/store";
 import type { DwellIndicatorMode } from "@/frontend/store/LINKaStore";
 
@@ -61,10 +72,15 @@ const props = withDefaults(defineProps<IEyeButtonProps>(), {
 
 const store = useLooksStore();
 
-const elRef: Ref<Element | null> = ref(null);
 const isInside = ref(false);
 const showProgress = ref(false);
 const activeIndicator = ref<DwellIndicatorMode>("inward");
+const reducedMotion = ref(false);
+const decorationEnabled = computed(() => store.button.animation && !reducedMotion.value);
+const activeFeedback = ref<number | null>(null);
+let activationRevision = 0;
+let feedbackTimeout: ReturnType<typeof setTimeout> | undefined;
+let motionPreference: MediaQueryList | undefined;
 const borderWidth = computed(() => {
   return store.button.borders + "px";
 });
@@ -74,16 +90,15 @@ const buttonTimeout = computed(() => {
 });
 
 onMounted(() => {
-  const el = elRef.value;
-  el?.addEventListener("eye-enter", (event) => {
-    const e = event as CustomEvent;
-    const eye = !!e.detail.eye;
-    if (props.editor || props.preview) return;
-    if (!nativeDisabled.value) onEnter(eye);
-  });
-  el?.addEventListener("eye-exit", () => {
-    onExit();
-  });
+  if (typeof window.matchMedia !== "function") return;
+  motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.value = motionPreference.matches;
+  motionPreference.addEventListener("change", onMotionChange);
+});
+
+onBeforeUnmount(() => {
+  clearFeedback();
+  motionPreference?.removeEventListener("change", onMotionChange);
 });
 
 const buttonEnabled = computed(() => {
@@ -98,9 +113,24 @@ const nativeDisabled = computed(() => {
   return !buttonEnabled.value;
 });
 
-watch(nativeDisabled, (disabled) => {
-  if (disabled) onExit();
-});
+watch(
+  [nativeDisabled, () => props.preview, () => props.editor],
+  ([disabled, preview, editor]) => {
+    if (disabled || preview || editor) {
+      onExit();
+      clearFeedback();
+    }
+  },
+  { flush: "sync" }
+);
+
+watch(
+  decorationEnabled,
+  (enabled) => {
+    if (!enabled) clearFeedback();
+  },
+  { flush: "sync" }
+);
 
 const seconds = computed(() => {
   return buttonTimeout.value / 1000 + "s";
@@ -109,6 +139,21 @@ const seconds = computed(() => {
 function onExit() {
   isInside.value = false;
   showProgress.value = false;
+}
+
+function onEyeEnter(event: Event) {
+  if (props.editor || props.preview || nativeDisabled.value) return;
+  onEnter(!!(event as CustomEvent).detail.eye);
+}
+
+function onMotionChange(event: MediaQueryListEvent) {
+  reducedMotion.value = event.matches;
+}
+
+function clearFeedback() {
+  clearTimeout(feedbackTimeout);
+  feedbackTimeout = undefined;
+  activeFeedback.value = null;
 }
 
 function onEnter(eye: boolean) {
@@ -132,6 +177,14 @@ function guardMouseClick(event: Event) {
 
 function click() {
   onExit();
+  if (!props.preview && !props.editor && !nativeDisabled.value && decorationEnabled.value) {
+    clearFeedback();
+    const revision = ++activationRevision;
+    activeFeedback.value = revision;
+    feedbackTimeout = setTimeout(() => {
+      if (activeFeedback.value === revision) clearFeedback();
+    }, 240);
+  }
   if (props.preview || !store.button.clickSound) return;
   const el = document.getElementById("button_audio") as HTMLAudioElement;
   el.currentTime = 0;
@@ -152,6 +205,25 @@ function click() {
 
 .disabled {
   background: rgba(83, 103, 97, 0.08);
+}
+
+.activation-feedback {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: rgba(var(--v-theme-primary), 0.12);
+  box-shadow: inset 0 0 0 4px rgba(var(--v-theme-primary), 0.65);
+  animation: activation-feedback 240ms ease-out forwards;
+}
+
+@keyframes activation-feedback {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 .eyebtn {
@@ -211,6 +283,20 @@ canvas {
   border-radius: inherit;
 }
 
+.dwell-decoration {
+  animation: dwell-fade var(--seconds) linear forwards;
+}
+
+@keyframes dwell-fade {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
 .dwell-fill {
   position: absolute;
   box-shadow: 0 0 0 100vmax rgba(var(--v-theme-primary), 0.4);
@@ -243,6 +329,7 @@ canvas {
     rgba(var(--v-theme-primary), 0.5) calc(var(--circle-progress) * 1%),
     transparent 0
   );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   animation: circle-progress var(--seconds) linear forwards;
 }
 </style>

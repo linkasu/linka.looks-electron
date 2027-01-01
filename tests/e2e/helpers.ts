@@ -46,10 +46,12 @@ export interface TestSetConfig {
 }
 
 export function createE2EContext(explicitTelemetryChoice = true): E2EContext {
-  const root = mkdtempSync(
-    join(
-      process.platform === "win32" && process.env.APPDATA ? process.env.APPDATA : tmpdir(),
-      "linka-e2e-"
+  const root = realpathSync(
+    mkdtempSync(
+      join(
+        process.platform === "win32" && process.env.APPDATA ? process.env.APPDATA : tmpdir(),
+        "linka-e2e-"
+      )
     )
   );
   const userDataDir = join(root, "userData");
@@ -151,10 +153,15 @@ export async function launchTestElectron(
       TEST_USER_DATA_DIR: context.userDataDir,
       TOBIIFREE_SERVICE_SOCKET: join(context.root, "tracker.sock"),
       TOBIIFREE_HELPER_COMMAND: realTracker ? "" : process.execPath,
-      VITE_DEV_SERVER_URL: executablePath || startupMode === "production" ? "" : devServerUrl
+      VITE_DEV_SERVER_URL: executablePath ? "" : devServerUrl
     }
   });
-  const wrapped = await withTestBubbleCleanup(app, context);
+  const wrapped = await withTestBubbleCleanup(
+    app,
+    startupMode
+      ? { ...context, userDataDir: join(context.root, "appData", "linka.looks.development") }
+      : context
+  );
   if (!realTracker) {
     try {
       await expect

@@ -18,10 +18,7 @@ import { registerTypingIpc } from "./typingIpc";
 import { prepareBubbleUpdate, registerBubbleClient } from "./bubble/client";
 import { registerUnsavedChanges } from "./unsavedChanges";
 import { receiveOpenedFiles } from "./openedFiles";
-
-if (process.env.IS_TEST === "1" && process.env.TEST_USER_DATA_DIR) {
-  app.setPath("userData", process.env.TEST_USER_DATA_DIR);
-}
+import type { RuntimeProfile } from "./runtimeProfile";
 
 Store.initRenderer();
 
@@ -284,29 +281,28 @@ app.on("activate", () => {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-void app.whenReady().then(async () => {
-  if (process.env.PRINT_APP_VERSION === "1") {
-    console.log(app.getVersion());
-    app.exit(0);
-    return;
-  }
-  if (isDevelopment && !process.env.IS_TEST) {
-    // Install Vue Devtools
-    try {
-      await installExtension(VUEJS_DEVTOOLS);
-    } catch (e) {
-      console.error("Vue Devtools failed to install:", (e as Error).toString());
+export function initializeLooksMain(profile: RuntimeProfile): void {
+  const { kind, setsPath, syntheticIdentity } = profile;
+  ipcMain.handle("app:runtimeProfile", () => ({ kind, setsPath, syntheticIdentity }));
+  void app.whenReady().then(async () => {
+    if (isDevelopment && !process.env.IS_TEST) {
+      // Install Vue Devtools
+      try {
+        await installExtension(VUEJS_DEVTOOLS);
+      } catch (e) {
+        console.error("Vue Devtools failed to install:", (e as Error).toString());
+      }
     }
-  }
-  const telemetryController = new TelemetryController(
-    new TelemetryPreferenceStore(app.getPath("userData")),
-    createLooksTelemetry
-  );
-  await telemetryController.initialize();
-  registerTelemetryIpc(telemetryController);
-  if (process.env.TTS_INSTALLATION_TOKENS_ENABLED === "true") registerTtsIpc();
-  await createWindow();
-});
+    const telemetryController = new TelemetryController(
+      new TelemetryPreferenceStore(app.getPath("userData")),
+      kind === "development" ? () => undefined : createLooksTelemetry
+    );
+    await telemetryController.initialize();
+    registerTelemetryIpc(telemetryController);
+    if (process.env.TTS_INSTALLATION_TOKENS_ENABLED === "true") registerTtsIpc();
+    await createWindow();
+  });
+}
 
 // Exit cleanly on request from parent process in development mode.
 if (isDevelopment) {

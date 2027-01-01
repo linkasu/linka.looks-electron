@@ -43,12 +43,12 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@linkasu/tobii-electron": "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.20/linkasu-tobii-electron-0.2.20.tgz",
+    "@linkasu/tobii-electron": "https://github.com/linkasu/linka-tobii-electron/releases/download/v0.2.21/linkasu-tobii-electron-0.2.21.tgz",
     "@mdi/font": "7.3.67",
     "adm-zip": "^0.6.1",
     "archiver": "^8.0.0",
     "axios": "^1.20.0",
-    "delay": "^5.0.0",
+    "delay": "^7.0.0",
     "electron-store": "^8.1.0",
     "electron-updater": "^6.8.11",
     "pictures.bank-api": "https://github.com/linkasu/pictures.bank-client.git",
@@ -234,6 +234,7 @@
     "eslint-plugin-vue": "^10.10.0",
     "globals": "^17.11.0",
     "husky": "^9.1.7",
+    "jose": "6.3.1",
     "jsdom": "^27.4.0",
     "knip": "^6.33.0",
     "lint-staged": "^17.4.1",

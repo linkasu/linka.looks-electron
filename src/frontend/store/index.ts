@@ -65,11 +65,11 @@ export const useLooksStore = defineStore("looks", () => {
     },
     selectedKey: undefined,
     keyMapping: {
-      up: ["ArrowUp"],
-      down: ["ArrowDown"],
-      left: ["ArrowLeft"],
-      right: ["ArrowRight"],
-      enter: ["Enter"]
+      up: ["ArrowUp", "joyaxis1-"],
+      down: ["ArrowDown", "joyaxis1+"],
+      left: ["ArrowLeft", "joyaxis0-"],
+      right: ["ArrowRight", "joyaxis0+"],
+      enter: ["Enter", "joy0"]
     },
     editor: {
       current: "",

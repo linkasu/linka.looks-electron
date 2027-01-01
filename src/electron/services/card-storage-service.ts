@@ -32,7 +32,6 @@ import { ICloudStorage } from "../../common/abstract";
 import { appendZip } from "@/frontend/utils/addToZip";
 import { tts } from "@/frontend/utils/TTSServer";
 import { get } from "https";
-import delay from "delay";
 import { createImageFromText } from "@/electron/utils/ImageFromText";
 import type { TextImageMode, TextImageSize } from "@/common/textImageLayout";
 import { HOME_DIR } from "../../common/constants";
@@ -315,6 +314,7 @@ export class CardsStorage extends ICloudStorage {
     };
     const json = JSON.stringify(config);
     await this.addBuffer(tmp, Buffer.from(json), "json", "config");
+    const { default: delay } = await import("delay");
     await delay(300);
 
     return tmp;

@@ -1,15 +1,27 @@
 # linka.looks-electron
 
+[Устройство проекта и сценарии разработчика](docs/onboarding.md)
+
 <details>
 <summary>Локальная работа с проектом</summary>
 
 ## Project setup
+
+Используйте Node **22.22.2** и npm **10.9.7**. `npm ci` выполняет provisioning
+EyeLog и подготовку нативных зависимостей; нужны сеть и подходящая среда.
+Сборка installer дополнительно требует approved predictor/runtime inputs.
+Порядок подготовки и approvals: [CI operations](docs/ci-operations.md)
+и [CI pipeline](docs/ci-pipeline.md).
 
 ```
 npm ci
 ```
 
 ### Development server start
+
+Команда открывает Electron в отдельном development-профиле; запускайте её только
+при согласии на видимое окно. `npm run serve` — тот же Vite alias, не renderer-only
+сервер.
 
 ```
 npm run electron:serve

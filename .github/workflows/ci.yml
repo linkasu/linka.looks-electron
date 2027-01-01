@@ -328,8 +328,8 @@ jobs:
         timeout-minutes: 2
         run: node scripts/ci/plain-app-startup.mjs
       - name: Electron E2E
-        # The measured full suite takes about 7m25s; retain scheduling headroom.
-        timeout-minutes: 10
+        # Serial suite reached 10m before its final case; retain bounded runner headroom.
+        timeout-minutes: 15
         run: npx playwright test --reporter=list --trace retain-on-failure
       - name: Browser-only keyboard and caret regressions
         run: |
