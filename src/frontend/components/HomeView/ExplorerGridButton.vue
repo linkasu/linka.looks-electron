@@ -17,7 +17,7 @@
 
 <script lang="ts" setup>
 import type { Ref } from "vue";
-import { computed, ref, onMounted } from "vue";
+import { computed, ref, onMounted, onUnmounted } from "vue";
 
 import EyeButton from "@/frontend/components/EyeButton.vue";
 import { DirectoryFile } from "@/common/interfaces/Directory";
@@ -28,6 +28,8 @@ const props = withDefaults(defineProps<{ file?: DirectoryFile; back?: boolean }>
 });
 
 const image: Ref<string | null> = ref("");
+let objectUrl: string | null = null;
+let unmounted = false;
 
 const displayName = computed(() => {
   if (props.back) return "Шаг назад";
@@ -47,11 +49,16 @@ onMounted(() => {
   }
   if (props.file && !props.file.directory) {
     storageService.getDefaultImage(props.file.file).then((buffer) => {
-      if (!buffer) return;
-      const url = URL.createObjectURL(new Blob([buffer], { type: "image/png" } /* (1) */));
-      image.value = `url("${url}")`;
+      if (!buffer || unmounted) return;
+      objectUrl = URL.createObjectURL(new Blob([buffer], { type: "image/png" } /* (1) */));
+      image.value = `url("${objectUrl}")`;
     });
   }
+});
+
+onUnmounted(() => {
+  unmounted = true;
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
 });
 
 function toBasename(path: string) {

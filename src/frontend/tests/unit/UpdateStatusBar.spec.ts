@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { ipcRenderer } from "electron";
 import { createLooksTestContext } from "./helpers/looksStore";
 import UpdateStatusBar from "@/frontend/components/UpdateStatusBar.vue";
+import { trackUnsavedChanges } from "@/frontend/utils/unsavedChanges";
 
 vi.mock("electron", () => ({
   ipcRenderer: { invoke: vi.fn(), on: vi.fn(), off: vi.fn(), send: vi.fn() }
@@ -74,6 +75,29 @@ describe("UpdateStatusBar", () => {
     wrapper.unmount();
     expect(store.ui.gazeSuspended).toBe(false);
     expect(ipcRenderer.off).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks about unsaved changes before restarting and can be retried", async () => {
+    const answers = [false, true];
+    vi.mocked(ipcRenderer.invoke).mockImplementation(async (channel) => {
+      if (channel === "app_version") return { version: "1.2.3" };
+      if (channel === "editor:confirmLeave") return answers.shift();
+      return { available: false, downloaded: true, error: "", percent: 100 };
+    });
+    const stop = trackUnsavedChanges(() => true);
+    const { wrapper } = setup();
+    await flushPromises();
+    for (const restarts of [0, 1]) {
+      await wrapper.get(".status-action").trigger("click");
+      await wrapper
+        .findAll("button")
+        .find((button) => button.text() === "Установить и перезапустить")!
+        .trigger("click");
+      await flushPromises();
+      expect(ipcRenderer.send).toHaveBeenCalledTimes(restarts);
+    }
+    stop();
+    wrapper.unmount();
   });
 
   it("subscribes before awaiting version and does not overwrite live events with a stale snapshot", async () => {

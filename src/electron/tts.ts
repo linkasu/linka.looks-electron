@@ -127,7 +127,7 @@ export class InstallationTokenTts {
     const response = await this.client.post(
       DIRECT_TTS_URL,
       { text, voice },
-      { responseType: "arraybuffer" }
+      { responseType: "arraybuffer", timeout: REQUEST_TIMEOUT_MS }
     );
     return Buffer.from(response.data);
   }

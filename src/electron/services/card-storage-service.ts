@@ -5,7 +5,11 @@ import {
   readdirSync,
   realpathSync,
   lstatSync,
+  statSync,
   copyFileSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
   createWriteStream,
   WriteStream
 } from "fs";
@@ -34,11 +38,17 @@ import { HOME_DIR } from "../../common/constants";
 import { renameSync } from "original-fs";
 import axios from "axios";
 import { resolveExtraResource } from "@/electron/utils/resolveExtraResource";
-import { assertValidStorageName } from "@/common/utils/storageName";
+import { assertValidStorageName, NAME_TAKEN } from "@/common/utils/storageName";
 
 const DEFAULT_SETS = resolveExtraResource("defaultSets");
 const DEFAULT_SEED_ITEMS = ["Клавиатура.linka", "Крупная клавиатура", "цифры знаки.linka"];
+// Lives next to the sets, so a deleted LINKa folder gets the default sets again.
+const COPIED_DEFAULT_SETS_FILE = ".default-sets.json";
 const DEFAULT_SETS_URL = "https://linka.su/dist/linka.looks/sasha.sets.zip";
+
+const TEMP_PREFIX = "linka-set-";
+// Fresh copies may belong to another running LINKa.
+const STALE_TEMP_MS = 24 * 60 * 60 * 1000;
 
 let win: BrowserWindow | null = null;
 
@@ -73,6 +83,7 @@ export class CardsStorage extends ICloudStorage {
       throw error;
     }
     this.copyDefaultSets(DEFAULT_SETS, HOME_DIR);
+    void this.removeStaleTemps();
   }
 
   async showItemInFolder(path: string) {
@@ -192,10 +203,43 @@ export class CardsStorage extends ICloudStorage {
   }
 
   private async getTmpFilename(path: string) {
-    const dir = await mkdtemp(join(tmpdir(), "linka-set-"));
+    const dir = await mkdtemp(join(tmpdir(), TEMP_PREFIX));
     const tmp = join(dir, `${uuid()}${extname(path) || ".linka"}`);
     this.tempPaths.add(resolve(tmp));
     return tmp;
+  }
+
+  async removeTemp(path: string): Promise<void> {
+    const temp = resolve(path);
+    if (!this.tempPaths.delete(temp)) throw new Error("Это не временная копия набора");
+    await rm(dirname(temp), { recursive: true, force: true });
+  }
+
+  /** Synchronous, because it runs while the app is quitting. */
+  removeAllTemps(): void {
+    for (const temp of this.tempPaths) {
+      try {
+        rmSync(dirname(temp), { recursive: true, force: true });
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    this.tempPaths.clear();
+  }
+
+  // Copies survive a crash or a power cut, so nothing else would ever remove them.
+  private async removeStaleTemps(): Promise<void> {
+    try {
+      for (const name of await readdir(tmpdir())) {
+        if (!name.startsWith(TEMP_PREFIX)) continue;
+        const dir = join(tmpdir(), name);
+        const { mtimeMs } = lstatSync(dir, { throwIfNoEntry: false }) ?? { mtimeMs: Infinity };
+        if (Date.now() - mtimeMs < STALE_TEMP_MS) continue;
+        await rm(dir, { recursive: true, force: true }).catch(console.error);
+      }
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   public async selectImage(path: string) {
@@ -248,7 +292,10 @@ export class CardsStorage extends ICloudStorage {
   }
 
   async defaultToTemp(path: string): Promise<string> {
-    assertValidStorageName(basename(this.checkPath(path)));
+    const target = this.checkPath(path);
+    assertValidStorageName(basename(target));
+    // The first save would silently replace a set with the same name.
+    if (existsSync(target)) throw new Error(NAME_TAKEN);
     const tmp = await this.getTmpFilename(path);
     const config: ConfigFile = {
       withoutSpace: false,
@@ -308,10 +355,20 @@ export class CardsStorage extends ICloudStorage {
     try {
       await zip.writeZipPromise(staged);
       openLinkaZip(staged);
-      if (createOnly) await link(staged, location);
+      if (createOnly) await this.createFile(staged, location);
       else await rename(staged, location);
     } finally {
       await rm(staged, { force: true });
+    }
+  }
+
+  private async createFile(staged: string, location: string): Promise<void> {
+    try {
+      await link(staged, location);
+    } catch {
+      this.assertTargetFree(staged, location);
+      // Some disks, such as exFAT, have no hard links.
+      await rename(staged, location);
     }
   }
 
@@ -319,6 +376,7 @@ export class CardsStorage extends ICloudStorage {
     file = this.checkPath(file);
     location = this.checkPath(location);
     const target = join(location, basename(file));
+    this.assertTargetFree(file, target);
     await rename(file, target);
     return target;
   }
@@ -338,8 +396,19 @@ export class CardsStorage extends ICloudStorage {
     assertValidStorageName(newName);
     const source = this.checkPath(path);
     const target = this.checkPath(join(dirname(source), newName));
+    this.assertTargetFree(source, target);
     await rename(source, target);
     return target;
+  }
+
+  // rename() silently replaces an existing file, so check the target first.
+  private assertTargetFree(source: string, target: string) {
+    if (!existsSync(target)) return;
+    const from = statSync(source, { bigint: true });
+    const to = statSync(target, { bigint: true });
+    // The same item under another letter case is not a conflict.
+    if (from.dev === to.dev && from.ino === to.ino) return;
+    throw new Error(NAME_TAKEN);
   }
 
   async mergeSets(basePath: string, otherPath: string, targetName?: string): Promise<string> {
@@ -352,55 +421,59 @@ export class CardsStorage extends ICloudStorage {
     }
 
     const tmp = await this.copyToTemp(base);
-    const zipBase = openLinkaZip(tmp);
-    const zipOther = openLinkaZip(other);
-    const baseEntries = zipBase.getEntries();
-    baseEntries.forEach((entry) => entry.getData());
-    const existingEntries = new Set(baseEntries.map((e) => e.entryName));
-    const entryMap = new Map<string, string>();
+    try {
+      const zipBase = openLinkaZip(tmp);
+      const zipOther = openLinkaZip(other);
+      const baseEntries = zipBase.getEntries();
+      baseEntries.forEach((entry) => entry.getData());
+      const existingEntries = new Set(baseEntries.map((e) => e.entryName));
+      const entryMap = new Map<string, string>();
 
-    const copyEntry = (name?: string) => {
-      if (!name) return name;
-      if (entryMap.has(name)) return entryMap.get(name);
-      const entry = zipOther.getEntry(name);
-      if (!entry) return name;
-      let newName = name;
-      if (existingEntries.has(newName)) {
-        const ext = extname(name);
-        newName = uuid() + ext;
-      }
-      existingEntries.add(newName);
-      zipBase.addFile(newName, entry.getData());
-      entryMap.set(name, newName);
-      return newName;
-    };
+      const copyEntry = (name?: string) => {
+        if (!name) return name;
+        if (entryMap.has(name)) return entryMap.get(name);
+        const entry = zipOther.getEntry(name);
+        if (!entry) return name;
+        let newName = name;
+        if (existingEntries.has(newName)) {
+          const ext = extname(name);
+          newName = uuid() + ext;
+        }
+        existingEntries.add(newName);
+        zipBase.addFile(newName, entry.getData());
+        entryMap.set(name, newName);
+        return newName;
+      };
 
-    const otherPages = (otherConfig.pages ?? []).map((page) => {
-      const copy = JSON.parse(JSON.stringify(page));
-      copy.id = uuid();
-      copy.cards = (copy.cards ?? []).filter(Boolean).map((card: Record<string, unknown>) => {
-        const next = JSON.parse(JSON.stringify(card));
-        next.id = uuid();
-        if (next.imagePath) next.imagePath = copyEntry(next.imagePath);
-        if (next.audioPath) next.audioPath = copyEntry(next.audioPath);
-        return next;
+      const otherPages = (otherConfig.pages ?? []).map((page) => {
+        const copy = JSON.parse(JSON.stringify(page));
+        copy.id = uuid();
+        copy.cards = (copy.cards ?? []).filter(Boolean).map((card: Record<string, unknown>) => {
+          const next = JSON.parse(JSON.stringify(card));
+          next.id = uuid();
+          if (next.imagePath) next.imagePath = copyEntry(next.imagePath);
+          if (next.audioPath) next.audioPath = copyEntry(next.audioPath);
+          return next;
+        });
+        return normalizePage(copy);
       });
-      return normalizePage(copy);
-    });
 
-    const mergedTmp = `${tmp}.merged`;
-    zipBase.writeZip(mergedTmp);
-    openLinkaZip(mergedTmp);
-    await rename(mergedTmp, tmp);
+      const mergedTmp = `${tmp}.merged`;
+      zipBase.writeZip(mergedTmp);
+      openLinkaZip(mergedTmp);
+      await rename(mergedTmp, tmp);
 
-    const mergedConfig: ConfigFile = {
-      ...baseConfig,
-      pages: [...(baseConfig.pages ?? []), ...otherPages]
-    };
+      const mergedConfig: ConfigFile = {
+        ...baseConfig,
+        pages: [...(baseConfig.pages ?? []), ...otherPages]
+      };
 
-    const target = this.getMergeTargetPath(base, other, targetName);
-    await this.saveSet(tmp, target, mergedConfig);
-    return target;
+      const target = this.getMergeTargetPath(base, other, targetName);
+      await this.saveSet(tmp, target, mergedConfig);
+      return target;
+    } finally {
+      await this.removeTemp(tmp).catch(console.error);
+    }
   }
 
   private cleanFile(path: string, config: ConfigFile) {
@@ -494,9 +567,13 @@ export class CardsStorage extends ICloudStorage {
       throw new Error("Недопустимый адрес загрузки наборов");
     }
     const file = await this.getTmpFilename(basename(url));
-    const stream = createWriteStream(file);
-    await this.downloadToStream(url, stream);
-    await this.unpack(file, HOME_DIR);
+    try {
+      const stream = createWriteStream(file);
+      await this.downloadToStream(url, stream);
+      await this.unpack(file, HOME_DIR);
+    } finally {
+      await this.removeTemp(file).catch(console.error);
+    }
   }
 
   private unpack(file: string, target: string) {
@@ -572,18 +649,54 @@ export class CardsStorage extends ICloudStorage {
 
   private copyDefaultSets(srcPath: string, destPath: string) {
     mkdirSync(destPath, { recursive: true });
+    const record = join(destPath, COPIED_DEFAULT_SETS_FILE);
+    const copied = this.readCopiedDefaultSets(record);
+    const known = copied.size;
     DEFAULT_SEED_ITEMS.forEach((file: string) => {
+      if (copied.has(file)) return;
       const srcFilePath = join(srcPath, file);
       const destFilePath = join(destPath, file);
-      if (!existsSync(srcFilePath) || existsSync(destFilePath)) {
+      if (!existsSync(srcFilePath)) return;
+      if (existsSync(destFilePath)) {
+        copied.add(file);
         return;
       }
-      if (lstatSync(srcFilePath).isDirectory()) {
-        this.copyFolderSync(srcFilePath, destFilePath);
-        return;
+      // A missing default set must not keep the user from their own sets.
+      try {
+        if (lstatSync(srcFilePath).isDirectory()) this.copyFolderSync(srcFilePath, destFilePath);
+        else copyFileSync(srcFilePath, destFilePath);
+        copied.add(file);
+      } catch (error) {
+        console.error(`Default set "${file}" was not copied`, error);
+        this.removePartialCopy(destFilePath);
       }
-      copyFileSync(srcFilePath, destFilePath);
     });
+    if (copied.size === known) return;
+    try {
+      writeFileSync(record, JSON.stringify([...copied]));
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  private readCopiedDefaultSets(record: string): Set<string> {
+    if (!existsSync(record)) return new Set();
+    try {
+      const names: unknown = JSON.parse(readFileSync(record, "utf8"));
+      if (Array.isArray(names)) return new Set(names);
+    } catch (error) {
+      console.error(error);
+    }
+    return new Set();
+  }
+
+  // A leftover would look like a finished copy and never be replaced.
+  private removePartialCopy(path: string) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   async getArgv(): Promise<string[]> {
@@ -601,9 +714,34 @@ export class CardsStorage extends ICloudStorage {
     if (source === home || source.startsWith(home + sep)) {
       return source;
     }
+    const existing = await this.findSameSet(await readFile(source), home);
+    if (existing) return existing;
     const initialTarget = join(HOME_DIR, basename(source));
     const target = existsSync(initialTarget) ? this.getDuplicatePath(initialTarget) : initialTarget;
     await copyFile(source, target);
     return target;
+  }
+
+  private async findSameSet(content: Buffer, dir: string): Promise<string | undefined> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      try {
+        if (entry.isDirectory()) {
+          const nested = await this.findSameSet(content, path);
+          if (nested) return nested;
+        } else if (
+          entry.isFile() &&
+          extname(path).toLowerCase() === ".linka" &&
+          statSync(path).size === content.length &&
+          content.equals(await readFile(path))
+        ) {
+          return path;
+        }
+      } catch (error) {
+        // One unreadable item must not block opening a set.
+        console.error(error);
+      }
+    }
+    return undefined;
   }
 }

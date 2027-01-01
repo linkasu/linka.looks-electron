@@ -23,6 +23,7 @@ const reportFailure = vi.fn();
 const startAgent = vi.fn();
 const app = {
   isPackaged: false,
+  on: vi.fn(),
   getPath: vi.fn((name: string) => paths[name]),
   setPath: vi.fn((name: string, value: string) => {
     paths[name] = value;
@@ -130,6 +131,11 @@ describe("main runtime profile entry ordering", () => {
       );
       expect(importLooksMain.mock.invocationCallOrder[0]).toBeLessThan(
         initialize.mock.invocationCallOrder[0]
+      );
+      // macOS can report the file it was launched with before the application is loaded.
+      expect(app.on).toHaveBeenCalledExactlyOnceWith("open-file", expect.any(Function));
+      expect(app.on.mock.invocationCallOrder[0]).toBeLessThan(
+        importLooksMain.mock.invocationCallOrder[0]
       );
       expect(app.exit).not.toHaveBeenCalled();
       expect(mkdir).not.toHaveBeenCalled();

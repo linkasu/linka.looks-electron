@@ -64,6 +64,8 @@ test("editor settings expose row and column controls", async () => {
   const electronApp = await launchTestElectron(context);
   try {
     const window = await firstTestWindow(electronApp);
+    // The app closes the unsaved editor itself; Playwright must not answer the same question.
+    window.on("dialog", () => {});
     await window.goto(`${devServerUrl}/#/edit/§${setName}`);
 
     await window.getByRole("button", { name: "Открыть настройки набора" }).click();

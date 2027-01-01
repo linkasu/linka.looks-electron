@@ -5,12 +5,17 @@ import { reactive } from "vue";
 import SetExplorer from "@/frontend/views/SetExplorerView.vue";
 import SetGrid from "@/frontend/components/SetGrid.vue";
 import CategoryGrid from "@/frontend/components/CategoryGrid.vue";
+import OutputLine from "@/frontend/components/OutputLine.vue";
 import QuizOutputLine from "@/frontend/components/QuizOutputLine.vue";
 import MatchOutputLine from "@/frontend/components/MatchOutputLine.vue";
 import LayoutSettingsPanel from "@/frontend/components/LayoutSettingsPanel.vue";
 import { CardType, type ConfigFile, type Card } from "@/common/interfaces/ConfigFile";
 
-const audio = vi.hoisted(() => ({ forcePlayText: vi.fn(), playCards: vi.fn() }));
+const audio = vi.hoisted(() => ({
+  forcePlayText: vi.fn(),
+  playCards: vi.fn(),
+  stop: vi.fn()
+}));
 vi.mock("@/frontend/utils/TTS", () => ({ TTS: { instance: audio } }));
 vi.mock("@/frontend/utils/Telemetry", () => ({ Telemetry: { product: vi.fn() } }));
 const route = reactive({ params: { path: "§quiz.linka" } });
@@ -161,6 +166,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   audio.forcePlayText.mockReset().mockResolvedValue(undefined);
   audio.playCards.mockReset().mockResolvedValue(undefined);
+  audio.stop.mockReset();
 });
 
 it("restores completion and restart after the last category speech finishes inside layout settings", async () => {
@@ -653,6 +659,97 @@ it("marks only direct user speech, not exercise feedback, as an utterance", asyn
   await flushPromises();
   expect(audio.playCards).toHaveBeenCalledExactlyOnceWith("§quiz.linka", [right], true, "direct");
   expect(audio.forcePlayText).not.toHaveBeenCalled();
+  wrapper.unmount();
+});
+
+async function mountDirectSet() {
+  const { wrapper, store } = await mountSet({
+    version: "3.0",
+    withoutSpace: false,
+    pages: [{ id: "direct", mode: "standard", rows: 1, columns: 2, cards: [right, wrong] }]
+  });
+  store.ui.outputLine = false;
+  await flushPromises();
+  const select = (card: Card) => wrapper.getComponent(SetGrid).vm.$emit("card", card, 0);
+  return { wrapper, store, select };
+}
+
+it.each(["finishes", "fails"])(
+  "ignores other cards until the spoken card %s, keeping gaze targets in place",
+  async (end) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { wrapper, select } = await mountDirectSet();
+    let settle!: () => void;
+    audio.playCards.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = end === "fails" ? () => reject(new Error("unavailable")) : resolve;
+        })
+    );
+    select(right);
+    select(wrong);
+    select(right);
+    await flushPromises();
+    expect(audio.playCards).toHaveBeenCalledOnce();
+    // Re-enabled buttons restart dwell, so a resting gaze would repeat the phrase forever.
+    expect(wrapper.getComponent(SetGrid).props("interactionBlocked")).toBe(false);
+
+    settle();
+    await flushPromises();
+    select(wrong);
+    expect(audio.playCards).toHaveBeenCalledTimes(2);
+    expect(audio.playCards).toHaveBeenLastCalledWith("§quiz.linka", [wrong], true, "direct");
+    wrapper.unmount();
+  }
+);
+
+it("still collects cards in the output line while a card is spoken", async () => {
+  const { wrapper, store, select } = await mountDirectSet();
+  audio.playCards.mockReturnValueOnce(new Promise(() => {}));
+  select(right);
+  store.ui.outputLine = true;
+  await flushPromises();
+  select(wrong);
+  await flushPromises();
+  expect(wrapper.getComponent(OutputLine).props("cards")).toEqual([wrong]);
+  wrapper.unmount();
+});
+
+it.each(["leaving the set", "opening another set"])("stops speech when %s", async (action) => {
+  const { wrapper, select } = await mountDirectSet();
+  audio.playCards.mockReturnValueOnce(new Promise(() => {}));
+  select(right);
+  audio.stop.mockClear();
+  if (action === "leaving the set") wrapper.unmount();
+  else route.params.path = "§next.linka";
+  await flushPromises();
+  expect(audio.stop).toHaveBeenCalledOnce();
+  wrapper.unmount();
+});
+
+it("does not start answer feedback after leaving during card speech", async () => {
+  const { wrapper } = await mountCategories();
+  audio.playCards.mockImplementationOnce(
+    () => new Promise<void>((resolve) => audio.stop.mockImplementationOnce(resolve))
+  );
+  wrapper.getComponent(CategoryGrid).vm.$emit("card", categoryCards[1]);
+  await flushPromises();
+  wrapper.unmount();
+  await flushPromises();
+  expect(audio.stop).toHaveBeenCalled();
+  expect(audio.forcePlayText).not.toHaveBeenCalled();
+});
+
+it("does not hold cards of the next set for speech from the previous one", async () => {
+  const { wrapper, store, select } = await mountDirectSet();
+  audio.playCards.mockReturnValueOnce(new Promise(() => {}));
+  select(right);
+  route.params.path = "§next.linka";
+  await flushPromises();
+  store.ui.outputLine = false;
+  await flushPromises();
+  select(wrong);
+  expect(audio.playCards).toHaveBeenLastCalledWith("§next.linka", [wrong], true, "direct");
   wrapper.unmount();
 });
 

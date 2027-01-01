@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
     setPath: vi.fn(),
     requestSingleInstanceLock: vi.fn(() => true),
     quit: vi.fn(),
-    exit: vi.fn()
+    exit: vi.fn(),
+    on: vi.fn()
   },
   read: vi.fn(),
   write: vi.fn(),

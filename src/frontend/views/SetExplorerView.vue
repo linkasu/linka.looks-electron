@@ -158,6 +158,7 @@ const sequenceAttempt = ref<SequenceAttempt | null>(null);
 const categoryAttempt = ref<CategoryAttempt | null>(null);
 const interactionBusy = ref(false);
 let interactionRevision = 0;
+let cardSpeech: Promise<void> | undefined;
 let advanceTimer: ReturnType<typeof setTimeout> | undefined;
 const loadError = ref(false);
 let loadOwner: number | undefined;
@@ -312,6 +313,8 @@ onUnmounted(() => {
   loadOwner = undefined;
   interactionRevision++;
   clearTimeout(advanceTimer);
+  // Other screens have no control to stop speech started here.
+  TTS.instance.stop();
 });
 
 function restartQuiz() {
@@ -323,6 +326,8 @@ function restartQuiz() {
 async function loadSet(nextFilename: string) {
   const owner = store.invalidateSetLoad();
   loadOwner = owner;
+  TTS.instance.stop();
+  cardSpeech = undefined;
   filename.value = null;
   loadError.value = false;
   store.$patch({ explorer: { config: undefined } });
@@ -393,7 +398,22 @@ async function addCard(card: Card, index: number) {
       cards.value.push(card);
     }
   } else if (filename.value) {
-    TTS.instance.playCards(filename.value, [card], true, "direct");
+    await speakCard(filename.value, card);
+  }
+}
+
+// Clicks are ignored instead of disabling the cards: re-enabled buttons restart dwell,
+// and a gaze resting on the card would repeat its phrase forever.
+async function speakCard(file: string, card: Card) {
+  if (cardSpeech) return;
+  const speech = TTS.instance.playCards(file, [card], true, "direct");
+  cardSpeech = speech;
+  try {
+    await speech;
+  } catch (error) {
+    console.error(error);
+  } finally {
+    if (cardSpeech === speech) cardSpeech = undefined;
   }
 }
 

@@ -1,7 +1,12 @@
 import chai from "chai";
 import { ipcRenderer } from "electron";
 import { storageService } from "@/frontend/services/card-storage-service";
-import { CardType, CURRENT_SET_VERSION, normalizePage } from "@/common/interfaces/ConfigFile";
+import {
+  CardType,
+  createPlaceholderCard,
+  CURRENT_SET_VERSION,
+  normalizePage
+} from "@/common/interfaces/ConfigFile";
 import { createLooksTestContext } from "./helpers/looksStore";
 import type { useLooksStore } from "@/frontend/store";
 import { eStore } from "@/frontend/store/eStore";
@@ -19,6 +24,7 @@ vi.mock("@/frontend/services/card-storage-service", () => ({
     copyToTemp: vi.fn(),
     defaultToTemp: vi.fn(),
     getConfigFile: vi.fn(),
+    removeTemp: vi.fn(),
     saveSet: vi.fn()
   }
 }));
@@ -37,6 +43,50 @@ describe("store", () => {
     resetStoreState();
     Object.values(storage).forEach((mock) => mock.mockReset());
     send.mockReset();
+  });
+
+  describe("temporary copies", () => {
+    const config = { version: "3.0", withoutSpace: false, pages: [] };
+
+    it("removes the previous copy when another set or an empty editor replaces it", async () => {
+      storage.copyToTemp.mockResolvedValueOnce("a.tmp").mockResolvedValueOnce("b.tmp");
+      storage.getConfigFile.mockResolvedValue(config);
+      await store.loadEditor("a.linka");
+      expect(storage.removeTemp.mock.calls).to.deep.equal([]);
+      await store.loadExplorer({
+        file: "b.linka",
+        owner: store.invalidateSetLoad(),
+        withEditor: true
+      });
+      expect(storage.removeTemp.mock.calls).to.deep.equal([["a.tmp"]]);
+      store.resetEditor();
+      expect(storage.removeTemp.mock.calls).to.deep.equal([["a.tmp"], ["b.tmp"]]);
+    });
+
+    it.each(["loadEditor", "loadExplorer"] as const)(
+      "%s removes a copy it could not use and keeps the current one",
+      async (load) => {
+        storage.copyToTemp.mockResolvedValueOnce("a.tmp").mockResolvedValueOnce("broken.tmp");
+        storage.getConfigFile.mockImplementation(async (file: string) =>
+          file === "broken.tmp" ? null : config
+        );
+        await store.loadEditor("a.linka");
+        const owner = store.invalidateSetLoad();
+        expect(await store[load]({ file: "b.linka", owner, withEditor: true })).to.equal(false);
+        expect(storage.removeTemp.mock.calls).to.deep.equal([["broken.tmp"]]);
+        expect(store.editor.temp).to.equal("a.tmp");
+      }
+    );
+
+    it("removes a copy that arrives after the user has moved on", async () => {
+      let arrive!: (temp: string) => void;
+      storage.copyToTemp.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+      const loading = store.loadEditor("a.linka");
+      store.invalidateSetLoad();
+      arrive("late.tmp");
+      expect(await loading).to.equal(false);
+      expect(storage.removeTemp.mock.calls).to.deep.equal([["late.tmp"]]);
+    });
   });
 
   it("updates button timeout and notifies Electron backend", () => {
@@ -186,6 +236,50 @@ describe("store", () => {
     expect(store.editor.isWithoutSpace).to.equal(true);
     expect(store.editor.pages).to.have.length(1);
     expect(store.editor.pages[0].cards[0].title).to.equal("one");
+  });
+
+  it("only creates the file on the first save of a new set", async () => {
+    storage.defaultToTemp.mockResolvedValue("new.tmp");
+    storage.copyToTemp.mockResolvedValue("old.tmp");
+    storage.getConfigFile.mockResolvedValue({ version: CURRENT_SET_VERSION, pages: [] });
+    await store.createSet("new");
+    storage.saveSet.mockRejectedValueOnce(new Error("taken"));
+    await store.saveEditor().catch(() => undefined);
+    await store.saveEditor();
+    await store.saveEditor();
+    await store.createSet("another");
+    await store.loadEditor("old.linka");
+    await store.saveEditor();
+    expect(storage.saveSet.mock.calls.map((call) => !!call[3])).to.deep.equal([
+      true,
+      true,
+      false,
+      false
+    ]);
+  });
+
+  it("counts hidden cards on a page named like an object property", async () => {
+    storage.copyToTemp.mockResolvedValue("odd.tmp");
+    const cards = [1, 2].map((n) => ({ id: "toString" + n, cardType: CardType.AudioCard }));
+    storage.getConfigFile.mockResolvedValue({
+      version: CURRENT_SET_VERSION,
+      pages: ["constructor", "__proto__"].map((id) => ({
+        id,
+        mode: "standard",
+        columns: 2,
+        rows: 1,
+        cards
+      }))
+    });
+    await store.loadEditor("odd.linka");
+    expect(store.hiddenCardCount).to.equal(0);
+    store.resizeEditorPage(0, { columns: 1 });
+    store.resizeEditorPage(1, { columns: 1 });
+    expect(store.hiddenCardCount).to.equal(2);
+    store.resizeEditorPage(0, { columns: 2 });
+    store.resizeEditorPage(1, { columns: 2 });
+    expect(store.hiddenCardCount).to.equal(0);
+    expect(store.editor.pages.map((page) => page.cards.length)).to.deep.equal([2, 2]);
   });
 
   it("opens existing editor file through temp copy", async () => {
@@ -630,6 +724,231 @@ describe("store", () => {
 
     await store.saveEditor();
     expect(store.editorHasChanges).to.equal(false);
+  });
+
+  describe("hidden cards", () => {
+    const cards = (count: number, prefix = "") =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `${prefix}card-${index + 1}`,
+        cardType: CardType.AudioCard,
+        title: `${prefix}${index + 1}`
+      }));
+    const titles = (index = 0) => store.editor.pages[index].cards.map((card) => card.title);
+
+    beforeEach(() => {
+      store.updateEditor({
+        current: "source.linka",
+        temp: "source.tmp",
+        pages: [normalizePage({ id: "page-1", columns: 5, rows: 1, cards: cards(5) })]
+      });
+      storage.saveSet.mockResolvedValue(undefined);
+    });
+
+    it("hides cards on resize and restores them", () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      expect(titles()).to.deep.equal(["1", "2", "3"]);
+      expect(store.hiddenCardCount).to.equal(2);
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(store.hiddenCardCount).to.equal(0);
+      expect(titles()).to.deep.equal(["1", "2", "3", "4", "5"]);
+    });
+
+    it("does not bring back a card deleted while the grid was small", () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      store.editor.pages[0].cards[1] = createPlaceholderCard();
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(titles()).to.deep.equal(["1", undefined, "3", "4", "5"]);
+    });
+
+    it("forgets hidden cards after a successful save", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      await store.saveEditor();
+      expect(storage.saveSet.mock.calls[0][2].pages[0].cards).to.have.length(3);
+      expect(store.hiddenCardCount).to.equal(0);
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(titles()).to.deep.equal(["1", "2", "3", undefined, undefined]);
+    });
+
+    it("keeps hidden cards when saving fails", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      storage.saveSet.mockRejectedValueOnce(new Error("disk full"));
+      await store.saveEditor().catch(() => undefined);
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("keeps hidden cards when the set changes during saving", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      let finish!: () => void;
+      storage.saveSet.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+      const saving = store.saveEditor();
+      store.updateEditor({ description: "newer" });
+      finish();
+      await saving;
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("keeps hidden cards after saving a copy", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      await store.saveEditorAs("copy.linka");
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("drops hidden cards with their page and does not copy them", () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      store.copyEditorPage();
+      expect(store.hiddenCardCount).to.equal(2);
+      store.selectEditorPage(0);
+      store.deleteEditorPage();
+      expect(store.hiddenCardCount).to.equal(0);
+    });
+
+    it("forgets hidden cards when another set is loaded", async () => {
+      store.resizeEditorPage(0, { columns: 3 });
+      storage.copyToTemp.mockResolvedValue("other.tmp");
+      storage.getConfigFile.mockResolvedValue({
+        version: CURRENT_SET_VERSION,
+        pages: [normalizePage({ id: "page-1", columns: 3, rows: 1, cards: cards(3) })]
+      });
+      await store.loadEditor("other.linka");
+      expect(store.hiddenCardCount).to.equal(0);
+    });
+
+    it("does not mix hidden cards of pages that share an id", () => {
+      store.updateEditor({
+        pages: [
+          normalizePage({ id: "same", columns: 5, rows: 1, cards: cards(5) }),
+          normalizePage({ id: "same", columns: 5, rows: 1, cards: cards(5, "b") })
+        ]
+      });
+      store.resizeEditorPage(0, { columns: 3 });
+      store.resizeEditorPage(1, { columns: 4 });
+      expect(store.hiddenCardCount).to.equal(3);
+      store.resizeEditorPage(1, { columns: 5 });
+      expect(titles(1)).to.deep.equal(["b1", "b2", "b3", "b4", "b5"]);
+      store.resizeEditorPage(0, { columns: 5 });
+      expect(titles(0)).to.deep.equal(["1", "2", "3", "4", "5"]);
+    });
+  });
+
+  describe("closing layout settings", () => {
+    const filled = (id: string, mode: "standard" | "sequence" | "categories" = "standard") =>
+      normalizePage({
+        id,
+        mode,
+        columns: 5,
+        rows: 1,
+        cards: Array.from({ length: 5 }, (_, index) => ({
+          id: `${id}-${index}`,
+          cardType: CardType.AudioCard
+        }))
+      });
+
+    beforeEach(async () => {
+      storage.getConfigFile.mockImplementation(async () => ({
+        version: CURRENT_SET_VERSION,
+        pages: [filled("a"), filled("b"), filled("c", "sequence"), filled("d", "categories")]
+      }));
+      storage.copyToTemp.mockResolvedValue("source.tmp");
+      storage.saveSet.mockResolvedValue(undefined);
+      await store.loadExplorer({
+        file: "source.linka",
+        owner: store.invalidateSetLoad(),
+        withEditor: true
+      });
+      store.setExplorerPage(1);
+      store.updateLayoutSettings({ isOpened: true });
+    });
+
+    it("saves, refreshes the explorer and keeps the page", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      storage.getConfigFile.mockImplementation(async () => storage.saveSet.mock.calls[0][2]);
+      const confirm = vi.fn(async () => true);
+      expect(await store.closeLayoutSettings(confirm)).to.equal(true);
+      expect(confirm.mock.calls).to.have.length(1);
+      expect(storage.saveSet.mock.calls).to.have.length(1);
+      expect(store.explorer.page).to.equal(1);
+      expect(store.explorer.config?.pages?.[1].columns).to.equal(3);
+      expect(store.layoutSettings.isOpened).to.equal(false);
+    });
+
+    it("does not ask when nothing is hidden", async () => {
+      const confirm = vi.fn(async () => false);
+      expect(await store.closeLayoutSettings(confirm)).to.equal(true);
+      expect(confirm.mock.calls).to.have.length(0);
+    });
+
+    it("stays open when the user returns to the set", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      expect(await store.closeLayoutSettings(async () => false)).to.equal(false);
+      expect(storage.saveSet.mock.calls).to.have.length(0);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+      expect(store.hiddenCardCount).to.equal(2);
+    });
+
+    it("stays open when saving fails", async () => {
+      const error = new Error("disk full");
+      storage.saveSet.mockRejectedValueOnce(error);
+      expect(await store.closeLayoutSettings(async () => true).catch((e) => e)).to.equal(error);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+    });
+
+    for (const [index, mode] of [
+      [2, "sequence"],
+      [3, "categories"]
+    ] as const) {
+      it(`closes an unchanged ${mode} page without saving`, async () => {
+        store.setExplorerPage(index);
+        expect(await store.closeLayoutSettings(async () => true)).to.equal(true);
+        expect(storage.saveSet.mock.calls).to.have.length(0);
+        expect(store.explorer.page).to.equal(index);
+        expect(store.layoutSettings.isOpened).to.equal(false);
+      });
+    }
+
+    it("stays open when the set changes during saving", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      storage.saveSet.mockImplementationOnce(async () => {
+        store.resizeEditorPage(1, { columns: 5 });
+      });
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+      expect(store.editor.pages[1].cards).to.have.length(5);
+    });
+
+    it("stays open when the set changes while the explorer is refreshed", async () => {
+      storage.getConfigFile.mockImplementationOnce(async () => {
+        store.resizeEditorPage(1, { columns: 4 });
+        return storage.saveSet.mock.calls[0][2];
+      });
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
+      expect(store.layoutSettings.isOpened).to.equal(true);
+      expect(store.editorHasChanges).to.equal(true);
+    });
+
+    it.each([true, false])("keeps the output line switched to %s", async (outputLine) => {
+      store.updateUI({ outputLine });
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(true);
+      expect(store.ui.outputLine).to.equal(outputLine);
+    });
+
+    it("does not reload the old set after navigation", async () => {
+      storage.saveSet.mockImplementationOnce(async () => {
+        store.invalidateSetLoad();
+      });
+      const reads = storage.getConfigFile.mock.calls.length;
+      expect(await store.closeLayoutSettings(async () => true)).to.equal(false);
+      expect(storage.getConfigFile.mock.calls).to.have.length(reads);
+    });
+
+    it("does not save a set opened while the question was shown", async () => {
+      store.resizeEditorPage(1, { columns: 3 });
+      const closing = store.closeLayoutSettings(async () => {
+        store.invalidateSetLoad();
+        return true;
+      });
+      expect(await closing).to.equal(false);
+      expect(storage.saveSet.mock.calls).to.have.length(0);
+    });
   });
 });
 

@@ -6,13 +6,16 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { CardType, CURRENT_SET_VERSION, type ConfigFile } from "@/common/interfaces/ConfigFile";
+import { NAME_TAKEN } from "@/common/utils/storageName";
 
 const expect = chai.expect;
 const roots: string[] = [];
@@ -295,6 +298,158 @@ describe("CardsStorage", () => {
     expect(config?.pages?.[0].cards[0].title).to.equal("one");
   });
 
+  it("does not bring back default sets the user deleted or renamed", async () => {
+    const homeDir = createHomeDir();
+    const defaults = join(homeDir, "..", "defaults");
+    mkdirSync(defaults);
+    writeFileSync(join(defaults, "Клавиатура.linka"), "first");
+    writeFileSync(join(defaults, "цифры знаки.linka"), "last");
+    vi.doMock("@/electron/utils/resolveExtraResource", () => ({
+      resolveExtraResource: () => defaults
+    }));
+    const sets = () => readdirSync(homeDir).filter((name) => name.endsWith(".linka"));
+    try {
+      await createStorage(homeDir);
+      expect(sets()).to.have.members(["Клавиатура.linka", "цифры знаки.linka"]);
+
+      rmSync(join(homeDir, "Клавиатура.linka"));
+      renameSync(join(homeDir, "цифры знаки.linka"), join(homeDir, "Мои цифры.linka"));
+      await createStorage(homeDir);
+      expect(sets()).to.deep.equal(["Мои цифры.linka"]);
+
+      rmSync(homeDir, { recursive: true });
+      await createStorage(homeDir);
+      expect(sets()).to.have.members(["Клавиатура.linka", "цифры знаки.linka"]);
+    } finally {
+      vi.doUnmock("@/electron/utils/resolveExtraResource");
+    }
+  });
+
+  it("starts when the record of copied default sets is damaged", async () => {
+    const homeDir = createHomeDir();
+    writeFileSync(join(homeDir, ".default-sets.json"), "{");
+    await createStorage(homeDir);
+    writeFileSync(join(homeDir, ".default-sets.json"), "null");
+    await createStorage(homeDir);
+    expect(existsSync(homeDir)).to.equal(true);
+  });
+
+  it("removes only its own temporary copies", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const set = join(homeDir, "Еда.linka");
+    writeLinka(set, baseConfig());
+    const first = await storage.copyToTemp(set);
+    const second = await storage.copyToTemp(set);
+
+    await storage.removeTemp(first);
+    expect(existsSync(dirname(first))).to.equal(false);
+    expect(existsSync(second)).to.equal(true);
+    await expectRejected(storage.removeTemp(set));
+    await expectRejected(storage.removeTemp(first));
+    expect(existsSync(set)).to.equal(true);
+
+    storage.removeAllTemps();
+    expect(existsSync(dirname(second))).to.equal(false);
+    expect(existsSync(set)).to.equal(true);
+  });
+
+  it("removes copies left by earlier runs but not fresh ones or other folders", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const old = new Date(Date.now() - 2 * day);
+    const [stale, fresh, foreign] = ["linka-set-", "linka-set-", "other-app-"].map((prefix) => {
+      const dir = mkdtempSync(join(tmpdir(), prefix));
+      tmpFiles.push(dir);
+      writeFileSync(join(dir, "copy.linka"), "copy");
+      return dir;
+    });
+    utimesSync(stale, old, old);
+    utimesSync(foreign, old, old);
+    await createStorage(createHomeDir());
+    await vi.waitFor(() => expect(existsSync(stale)).to.equal(false));
+    expect(existsSync(join(fresh, "copy.linka"))).to.equal(true);
+    expect(existsSync(join(foreign, "copy.linka"))).to.equal(true);
+  });
+
+  it("leaves no temporary copy after merging sets", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    writeLinka(join(homeDir, "1.linka"), baseConfig());
+    writeLinka(join(homeDir, "2.linka"), baseConfig());
+    const copy = vi.spyOn(storage, "copyToTemp");
+    await storage.mergeSets(join(homeDir, "1.linka"), join(homeDir, "2.linka"));
+    const temp = await copy.mock.results[0].value;
+    expect(existsSync(dirname(temp))).to.equal(false);
+  });
+
+  it("opens the imported set again instead of adding another copy", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const source = join(homeDir, "..", "Еда.linka");
+    writeLinka(source, baseConfig());
+    const imported = join(homeDir, "Еда.linka");
+    expect(await storage.importExternalSet(source)).to.equal(imported);
+    expect(await storage.importExternalSet(source)).to.equal(imported);
+
+    const moved = join(homeDir, "Папка", "Обед.linka");
+    mkdirSync(join(homeDir, "Папка"));
+    renameSync(imported, moved);
+    expect(await storage.importExternalSet(source)).to.equal(moved);
+    expect(existsSync(imported)).to.equal(false);
+  });
+
+  it("keeps an edited set and copies the original next to it only once", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const source = join(homeDir, "..", "Еда.linka");
+    writeLinka(source, baseConfig());
+    const imported = await storage.importExternalSet(source);
+    // The same length must not be taken for the same set.
+    const edited = readFileSync(imported);
+    edited[edited.length - 1] ^= 1;
+    writeFileSync(imported, edited);
+
+    const copy = join(homeDir, "Еда копия.linka");
+    expect(await storage.importExternalSet(source)).to.equal(copy);
+    expect(await storage.importExternalSet(source)).to.equal(copy);
+    expect(readFileSync(imported)).to.deep.equal(edited);
+    expect(readdirSync(homeDir).filter((name) => name.startsWith("Еда"))).to.have.length(2);
+  });
+
+  it("starts without a default set that cannot be copied and retries on the next start", async () => {
+    const homeDir = createHomeDir();
+    const defaults = join(homeDir, "..", "defaults");
+    const folder = join(defaults, "Крупная клавиатура");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(defaults, "Клавиатура.linka"), "first");
+    writeFileSync(join(folder, "1.linka"), "copied before the failure");
+    // Unlike a symbolic link, a junction needs no special rights on Windows.
+    symlinkSync(join(folder, "missing"), join(folder, "2.linka"), "junction");
+    writeFileSync(join(defaults, "цифры знаки.linka"), "last");
+    writeFileSync(join(homeDir, "Мой.linka"), "own");
+    vi.doMock("@/electron/utils/resolveExtraResource", () => ({
+      resolveExtraResource: () => defaults
+    }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await createStorage(homeDir);
+      expect(readdirSync(homeDir).filter((name) => !name.startsWith("."))).to.have.members([
+        "Клавиатура.linka",
+        "Мой.linka",
+        "цифры знаки.linka"
+      ]);
+      expect(log.mock.calls).to.have.length(1);
+
+      rmSync(join(folder, "2.linka"));
+      await createStorage(homeDir);
+      expect(readdirSync(join(homeDir, "Крупная клавиатура"))).to.deep.equal(["1.linka"]);
+      expect(readFileSync(join(homeDir, "Мой.linka"), "utf8")).to.equal("own");
+    } finally {
+      log.mockRestore();
+      vi.doUnmock("@/electron/utils/resolveExtraResource");
+    }
+  });
+
   it("creates a default temp set", async () => {
     const homeDir = createHomeDir();
     const storage = await createStorage(homeDir);
@@ -308,6 +463,54 @@ describe("CardsStorage", () => {
     expect(config.pages?.[0].columns).to.equal(3);
     expect(config.pages?.[0].rows).to.equal(3);
     expect(config.pages?.[0].cards[0].cardType).to.equal(CardType.NewCard);
+  });
+
+  it("refuses to start a new set under the name of an existing one", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const file = join(homeDir, "Еда.linka");
+    writeFileSync(file, "existing");
+
+    const failure = await storage.defaultToTemp("§§Еда.linka").catch((error: Error) => error);
+
+    expect(failure).instanceOf(Error);
+    expect((failure as Error).message).to.equal(NAME_TAKEN);
+    expect(readFileSync(file, "utf8")).to.equal("existing");
+  });
+
+  it("does not overwrite a set that appeared before the first save", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const file = join(homeDir, "Еда.linka");
+    const temp = await storage.defaultToTemp("§§Еда.linka");
+    writeFileSync(file, "imported");
+    const failure = await storage
+      .saveSet(temp, "§§Еда.linka", baseConfig(), true)
+      .catch((error: Error) => error);
+    expect((failure as Error).message).to.equal(NAME_TAKEN);
+    expect(readFileSync(file, "utf8")).to.equal("imported");
+    expect(readdirSync(homeDir).filter((name) => name.endsWith(".tmp"))).to.deep.equal([]);
+  });
+
+  it("creates a set on a disk without hard links, still without overwriting", async () => {
+    const homeDir = createHomeDir();
+    vi.doMock("fs/promises", async (original) => ({
+      ...(await original<typeof import("fs/promises")>()),
+      link: async () => {
+        throw Object.assign(new Error("not supported"), { code: "ENOTSUP" });
+      }
+    }));
+    try {
+      const storage = await createStorage(homeDir);
+      const temp = await storage.defaultToTemp("§§Еда.linka");
+      await storage.saveSet(temp, "§§Еда.linka", baseConfig(), true);
+      const file = join(homeDir, "Еда.linka");
+      expect(readConfig(file).version).to.equal(CURRENT_SET_VERSION);
+      await expectRejected(storage.saveSet(temp, "§§Еда.linka", baseConfig(), true));
+      expect(existsSync(file)).to.equal(true);
+    } finally {
+      vi.doUnmock("fs/promises");
+    }
   });
 
   it("accepts route-style paths when creating folders and temp sets", async () => {
@@ -523,6 +726,40 @@ describe("CardsStorage", () => {
     expect(existsSync(renamed)).to.equal(false);
     expect(moved).to.equal(join(targetDir, "renamed.linka"));
     expect(existsSync(moved)).to.equal(true);
+  });
+
+  it("refuses to rename or move over another item and keeps both", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    const folder = join(homeDir, "folder");
+    const first = join(homeDir, "first.linka");
+    const second = join(homeDir, "second.linka");
+    const nested = join(folder, "second.linka");
+    mkdirSync(folder);
+    for (const file of [first, second, nested]) writeFileSync(file, file);
+
+    const failures = [
+      await storage.renameItem(second, "first.linka").catch((error: Error) => error.message),
+      await storage.renameItem(second, "folder").catch((error: Error) => error.message),
+      await storage.moveSet(second, folder).catch((error: Error) => error.message)
+    ];
+
+    expect(failures).to.deep.equal([NAME_TAKEN, NAME_TAKEN, NAME_TAKEN]);
+    for (const file of [first, second, nested]) {
+      expect(readFileSync(file, "utf8")).to.equal(file);
+    }
+  });
+
+  it("still allows changing only the letter case and moving into the same folder", async () => {
+    const homeDir = createHomeDir();
+    const storage = await createStorage(homeDir);
+    writeFileSync(join(homeDir, "set.linka"), "content");
+
+    const renamed = await storage.renameItem(join(homeDir, "set.linka"), "Set.linka");
+    const moved = await storage.moveSet(renamed, homeDir);
+
+    expect(readdirSync(homeDir)).to.include("Set.linka");
+    expect(readFileSync(moved, "utf8")).to.equal("content");
   });
 
   it("merges sets and renames conflicting asset entries", async () => {

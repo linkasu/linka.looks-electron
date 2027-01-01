@@ -1,6 +1,6 @@
 <template>
   <div ref="editorRef" fluid class="editor">
-    <new-file-dialog :show="newFileDialogShow" :disabled="ui_disabled" @text="newFileName" />
+    <new-file-dialog :show="newFileDialogShow" :disabled="ui_disabled" :create="newFileName" />
     <v-dialog v-model="deleteConfirmation" max-width="440" :persistent="ui_disabled">
       <v-card>
         <v-card-title>{{
@@ -34,8 +34,19 @@
         <v-btn variant="text" @click="audioNotificationVisible = false">Закрыть</v-btn>
       </template>
     </v-snackbar>
-    <div class="editor-body">
-      <v-card v-if="filename" class="editor-canvas">
+    <div v-if="failedSetName" class="load-error" role="alert">
+      <v-icon size="48" color="warning">mdi-file-alert-outline</v-icon>
+      <h2>Не удалось открыть набор «{{ failedSetName }}»</h2>
+      <p>Проверьте, доступен ли файл, и попробуйте снова.</p>
+      <div class="load-error-actions">
+        <v-btn color="primary" variant="flat" @click="openSet()">Повторить</v-btn>
+        <v-btn variant="tonal" :to="{ name: 'home', params: { path: folder } }">
+          Вернуться к наборам
+        </v-btn>
+      </div>
+    </div>
+    <div v-else-if="filename" class="editor-body">
+      <v-card class="editor-canvas">
         <v-card-title> Карточки </v-card-title>
         <v-card-text v-if="pageMode === 'quiz' || pageMode === 'match'" class="page-instructions">
           <v-text-field
@@ -397,6 +408,7 @@
 </template>
 
 <script lang="ts" setup>
+import { isNameTakenError, NAME_TAKEN } from "@/common/utils/storageName";
 import { computed, onMounted, ref, watch } from "vue";
 import { useLooksStore } from "@/frontend/store";
 import { useRoute } from "vue-router";
@@ -478,6 +490,8 @@ function confirmDelete() {
 }
 
 onMounted(() => {
+  // The store still holds the previously opened set: never show it or save into it.
+  store.resetEditor();
   if (route.params.path.toString().endsWith("new")) {
     newFileDialogShow.value = true;
   } else loadSet();
@@ -693,14 +707,45 @@ function cardPosition(index: number) {
   };
 }
 
-async function newFileName(text: string) {
-  await store.createSet(path.value.slice(0, -3) + text);
-  page.value = 0;
+const failedSetName = ref("");
+const folder = computed(() => path.value.split("§").slice(0, -1).join("§"));
+let setToOpen = { name: "", open: async () => false };
+
+async function newFileName(text: string): Promise<string | undefined> {
+  const error = await openSet({
+    name: text,
+    open: () => store.createSet(path.value.slice(0, -3) + text)
+  });
+  if (!isNameTakenError(error)) return;
+  failedSetName.value = "";
+  return `${NAME_TAKEN}. Выберите другое имя.`;
 }
 
-async function loadSet() {
-  await store.loadEditor(path.value);
-  page.value = 0;
+function loadSet() {
+  return openSet({
+    name: path.value
+      .split("§")
+      .pop()!
+      .replace(/\.linka$/i, ""),
+    open: () => store.loadEditor(path.value)
+  });
+}
+
+/** Returns the error that kept the set closed, if there was one. */
+async function openSet(target = setToOpen): Promise<unknown> {
+  setToOpen = target;
+  failedSetName.value = "";
+  let opened = false;
+  let failure: unknown;
+  try {
+    opened = await target.open();
+  } catch (error) {
+    console.error(error);
+    failure = error;
+  }
+  if (opened) page.value = 0;
+  else failedSetName.value = target.name;
+  return failure;
 }
 
 function select(index: number) {
@@ -951,6 +996,24 @@ function clearMatchLink() {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
   gap: 16px;
+}
+
+.load-error {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.load-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .editor-canvas {

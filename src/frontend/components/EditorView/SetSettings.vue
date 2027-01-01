@@ -37,28 +37,18 @@
           </v-row>
           <v-row v-if="mode !== 'match'">
             <v-col cols="12" sm="6">
-              <v-text-field v-model="columns" label="Количество колонок" :min="1" type="number" />
+              <grid-size-field v-model="columns" label="Количество колонок" />
             </v-col>
             <v-col cols="12" sm="6">
-              <v-text-field v-model="rows" label="Количество строк" :min="1" type="number" />
+              <grid-size-field v-model="rows" label="Количество строк" />
             </v-col>
           </v-row>
           <v-row v-else>
             <v-col cols="12" sm="6">
-              <v-text-field
-                v-model="topColumns"
-                label="Карточки в верхней строке"
-                :min="1"
-                type="number"
-              />
+              <grid-size-field v-model="topColumns" label="Карточки в верхней строке" />
             </v-col>
             <v-col cols="12" sm="6">
-              <v-text-field
-                v-model="bottomColumns"
-                label="Карточки в нижней строке"
-                :min="1"
-                type="number"
-              />
+              <grid-size-field v-model="bottomColumns" label="Карточки в нижней строке" />
             </v-col>
           </v-row>
           <v-text-field v-if="mode === 'quiz'" v-model="question" label="Вопрос текущей страницы" />
@@ -95,6 +85,7 @@
 <script lang="ts" setup>
 import { computed, ref } from "vue";
 import { useLooksStore } from "@/frontend/store";
+import GridSizeField from "@/frontend/components/GridSizeField.vue";
 import type { PageMode, SetPage } from "@/common/interfaces/ConfigFile";
 import { normalizePage } from "@/common/interfaces/ConfigFile";
 
@@ -144,7 +135,7 @@ const columns = computed({
     return currentPage.value.columns;
   },
   set(value: number) {
-    currentPage.value = { ...currentPage.value, columns: value };
+    store.resizeEditorPage(pageIndex.value, { columns: value });
   }
 });
 
@@ -153,7 +144,7 @@ const rows = computed({
     return currentPage.value.rows;
   },
   set(value: number) {
-    currentPage.value = { ...currentPage.value, rows: value };
+    store.resizeEditorPage(pageIndex.value, { rows: value });
   }
 });
 
@@ -162,7 +153,7 @@ const topColumns = computed({
     return currentPage.value.topColumns ?? currentPage.value.columns;
   },
   set(value: number) {
-    currentPage.value = { ...currentPage.value, topColumns: value };
+    store.resizeEditorPage(pageIndex.value, { topColumns: value });
   }
 });
 
@@ -171,7 +162,7 @@ const bottomColumns = computed({
     return currentPage.value.bottomColumns ?? currentPage.value.columns;
   },
   set(value: number) {
-    currentPage.value = { ...currentPage.value, bottomColumns: value };
+    store.resizeEditorPage(pageIndex.value, { bottomColumns: value });
   }
 });
 
@@ -198,11 +189,7 @@ const mode = computed({
     return currentPage.value.mode;
   },
   set(value: PageMode) {
-    currentPage.value = normalizePage({
-      ...currentPage.value,
-      mode: value,
-      rows: value === "match" ? 2 : currentPage.value.rows
-    });
+    store.resizeEditorPage(pageIndex.value, { mode: value });
   }
 });
 

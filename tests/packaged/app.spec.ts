@@ -259,6 +259,8 @@ test("packaged editor generation IPC, cancel, save and reopen preserve existing 
   let app = await launch(context);
   try {
     let page = await firstTestWindow(app);
+    // The app closes the unsaved editor itself; Playwright must not answer the same question.
+    page.on("dialog", () => {});
     const edit = async () => {
       await page.evaluate((name) => {
         location.hash = `/edit/§${name}`;

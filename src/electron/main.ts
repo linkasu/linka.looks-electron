@@ -2,6 +2,7 @@ import { app, protocol } from "electron";
 import { join } from "node:path";
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { watchOpenedFiles } from "./openedFiles";
 import { reportStartupImportFailure } from "./startupFailure";
 import { resolveRuntimeProfile } from "./runtimeProfile";
 import { prepareDevelopmentDirectories } from "./runtimeProfilePaths";
@@ -79,6 +80,7 @@ function startApplication(): void {
         })
         .catch(() => app.quit());
   } else if (process.env.IS_TEST === "1" || app.requestSingleInstanceLock()) {
+    watchOpenedFiles();
     if (profile.setsPath !== undefined) process.env.LINKA_HOME_DIR = profile.setsPath;
     void import("./looksMain")
       .finally(() => {

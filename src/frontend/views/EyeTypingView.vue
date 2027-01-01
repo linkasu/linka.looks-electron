@@ -303,6 +303,8 @@ function stop() {
 }
 
 onBeforeUnmount(() => {
+  // Other screens cannot resume control, so a pause must not outlive this one.
+  store.updateButton({ enabled: true });
   if (speaking.value) TTS.instance.stop();
   if (!props.predictor)
     void releaseTypingPredictor().catch((error) => console.error("Typing cleanup failed", error));

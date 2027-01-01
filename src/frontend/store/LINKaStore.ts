@@ -1,3 +1,4 @@
+import type { HiddenCards } from "@/frontend/utils/gridResize";
 import { ConfigFile, SetPage } from "@/common/interfaces/ConfigFile";
 import type { TelemetryConsent } from "@/frontend/utils/TelemetryConsent";
 import type { TypingLayout } from "@/common/typingLayout";
@@ -12,7 +13,8 @@ interface KeyMap {
 export type Side = keyof KeyMap;
 export type PageTurnMode = "hidden" | "mouseOnly" | "mouseAndEyes";
 export type DwellIndicatorMode = "inward" | "circle";
-export type SetLoadRequest = string | { file: string; owner: number; withEditor?: boolean };
+export type SetLoadRequest =
+  string | { file: string; owner: number; withEditor?: boolean; keepPage?: boolean };
 export interface LINKaStore {
   setLoadRevision: number;
   pcHash: string;
@@ -57,6 +59,8 @@ export interface LINKaStore {
   editor: {
     current: string;
     temp: string;
+    /** The set has no file yet, so its first save must not replace somebody else's. */
+    isNew: boolean;
     pages: SetPage[];
     page: number;
     quizAutoNext: boolean;
@@ -65,6 +69,8 @@ export interface LINKaStore {
     isWithoutSpace: boolean;
     description?: string;
     cleanSnapshot?: string;
+    /** Cards that do not fit the grid until the set is saved, by page id. */
+    hidden: Record<string, HiddenCards>;
   };
   layoutSettings: {
     isOpened: boolean;

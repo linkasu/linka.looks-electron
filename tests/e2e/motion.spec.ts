@@ -503,6 +503,8 @@ test("changing reduced motion cancels current feedback without replay", async ()
 
 test("cancelling editor exit preserves route, editor identity and unsaved content", async () => {
   await withMotionApp(async (page, context) => {
+    // The app closes the unsaved editor itself; Playwright must not answer the same question.
+    page.on("dialog", () => {});
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => {
       location.hash = "#/edit/§motion.linka";

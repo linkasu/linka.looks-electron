@@ -16,12 +16,14 @@ import { TelemetryPreferenceStore } from "./telemetry/preference";
 import { registerTtsIpc } from "./tts";
 import { registerTypingIpc } from "./typingIpc";
 import { prepareBubbleUpdate, registerBubbleClient } from "./bubble/client";
+import { registerUnsavedChanges } from "./unsavedChanges";
+import { receiveOpenedFiles } from "./openedFiles";
 import type { RuntimeProfile } from "./runtimeProfile";
 
 Store.initRenderer();
 
 const cardStorage = new CardsStorage();
-void cardStorage;
+app.on("will-quit", () => cardStorage.removeAllTemps());
 
 const isDevelopment = process.env.NODE_ENV !== "production";
 const isUpdateTestMode = process.env.UPDATE_TEST_MODE === "1";
@@ -30,19 +32,26 @@ const updateLogPath = process.env.UPDATE_LOG_PATH;
 const updateStore = new Store({ name: "updater" });
 const UPDATE_RESTART_COOLDOWN_MS = 5 * 60 * 1000;
 let mainWindow: BrowserWindow | null = null;
-let pendingArguments: string[] | undefined;
-app.on("second-instance", (_event, argv) => {
-  pendingArguments = argv;
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-    if (!mainWindow.webContents.isLoading()) {
-      mainWindow.webContents.send("app:second-instance", argv);
-      pendingArguments = undefined;
-    }
+const pendingArguments: string[][] = [];
+app.on("second-instance", (_event, argv) => deliverArguments(argv));
+
+function deliverArguments(argv: string[]): void {
+  pendingArguments.push(argv);
+  // At startup the first window is still to come and will pick the arguments up.
+  if (!mainWindow) return;
+  if (mainWindow.isDestroyed()) {
+    void createWindow();
+    return;
   }
-});
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (!mainWindow.webContents.isLoading()) sendPendingArguments(mainWindow);
+}
+
+function sendPendingArguments(win: BrowserWindow): void {
+  for (const argv of pendingArguments.splice(0)) win.webContents.send("app:second-instance", argv);
+}
 let autoUpdaterInitialized = false;
 let isDownloadingUpdate = false;
 let isQuittingForUpdate = false;
@@ -243,16 +252,16 @@ async function createWindow() {
     process.env.VITE_DEV_SERVER_URL || pathToFileURL(join(__dirname, "../dist/index.html")).href;
   registerTypingIpc(win, rendererUrl);
   registerBubbleClient(win, rendererUrl, () => isQuittingForUpdate);
+  registerUnsavedChanges(win, () => isQuittingForUpdate);
   win.maximize();
   const openBubble = process.argv.includes("--bubble-settings");
   await win.loadURL(rendererUrl + (openBubble ? "#/settings?section=bubble" : ""));
-  if (pendingArguments) {
-    win.webContents.send("app:second-instance", pendingArguments);
-    pendingArguments = undefined;
-  }
+  sendPendingArguments(win);
   if (process.env.VITE_DEV_SERVER_URL && !process.env.IS_TEST) win.webContents.openDevTools();
   setupAutoUpdater();
 }
+
+receiveOpenedFiles((path) => deliverArguments([path]));
 
 // Quit when all windows are closed.
 app.on("window-all-closed", () => {
